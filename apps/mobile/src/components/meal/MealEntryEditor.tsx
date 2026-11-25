@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +24,7 @@ import {
   getMealDraftIdentity,
   getMealDraftSaveFlight,
   isMealDraftIdentityCurrent,
+  linkRecognizedToPlaceMenus,
   MEAL_DRAFT_MAX_PHOTOS,
   mealItemNameKey,
   runMealDraftPhotoFlushSingleFlight,
@@ -33,6 +35,7 @@ import {
   useDeleteMealPhoto,
   useFrequentMealItems,
   useMealDraftStore,
+  useMealPlaceMenus,
   useMealTimePresets,
   useRecognizeMeal,
   useTheme,
@@ -58,8 +61,9 @@ import { MealFoodSheet, type MealFoodSheetMode } from './MealFoodSheet';
 import { MealItemRow } from './MealItemRow';
 import { MealPhotoThumb } from './MealPhotoThumb';
 import { MealPendingPhotoThumb } from './MealPendingPhotoThumb';
+import { MealPlaceMenus } from './MealPlaceMenus';
+import { MealPlaceSection } from './MealPlaceSection';
 import { MealTimeSheet } from './MealTimeSheet';
-import { RestaurantPickerSheet } from '~/components/settlement/RestaurantPickerSheet';
 import { Chip, ChipRow, FieldLabel, MealSection, MealSectionTitle } from './mealUi';
 import { mealFont, mealRadius } from './mealTokens';
 import { hapticSuccess } from '~/lib/haptics';
@@ -70,8 +74,11 @@ import {
   stageMealDraftPhoto,
 } from '~/lib/mealDraftPhotos';
 
-// 식단 입력 — 사진 → 인식 → 편집 → 저장. 입력은 앱에서만 하고(계획 결정) 진행 중 상태는
-// mealDraftStore 에 persist 해 앱이 백그라운드에서 종료돼도 이어서 쓸 수 있다.
+// 식단 입력 — 식당 → 사진 → 인식 → 편집 → 저장. 진행 중 상태는 mealDraftStore 에 persist 해 앱이 백그라운드에서
+// 종료돼도 이어서 쓸 수 있다.
+//
+// 구역 순서는 웹과 같다(2026-11-26): 어디서 → 사진 → 먹은 음식 → 언제 → 어떻게. 식당을 먼저 알아야 그 집 메뉴에서
+// 고를 수 있고 사진 인식도 그 집 메뉴를 힌트로 쓴다(예전엔 식당이 맨 아래라 사진이 식당 없이 먼저 인식됐다).
 //
 // 인식은 "실패해도 흐름을 막지 않는다": 실패하면 경고만 남기고 사용자는 그대로 손으로 적는다.
 // 사진 없이 손으로만 적는 경로도 같은 화면이다(추천 "이거 먹었어요" 도 여기로 들어온다).
@@ -108,11 +115,19 @@ export const MealEntryEditor = ({
       : mealDateTitle(draft.eatenDate, today);
   const [timeSheetOpen, setTimeSheetOpen] = useState(false);
   // 음식 찾기 시트 — 닫는 동안(iOS 시트가 내려가는 동안)에도 내용이 남게 모드는 그대로 두고 open 만 끈다.
-  const [foodSheet, setFoodSheet] = useState<{ mode: MealFoodSheetMode; open: boolean }>({
+  // seq 는 열 때마다 올린다 — 닫히는 중에 다른 모드로 다시 열어도 시트 안 상태가 새로 시작한다.
+  const [foodSheet, setFoodSheet] = useState<{ mode: MealFoodSheetMode; open: boolean; seq: number }>({
     mode: { kind: 'add' },
     open: false,
+    seq: 0,
   });
-  const openFoodSheet = (mode: MealFoodSheetMode) => setFoodSheet({ mode, open: true });
+  const openFoodSheet = (mode: MealFoodSheetMode) =>
+    setFoodSheet((sheet) => ({ mode, open: true, seq: sheet.seq + 1 }));
+  const queryClient = useQueryClient();
+  // 그 집 메뉴가 뜨면 빠른 추가 칩은 접는다 — 메뉴 미리보기와 칩이 함께 있으면 넣은 음식이 한 화면 아래로 밀린다
+  // (자주 먹은 음식은 음식 찾기 시트에 그대로 있다). MealPlaceMenus 와 같은 조회(캐시)다.
+  const placeMenus = useMealPlaceMenus(draft.placeId);
+  const hasPlaceMenus = (placeMenus.data?.menus.length ?? 0) > 0;
   const upload = useUploadMealPhoto();
   const deletePhoto = useDeleteMealPhoto();
   const recognize = useRecognizeMeal();
@@ -122,7 +137,6 @@ export const MealEntryEditor = ({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
-  const [placePickerOpen, setPlacePickerOpen] = useState(false);
   const recognizePromiseRef = useRef<{
     sessionId: string;
     promise: Promise<void>;
@@ -497,11 +511,16 @@ export const MealEntryEditor = ({
       useMealDraftStore
         .getState()
         .applyRecognition(res.dishes, { model: res.model, version: res.promptVersion }, { mode });
+      // 식당이 정해져 있으면 찾은 음식을 그 집 메뉴에 잇는다(이름은 표준명 그대로, 메뉴명·가격이 붙는다).
+      // LLM 을 다시 부르지 않는다 — 인식 요청은 위 한 번뿐이다.
+      const link = res.dishes.length > 0 ? await linkRecognizedToPlaceMenus(queryClient) : null;
       if (isUiIdentityCurrent(identity)) {
+        const linkedText =
+          link && link.linked > 0 ? ` ${link.linked}개는 ${link.placeName} 메뉴에 이었어요.` : '';
         setNotice(
           res.warning ??
             (res.dishes.length > 0
-              ? `${res.dishes.length}개 음식을 찾았어요. 확인해 주세요.`
+              ? `${res.dishes.length}개 음식을 찾았어요.${linkedText} 확인해 주세요.`
               : null),
         );
       }
@@ -687,6 +706,17 @@ export const MealEntryEditor = ({
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 96 }]}
         keyboardShouldPersistTaps="handled"
       >
+        {/* 식당을 먼저 — 등록 식당이면 아래 '먹은 음식'에 그 집 메뉴가 뜨고, 사진 인식도 그 집 메뉴를 힌트로 쓴다.
+            올리기·인식·저장 중에는 잠근다(인식 요청이 떠 있는 사이 식당이 바뀌면 다른 식당의 힌트로 인식한 결과가 돌아온다). */}
+        <MealPlaceSection
+          locked={actionBusy}
+          recognizeAgain={
+            totalPhotoCount > 0 && !actionBusy
+              ? () => void runRecognize(undefined, 'replace-recognized')
+              : undefined
+          }
+        />
+
         {/* 사진 */}
         <MealSection>
           <MealSectionTitle title="사진" sub={`최대 ${MEAL_DRAFT_MAX_PHOTOS}장`} />
@@ -793,9 +823,14 @@ export const MealEntryEditor = ({
         {/* 음식 */}
         <MealSection>
           <MealSectionTitle title="먹은 음식" sub="음식 추가로 여러 개를 넣고, 이름을 누르면 바꿀 수 있어요" />
+          {/* 그 집 메뉴 — 앞의 몇 줄만. 나머지와 고르는 묶음이 있는 메뉴(코스)는 음식 찾기 시트에서. */}
+          <MealPlaceMenus
+            onOpenAll={() => openFoodSheet({ kind: 'add', allMenus: true })}
+            onOpenMenu={(menuName) => openFoodSheet({ kind: 'add', openMenu: menuName })}
+          />
           {/* 빠른 추가 — 자주 먹는 음식(고른 끼니 우선)과 기본 목록. 누르면 넣고, 이미 있으면 뺀다.
-              반찬은 반찬으로 들어간다(주식이면 통상 1인분으로 커진다). */}
-          {quickItems.length > 0 ? (
+              반찬은 반찬으로 들어간다(주식이면 통상 1인분으로 커진다). 그 집 메뉴가 떠 있으면 접는다. */}
+          {quickItems.length > 0 && !hasPlaceMenus ? (
             <ChipRow style={styles.quickRow}>
               {quickItems.map((quick) => (
                 <Chip
@@ -841,7 +876,7 @@ export const MealEntryEditor = ({
           ) : null}
         </MealSection>
 
-        {/* 언제·어떻게 */}
+        {/* 언제 */}
         <MealSection>
           <MealSectionTitle title="언제 먹었나요" />
           {/* 시각은 한 줄로 보이고, 누르면 시트에서 날짜·시각·끼니별 보통 시각·±30분을 고른다. */}
@@ -876,7 +911,11 @@ export const MealEntryEditor = ({
               />
             ))}
           </ChipRow>
+        </MealSection>
 
+        {/* 어떻게 */}
+        <MealSection>
+          <MealSectionTitle title="어떻게 먹었나요" />
           <FieldLabel>식사 방식</FieldLabel>
           <ChipRow>
             {MEAL_TYPES.map((t: MealType) => (
@@ -889,45 +928,6 @@ export const MealEntryEditor = ({
             ))}
           </ChipRow>
 
-          <FieldLabel>식당 / 장소 (선택)</FieldLabel>
-          <View style={styles.placeRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                draft.placeName ? `선택한 식당 ${draft.placeName} 변경` : '식당 선택'
-              }
-              onPress={() => setPlacePickerOpen(true)}
-              disabled={actionBusy}
-              style={[
-                styles.placeButton,
-                { borderColor: theme.colors.border, opacity: actionBusy ? 0.5 : 1 },
-              ]}
-            >
-              <Text
-                style={{
-                  color: draft.placeName ? theme.colors.text : theme.colors.textMuted,
-                  fontSize: mealFont.callout,
-                }}
-                numberOfLines={1}
-              >
-                {draft.placeName ?? '식당 검색해서 선택'}
-              </Text>
-            </Pressable>
-            {draft.placeId ? (
-              <Chip
-                label="지우기"
-                disabled={actionBusy}
-                // 식당을 지우면 그 집 메뉴 연결도 함께 푼다(음식은 남는다).
-                onPress={() => draft.setPlace(null)}
-              />
-            ) : null}
-          </View>
-          {draft.placeId && totalPhotoCount > 0 ? (
-            <Text style={styles.placeHint}>
-              다시 인식하면 이 식당의 등록 메뉴를 힌트로 사용해요.
-            </Text>
-          ) : null}
-
           <FieldLabel>메모</FieldLabel>
           <TextInput
             value={draft.memo}
@@ -938,8 +938,6 @@ export const MealEntryEditor = ({
             multiline
           />
         </MealSection>
-
-        {error ? <Note tone="warn">{error}</Note> : null}
       </ScrollView>
 
       <View
@@ -952,41 +950,57 @@ export const MealEntryEditor = ({
           },
         ]}
       >
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            draft.clear();
-            router.back();
-          }}
-          disabled={actionBusy}
-          style={[
-            styles.footerBtn,
-            { borderColor: theme.colors.border, opacity: actionBusy ? 0.5 : 1 },
-          ]}
-        >
-          <Text style={{ color: theme.colors.text, fontSize: mealFont.body }}>취소</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void save()}
-          disabled={!canSave}
-          style={[
-            styles.footerBtn,
-            {
-              backgroundColor: theme.colors.primary,
-              borderColor: theme.colors.primary,
-              opacity: canSave ? 1 : 0.5,
-            },
-          ]}
-        >
-          <Text style={{ color: theme.colors.primaryText, fontSize: mealFont.body, fontWeight: '600' }}>
-            {create.isPending || update.isPending ? '저장 중…' : '저장'}
+        {/* 오류는 저장 단추 바로 위에 — 스크롤 맨 끝에 두면 위쪽을 보는 중엔 저장이 왜 안 됐는지 안 보였다. */}
+        {error ? (
+          <Text
+            style={[styles.footerError, { color: theme.colors.danger }]}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
+            {error}
           </Text>
-        </Pressable>
+        ) : null}
+        <View style={styles.footerRow}>
+          {/* 취소는 쓰던 내용을 지우고 닫는다 — 저장과 같은 크기로 나란히 두지 않는다(뒤로 가기는 쓰던 것을 남긴다). */}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              draft.clear();
+              router.back();
+            }}
+            disabled={actionBusy}
+            style={[
+              styles.footerBtn,
+              styles.footerCancel,
+              { borderColor: theme.colors.border, opacity: actionBusy ? 0.5 : 1 },
+            ]}
+          >
+            <Text style={{ color: theme.colors.textMuted, fontSize: mealFont.body }}>취소</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void save()}
+            disabled={!canSave}
+            style={[
+              styles.footerBtn,
+              styles.footerSave,
+              {
+                backgroundColor: theme.colors.primary,
+                borderColor: theme.colors.primary,
+                opacity: canSave ? 1 : 0.5,
+              },
+            ]}
+          >
+            <Text style={{ color: theme.colors.primaryText, fontSize: mealFont.body, fontWeight: '600' }}>
+              {create.isPending || update.isPending ? '저장 중…' : '저장'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <MealFoodSheet
         open={foodSheet.open}
+        openKey={foodSheet.seq}
         mode={foodSheet.mode}
         slot={draft.slot}
         onClose={() => setFoodSheet((sheet) => ({ ...sheet, open: false }))}
@@ -1004,15 +1018,6 @@ export const MealEntryEditor = ({
         onSetDate={setDay}
         onPreset={applyPreset}
         onNow={setNow}
-      />
-
-      <RestaurantPickerSheet
-        open={placePickerOpen}
-        onClose={() => setPlacePickerOpen(false)}
-        onPick={(restaurant) => {
-          // setPlace 가 앞 식당의 메뉴 연결(항목의 메뉴명·가격)을 풀고, 식사 방식이 비어 있으면 외식으로 둔다.
-          draft.setPlace({ placeId: restaurant.placeId, placeName: restaurant.name });
-        }}
       />
     </KeyboardAvoidingView>
   );
@@ -1105,28 +1110,20 @@ const createStyles = (theme: Theme) =>
       fontSize: mealFont.callout,
       textAlignVertical: 'top',
     },
-    placeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    placeButton: {
-      flex: 1,
-      minWidth: 0,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderRadius: mealRadius.small,
-      paddingHorizontal: 10,
-      paddingVertical: 10,
-    },
-    placeHint: { fontSize: mealFont.caption, color: theme.colors.textMuted },
     footer: {
-      flexDirection: 'row',
-      gap: 10,
+      gap: 8,
       paddingHorizontal: 16,
       paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth,
     },
+    footerError: { fontSize: mealFont.footnote, lineHeight: 18 },
+    footerRow: { flexDirection: 'row', gap: 10 },
     footerBtn: {
-      flex: 1,
       borderWidth: StyleSheet.hairlineWidth,
       borderRadius: mealRadius.control,
       paddingVertical: 12,
       alignItems: 'center',
     },
+    footerCancel: { paddingHorizontal: 22 },
+    footerSave: { flex: 1 },
   });

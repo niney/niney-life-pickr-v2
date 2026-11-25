@@ -3,7 +3,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { MealEntryType, MealSlotType } from '@repo/api-contract';
 import { useTheme, type Theme } from '@repo/shared';
-import { MEAL_SLOT_LABEL, MEAL_TYPE_LABEL, mealNutritionLabel, summarizeMealNutrition } from '@repo/utils';
+import {
+  MEAL_SLOT_LABEL,
+  MEAL_TYPE_LABEL,
+  mealItemLabels,
+  mealNutritionLabel,
+  summarizeMealNutrition,
+} from '@repo/utils';
 import { MealPhotoThumb } from './MealPhotoThumb';
 import { MealScalePressable, type MealIconName } from './mealUi';
 import { mealFont, mealRadius } from './mealTokens';
@@ -37,8 +43,11 @@ export const MealEntryCard = ({
 }) => {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const mains = entry.items.filter((i) => i.isMain);
-  const sides = entry.items.filter((i) => !i.isMain);
+  // 화면에서 부르는 이름 — 식당 메뉴에서 넣었으면 그 집 메뉴명(풀어 넣은 세트는 구성요소 이름). 상세와 같은 이름이다.
+  const labels = mealItemLabels(entry.items);
+  const named = entry.items.map((item, index) => ({ isMain: item.isMain, name: labels[index] ?? item.name }));
+  const mains = named.filter((i) => i.isMain);
+  const sides = named.filter((i) => !i.isMain);
   // 주식이 없으면 곁들임을 제목으로 올린다(음료만 기록한 끼니 등).
   const titleItems = mains.length > 0 ? mains : sides;
   const subItems = mains.length > 0 ? sides : [];

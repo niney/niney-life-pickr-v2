@@ -17,6 +17,7 @@ import {
   ApiError,
   mealDraftInitForRepeat,
   mealDraftInitFromEntry,
+  mealItemNameKey,
   useAuthStore,
   useDeleteMealEntry,
   useMealDraftStore,
@@ -32,8 +33,10 @@ import {
   MEAL_SLOT_LABEL,
   MEAL_TYPE_LABEL,
   daysBetween,
+  formatMenuPrice,
   mealDateLabel,
   mealDateTitle,
+  mealItemLabels,
   mealMacroGapNote,
   mealNutritionLabel,
   summarizeMealNutrition,
@@ -148,8 +151,14 @@ export default function MealDetailScreen() {
   }
 
   const today = toLocalDateKey(new Date());
-  const mains = data?.items.filter((i) => i.isMain) ?? [];
-  const sides = data?.items.filter((i) => !i.isMain) ?? [];
+  // 화면에서 부르는 이름 — 식당 메뉴에서 넣었으면 그 집 메뉴명(풀어 넣은 세트는 구성요소 이름). 목록 카드와 같은 이름이다.
+  const labels = mealItemLabels(data?.items ?? []);
+  const named = (data?.items ?? []).map((item, index) => ({
+    isMain: item.isMain,
+    name: labels[index] ?? item.name,
+  }));
+  const mains = named.filter((i) => i.isMain);
+  const sides = named.filter((i) => !i.isMain);
   const titleItems = mains.length > 0 ? mains : sides;
   const subItems = mains.length > 0 ? sides : [];
   // 목록 카드와 같은 기준으로 합계를 숨긴다(주식이 있는데 곁들임만 반영된 합계 등).
@@ -301,7 +310,15 @@ export default function MealDetailScreen() {
               <MealSectionTitle title="음식" sub={`${data.items.length}개`} />
               <View>
                 {data.items.map((it, index) => {
+                  const label = labels[index] ?? it.name;
                   const meta = [
+                    // 메뉴명으로 부른 줄이면 기록 이름(통계가 묶는 표준명, 메뉴명과 다를 때만), 구성요소 이름으로 부른
+                    // 줄(풀어 넣은 세트)이면 어느 메뉴였는지, 그리고 가격. 새 칸이 없는 응답에서도 터지지 않게 느슨하게 본다.
+                    it.menuName && label !== it.name && mealItemNameKey(label) !== mealItemNameKey(it.name)
+                      ? it.name
+                      : null,
+                    it.menuName && label === it.name && it.menuName !== it.name ? it.menuName : null,
+                    it.menuPrice != null ? formatMenuPrice(it.menuPrice) : null,
                     it.isMain ? '주식' : '곁들임',
                     it.dishType ? FOOD_DISH_TYPE_LABEL[it.dishType] : null,
                     it.mainIngredient ? FOOD_MAIN_INGREDIENT_LABEL[it.mainIngredient] : null,
@@ -321,7 +338,7 @@ export default function MealDetailScreen() {
                   return (
                     <View key={it.id} style={[styles.itemRow, index > 0 ? styles.itemDivider : null]}>
                       <View style={styles.itemBody}>
-                        <Text style={styles.itemName}>{it.name}</Text>
+                        <Text style={styles.itemName}>{label}</Text>
                         <Text style={styles.itemMeta}>{meta}</Text>
                         {basis ? <Text style={styles.itemMeta}>{basis}</Text> : null}
                       </View>

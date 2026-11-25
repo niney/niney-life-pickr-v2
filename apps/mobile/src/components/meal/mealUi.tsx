@@ -209,6 +209,54 @@ export const Chip = ({
   );
 };
 
+// 붙여 놓은 선택 단추 — 둘셋 중 하나를 고르는 자리(식단 항목의 주식/곁들임·양)를 한 줄에 담는다. 칩 다섯 개는
+// 휴대폰 폭에 두 줄이 됐다. onChange 는 누른 값을 그대로 준다 — 고른 것을 다시 눌러 푸는 일은 호출부가 정한다.
+export const MealSegmented = <T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly { value: T; label: string; accessibilityLabel?: string }[];
+  value: T | null;
+  onChange: (value: T) => void;
+}) => {
+  const theme = useTheme();
+  return (
+    <View style={[styles.segmented, { borderColor: theme.colors.border }]}>
+      {options.map((option, index) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityLabel={option.accessibilityLabel ?? option.label}
+            accessibilityState={{ selected }}
+            onPress={() => {
+              hapticSelection();
+              onChange(option.value);
+            }}
+            style={({ pressed }) => [
+              styles.segment,
+              index > 0 ? { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: theme.colors.border } : null,
+              { backgroundColor: selected ? theme.colors.primary : 'transparent', opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                { color: selected ? theme.colors.primaryText : theme.colors.text },
+              ]}
+              numberOfLines={1}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};
+
 export const ChipRow = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => (
   <View style={[styles.chipRow, style]}>{children}</View>
 );
@@ -447,6 +495,14 @@ const styles = StyleSheet.create({
   },
   buttonText: { fontSize: mealFont.body, fontWeight: '700' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  segmented: {
+    flexDirection: 'row',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: mealRadius.control,
+    overflow: 'hidden',
+  },
+  segment: { minWidth: 50, minHeight: 38, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  segmentText: { fontSize: mealFont.callout, fontWeight: '500' },
   fieldLabel: { fontSize: mealFont.footnote, fontWeight: '600' },
   iconButton: { borderRadius: mealRadius.pill, alignItems: 'center', justifyContent: 'center' },
   badge: {

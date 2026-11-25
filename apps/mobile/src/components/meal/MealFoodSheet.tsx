@@ -14,6 +14,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   MEAL_MAX_ITEMS_PER_ENTRY,
   type FrequentMealItemType,
+  type MealPlaceMenuType,
   type MealSlotType,
 } from '@repo/api-contract';
 import {
@@ -25,16 +26,23 @@ import {
   useTheme,
   type MealFoodPickResult,
   type MealFoodSheetMode,
+  type MealMenuPicks,
   type Theme,
 } from '@repo/shared';
 import { MEAL_SLOT_LABEL } from '@repo/utils';
 import { hapticSelection } from '~/lib/haptics';
+import { MealPlaceMenuChooser } from './MealPlaceMenuChooser';
+import { MealPlaceMenuRow } from './MealPlaceMenuRow';
 import { mealFont, mealRadius } from './mealTokens';
 
 // 음식 찾기 시트(앱, 웹 휴대폰 시트와 같은 흐름) — 줄 안 자동완성은 키보드에 가리고 두 글자부터·음식 목록만이라
 // 시트 하나로 옮겼다. 검색칸·완료는 위, 치기 전엔 이 끼니에 자주 먹은 음식·최근 끼니 통째로, 치는 중엔 '그대로
 // 넣기' → 내 기록(한 글자부터) → 음식 목록(두 글자부터, 1인분 열량). 줄을 누르면 넣고 다시 누르면 뺀다.
 // 줄 하나를 바꾸러 열면(replace) 고르는 즉시 그 줄을 바꾸고 닫는다. 넣고 빼는 규칙·조회는 @repo/shared useMealFoodSheet.
+//
+// 기록에 등록 식당이 정해져 있으면 그 집 메뉴 묶음이 맨 위에 온다(훅이 준다 — 치기 전 15개, 치는 중엔 그 말이 든
+// 메뉴, allMenus 로 열면 전부). 고르는 묶음이 있는 메뉴는 줄 아래에 고르는 칸이 열리고 [넣기]를 눌러야 들어간다.
+// 입력 화면에서 그런 메뉴를 눌러 열면(openMenu) 그 메뉴 하나만 보이고, 넣거나 취소하면 바로 닫는다.
 //
 // 식당 고르기 시트처럼 RN Modal(formSheet) — 감춰지면 내용이 내려가 다음에 열 때 검색어·넣은 개수가 새로 시작한다.
 // iOS 는 아래로 끌어 닫을 수 있다(add 는 넣은 대로, replace 는 바꾸지 않고).
@@ -45,11 +53,14 @@ const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
 export const MealFoodSheet = ({
   open,
+  openKey,
   mode,
   slot,
   onClose,
 }: {
   open: boolean;
+  /** 열 때마다 바뀌는 값 — 닫히는 중에 다른 모드로 다시 열어도 검색어·고르는 칸이 새로 시작한다. */
+  openKey?: number;
   mode: MealFoodSheetMode;
   slot: MealSlotType;
   onClose: () => void;
@@ -61,7 +72,7 @@ export const MealFoodSheet = ({
     presentationStyle="formSheet"
     allowSwipeDismissal
   >
-    <SheetBody mode={mode} slot={slot} onClose={onClose} />
+    <SheetBody key={openKey} mode={mode} slot={slot} onClose={onClose} />
   </Modal>
 );
 
@@ -88,6 +99,48 @@ const SheetBody = ({
     }
   };
   const pick = (quick: FrequentMealItemType) => after(sheet.pick(quick));
+  // 메뉴 하나를 고르러 연 시트 — 넣거나 그만두면 닫는다(시트에 그 메뉴 한 줄만 남지 않게).
+  const single = mode.kind === 'add' && mode.openMenu !== undefined && sheet.menuOnly;
+  const pickMenu = (menu: MealPlaceMenuType, picks?: MealMenuPicks) => {
+    const result = sheet.pickMenu(menu, picks);
+    after(result);
+    if (single && result === 'added') onClose();
+  };
+  const menuGroup =
+    sheet.menus.items.length > 0 ? (
+      <Group styles={styles} title={sheet.menus.title}>
+        {sheet.menus.items.map((menu, i) => {
+          const mustChoose = sheet.menuMustChoose(menu);
+          const open = mustChoose && sheet.choosing === menu.menuName;
+          return (
+            <MealPlaceMenuRow
+              key={`p-${menu.menuName}`}
+              menu={menu}
+              on={sheet.isMenuIn(menu)}
+              mustChoose={mustChoose}
+              expanded={open}
+              first={i === 0}
+              onPress={() =>
+                mustChoose ? sheet.setChoosing(open ? null : menu.menuName) : pickMenu(menu)
+              }
+            >
+              {open ? (
+                <MealPlaceMenuChooser
+                  menu={menu}
+                  onAdd={(picks) => pickMenu(menu, picks)}
+                  onCancel={() => (single ? onClose() : sheet.setChoosing(null))}
+                />
+              ) : null}
+            </MealPlaceMenuRow>
+          );
+        })}
+        {sheet.menus.more > 0 ? (
+          <Text style={styles.empty}>
+            메뉴가 {sheet.menus.more}개 더 있어요 — 이름을 치면 찾아요.
+          </Text>
+        ) : null}
+      </Group>
+    ) : null;
 
   // 줄을 바꾸러 열면 검색칸에 옛 이름이 들어 있다 — 통째로 골라 두어 치면 바로 덮어쓴다(지우고 칠 필요 없이).
   // 열 때 한 번만 고른다(다시 눌러 커서를 놓을 때마다 고르지 않게).
@@ -109,7 +162,8 @@ const SheetBody = ({
           <MaterialCommunityIcons name="magnify" size={18} color={theme.colors.textMuted} />
           <TextInput
             ref={inputRef}
-            autoFocus
+            // 메뉴 하나를 고르러 열었으면 키보드를 띄우지 않는다 — 고르는 칸을 가린다.
+            autoFocus={!(mode.kind === 'add' && mode.openMenu !== undefined)}
             onFocus={selectAllOnce}
             // iOS 밖(Android·Expo Web)은 포커스 때 고르기가 그대로 먹는다.
             selectTextOnFocus={Platform.OS !== 'ios' && mode.kind === 'replace'}
@@ -178,8 +232,11 @@ const SheetBody = ({
             한 끼에 음식은 {MEAL_MAX_ITEMS_PER_ENTRY}개까지 넣을 수 있어요.
           </Text>
         ) : null}
-        {searching ? (
+        {sheet.menuOnly ? (
+          menuGroup
+        ) : searching ? (
           <>
+            {menuGroup}
             {typed && !sheet.exactKnown ? (
               <Group styles={styles}>
                 <Row
@@ -240,6 +297,7 @@ const SheetBody = ({
           </>
         ) : (
           <>
+            {menuGroup}
             {sheet.frequentItems.length > 0 ? (
               <Group styles={styles} title={`${MEAL_SLOT_LABEL[slot]}에 자주 먹은 음식`}>
                 {sheet.frequentItems.map((m, i) => (
