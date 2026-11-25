@@ -66,6 +66,8 @@ export * from './settlement/groupSuggestion.js';
 export * from './settlement/participation.js';
 export * from './meal/recommendationHistory.js';
 export * from './meal/foodSearch.js';
+export * from './meal/placeMenu.js';
+export * from './meal/placeLink.js';
 export * from './hooks/useAuth.js';
 export * from './hooks/usePicks.js';
 export * from './hooks/useAdmin.js';

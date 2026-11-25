@@ -16,7 +16,15 @@ import { mealItemNameKey, type MealDraftItem } from '../stores/mealDraftStore.js
 // 정리, 줄의 보조 문구. 화면(시트 모양·키보드)은 플랫폼마다 따로, 넣고 빼는 규칙은 여기 하나로 둔다.
 // 넣는 값은 빠른 추가 칩과 같은 규칙(mealDraftStore.toggleQuickItem)이라 후보를 모두 FrequentMealItem 모양으로 맞춘다.
 
-export type MealFoodSheetMode = { kind: 'add' } | { kind: 'replace'; clientId: string };
+export type MealFoodSheetMode =
+  | {
+      kind: 'add';
+      /** 식당 메뉴를 치기 전에도 전부 보인다(입력 화면의 "메뉴 N개 모두 보기"로 열 때). */
+      allMenus?: boolean;
+      /** 이 메뉴 하나만 보이고 고르는 칸을 펴 둔 채로 연다(입력 화면에서 고르는 묶음이 있는 메뉴를 눌렀을 때). */
+      openMenu?: string;
+    }
+  | { kind: 'replace'; clientId: string };
 
 /** 검색 요청은 타이핑이 잠잠해진 뒤에 — 키 입력마다 요청하면 "김치찌개" 하나에 여섯 번 나갔다. */
 export const MEAL_FOOD_SEARCH_DEBOUNCE_MS = 200;

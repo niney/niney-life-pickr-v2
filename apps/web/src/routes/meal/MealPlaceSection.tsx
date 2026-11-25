@@ -1,10 +1,14 @@
 import { useId, useState } from 'react';
 import { Loader2, MapPin, Search } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMealDraftStore, useRestaurantsPublic } from '@repo/shared';
+import {
+  linkRecognizedToPlaceMenus,
+  useMealDraftStore,
+  useRestaurantsPublic,
+  type MealMenuLinkResult,
+} from '@repo/shared';
 import { formatDistanceM } from '@repo/utils';
 import { useDebounced } from '~/lib/useDebounced';
-import { linkRecognizedToPlaceMenus, type MealMenuLinkResult } from './mealPlaceLink';
 import type { MealNearbyPlaces } from './useMealNearbyPlaces';
 
 // 어디서 먹었나요(웹) — 등록된 식당을 찾아 고르거나, 없으면 이름만 적는다. 식당을 먼저 알아야 그 집 메뉴에서 고를 수

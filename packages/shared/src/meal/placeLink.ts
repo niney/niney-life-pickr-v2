@@ -1,12 +1,12 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { MealPlaceMenusResultType } from '@repo/api-contract';
+import { mealPlaceMenusQuery } from '../hooks/useMeal.js';
 import {
   getMealDraftIdentity,
   isMealDraftIdentityCurrent,
-  mealPlaceMenusQuery,
   useMealDraftStore,
-} from '@repo/shared';
+} from '../stores/mealDraftStore.js';
 
-// 사진에서 인식한 음식을 고른 식당의 메뉴에 잇는다(웹). 식당을 고른 직후와 사진 인식이 끝난 직후 — 두 사건 어느 쪽이
+// 사진에서 인식한 음식을 고른 식당의 메뉴에 잇는다(웹·앱 공통). 식당을 고른 직후와 사진 인식이 끝난 직후 — 두 사건 어느 쪽이
 // 먼저든 같은 결과가 되게 양쪽에서 부른다. 메뉴는 화면과 같은 캐시(mealPlaceMenusQuery)에서 받고, 받는 사이 draft 나
 // 식당이 바뀌었으면 아무것도 하지 않는다. LLM 을 다시 부르지 않는다(일일 인식 한도를 쓰지 않는다).
 
@@ -18,8 +18,16 @@ export interface MealMenuLinkResult {
   placeName: string;
 }
 
+/**
+ * queryClient 에서 쓰는 것은 fetchQuery 하나다. 웹·앱이 저마다 @tanstack/react-query 사본을 갖고 있어 QueryClient
+ * 타입을 그대로 받으면 서로 다른 타입으로 본다 — 모양만 받는다.
+ */
+export interface MealPlaceMenusFetcher {
+  fetchQuery: (options: ReturnType<typeof mealPlaceMenusQuery>) => Promise<MealPlaceMenusResultType>;
+}
+
 export const linkRecognizedToPlaceMenus = async (
-  queryClient: QueryClient,
+  queryClient: MealPlaceMenusFetcher,
 ): Promise<MealMenuLinkResult | null> => {
   const identity = getMealDraftIdentity();
   const draft = useMealDraftStore.getState();

@@ -6,7 +6,7 @@ import {
   placeMenuMatches,
   placeMenuSub,
   placeMenuSwapOptions,
-} from './mealPlaceMenu';
+} from './placeMenu.js';
 
 // 식당 메뉴 한 줄의 표시 값 — 열량 범위, 무엇으로 기록되는지, 메뉴 찾기, 고른 줄을 바꿀 후보.
 

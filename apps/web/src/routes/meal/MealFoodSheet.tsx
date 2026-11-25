@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
 import {
@@ -9,36 +9,28 @@ import {
 } from '@repo/api-contract';
 import {
   mealCatalogSub,
-  mealItemNameKey,
-  mealMenuFoodPatch,
-  mealMenuFoods,
   mealQuickFromCatalog,
   mealQuickFromTyped,
   mealQuickSub,
-  useMealDraftStore,
+  placeMenuKcalLabel,
+  placeMenuSub,
   useMealFoodSheet,
-  useMealPlaceMenus,
   type MealMenuPicks,
   type MealFoodSheetMode,
   type MealRecentMealOption,
 } from '@repo/shared';
 import { MEAL_SLOT_LABEL } from '@repo/utils';
-import { emptyMealItem } from './mealDraftStart';
 import { MealPlaceMenuChooser } from './MealPlaceMenuChooser';
-import { placeMenuKcalLabel, placeMenuMatches, placeMenuSub } from './mealPlaceMenu';
 
 // 음식 찾기(휴대폰, 2026-11-08 리뉴얼 3단계) — 입력칸 아래 자동완성(키보드에 가리고 2자부터·칩이 작다) 대신 화면 전체를
 // 쓰는 시트. 검색칸은 위에 붙고, 치기 전엔 이 끼니에 자주 먹은 음식·최근 끼니 통째로, 치는 중엔 '그대로 넣기' →
 // 내 기록(1자부터) → 음식 목록(2자부터, 1인분 열량). 줄을 누르면 넣고 다시 누르면 뺀다(연속으로 넣고 '완료').
 // 줄 하나를 바꾸러 열면(replace) 고르는 즉시 그 줄을 바꾸고 닫는다. 넣는 값은 빠른 추가 칩과 같은 규칙(toggleQuickItem).
 // 완료 버튼을 위에 둔다 — 아래에 두면 휴대폰 키보드에 가린다.
-// 넣고 빼는 규칙·조회는 앱 시트와 같은 @repo/shared useMealFoodSheet — 여기는 화면(시트·키보드·Esc)과, 아직 웹에만 있는
-// 식당 메뉴(그 집 메뉴에서 넣기)만.
+// 넣고 빼는 규칙·조회는 앱 시트와 같은 @repo/shared useMealFoodSheet(식당 메뉴 묶음·메뉴 넣기 포함) — 여기는
+// 화면(시트·키보드·Esc)만.
 
 export type { MealFoodSheetMode };
-
-// 치기 전에 보여 주는 식당 메뉴 수 — 메뉴가 100개 넘는 집도 있어 자주 먹은 음식이 화면 밖으로 밀리지 않게 한다.
-const MENUS_BEFORE_SEARCH = 15;
 
 const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
@@ -55,21 +47,7 @@ export const MealFoodSheet = ({
   const sheetRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const sheet = useMealFoodSheet(mode, slot);
-  const { q, typed, term, searching } = sheet;
-  // 고르는 칸이 열린 식당 메뉴(코스의 "짜장면 / 짬뽕"처럼 넣기 전에 골라야 하는 메뉴).
-  const [choosing, setChoosing] = useState<string | null>(null);
-  // 기록에 등록 식당이 정해져 있으면 그 집 메뉴를 맨 위에 — 치는 중엔 그 말이 든 메뉴만.
-  const items = useMealDraftStore((s) => s.items);
-  const placeId = useMealDraftStore((s) => s.placeId);
-  const placeName = useMealDraftStore((s) => s.placeName);
-  const toggleMenuItem = useMealDraftStore((s) => s.toggleMenuItem);
-  const updateItem = useMealDraftStore((s) => s.updateItem);
-  const addItem = useMealDraftStore((s) => s.addItem);
-  const placeMenus = useMealPlaceMenus(placeId);
-  const allMenus = placeMenus.data?.menus ?? [];
-  const matchedMenus = searching ? allMenus.filter((menu) => placeMenuMatches(menu, term)) : allMenus;
-  const shownMenus = searching ? matchedMenus : matchedMenus.slice(0, MENUS_BEFORE_SEARCH);
-  const chosenMenus = new Set(items.flatMap((it) => (it.menuName ? [it.menuName] : [])));
+  const { q, typed, searching, choosing, setChoosing } = sheet;
 
   // 시트가 떠 있는 동안 뒤 화면 스크롤을 막고 검색칸에 포커스, Esc 로 닫는다 — 문서(외부)와 맞추는 일이라 effect.
   // 줄을 바꾸러 열면 검색칸에 옛 이름이 들어 있다 — 통째로 골라 두어 치면 바로 덮어쓴다(지우고 칠 필요 없이).
@@ -121,40 +99,21 @@ export const MealFoodSheet = ({
     if (sheet.pick(quick) === 'replaced') onClose();
   };
 
+  // 메뉴 넣기(줄 바꾸기·세트 풀기·넣은 개수 세기)는 훅이 한다 — 줄을 바꿨으면 닫는다.
   const pickMenu = (menu: MealPlaceMenuType, picks?: MealMenuPicks) => {
-    setChoosing(null);
-    if (mode.kind === 'replace') {
-      // 그 줄을 메뉴의 첫 음식으로 바꾸고, 세트의 나머지 구성요소는 새 줄로 잇는다(가격은 첫 줄에만).
-      const [first, ...rest] = mealMenuFoods(menu, picks);
-      if (!first) return;
-      updateItem(mode.clientId, {
-        ...mealMenuFoodPatch(first),
-        selectedCandidateRank: null,
-        menuName: menu.menuName,
-        menuPrice: menu.price,
-      });
-      for (const food of rest) {
-        addItem({ ...emptyMealItem(), ...mealMenuFoodPatch(food), menuName: menu.menuName, menuPrice: null });
-      }
-      onClose();
-      return;
-    }
-    // 넣은 개수는 다른 줄과 같은 셈(이름 있는 줄 수) — 세트는 구성요소만큼, 이미 있는 줄에 메뉴만 이으면 그대로다.
-    sheet.countChange(() => toggleMenuItem(menu, picks));
+    if (sheet.pickMenu(menu, picks) === 'replaced') onClose();
   };
 
-  // 친 이름이 메뉴명과 같으면 '그대로 넣기'를 감춘다 — 내 기록·음식 목록과 같은 이름은 훅이 본다.
-  const exactKnown =
-    sheet.exactKnown ||
-    matchedMenus.some((menu) => mealItemNameKey(menu.menuName) === mealItemNameKey(typed));
+  // 기록에 등록 식당이 정해져 있으면 그 집 메뉴를 맨 위에 — 치는 중엔 그 말이 든 메뉴만(훅).
+  const exactKnown = sheet.exactKnown;
   const menuGroup =
-    shownMenus.length > 0 ? (
-      <SheetGroup title={`${placeMenus.data?.placeName ?? placeName ?? '식당'} 메뉴`}>
-        {shownMenus.map((menu) => {
-          const on = chosenMenus.has(menu.menuName);
+    sheet.menus.items.length > 0 ? (
+      <SheetGroup title={sheet.menus.title}>
+        {sheet.menus.items.map((menu) => {
+          const on = sheet.isMenuIn(menu);
           // 넣기 전에 골라야 하는 메뉴 — 누르면 줄 아래에 고르는 칸이 열린다. 넣은 메뉴는 다시 누르면 빠진다
           // (줄을 바꾸는 중이면 넣은 메뉴라도 다시 고른다).
-          const mustChoose = (menu.choices?.length ?? 0) > 0 && (mode.kind === 'replace' || !on);
+          const mustChoose = sheet.menuMustChoose(menu);
           const open = mustChoose && choosing === menu.menuName;
           return (
             <SheetRow
@@ -176,9 +135,9 @@ export const MealFoodSheet = ({
             </SheetRow>
           );
         })}
-        {matchedMenus.length > shownMenus.length ? (
+        {sheet.menus.more > 0 ? (
           <li className="meal-sheet-empty">
-            메뉴가 {matchedMenus.length - shownMenus.length}개 더 있어요 — 이름을 치면 찾아요.
+            메뉴가 {sheet.menus.more}개 더 있어요 — 이름을 치면 찾아요.
           </li>
         ) : null}
       </SheetGroup>

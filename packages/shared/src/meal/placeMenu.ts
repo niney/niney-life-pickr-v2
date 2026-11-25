@@ -1,8 +1,12 @@
 import type { MealPlaceMenuFoodType, MealPlaceMenuType } from '@repo/api-contract';
-import { mealItemNameKey } from '@repo/shared';
 import { formatMenuPrice } from '@repo/utils';
+import { mealItemNameKey } from '../stores/mealDraftStore.js';
 
-// 식당 메뉴 한 줄의 표시 값 — 입력 화면의 메뉴 목록(MealPlaceMenus)과 휴대폰 음식 찾기 시트가 같이 쓴다.
+// 식당 메뉴 한 줄의 표시 값(웹·앱 공통) — 입력 화면의 메뉴 목록(MealPlaceMenus)과 음식 찾기 시트가 같이 쓴다.
+// 화면(줄 모양)은 플랫폼마다 따로, 열량·아랫줄 문구·찾기·바꿀 후보의 규칙은 여기 하나로 둔다.
+
+/** 음식 찾기 시트가 치기 전에 보여 주는 식당 메뉴 수 — 메뉴가 100개 넘는 집도 있어 자주 먹은 음식이 화면 밖으로 밀리지 않게. */
+export const MEAL_PLACE_MENUS_BEFORE_SEARCH = 15;
 
 const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 

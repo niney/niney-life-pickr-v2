@@ -5,6 +5,7 @@ import { MEAL_MAX_ITEMS_PER_ENTRY, type MealSlotType } from '@repo/api-contract'
 import {
   ApiError,
   draftItemToInput,
+  emptyMealItem,
   getMealDraftIdentity,
   isMealDraftIdentityCurrent,
   mealDraftInitFromEntry,
@@ -41,7 +42,6 @@ import { useMealDraftReady } from './useMealDraftReady';
 import { useMealNearbyPlaces } from './useMealNearbyPlaces';
 import { useMealPhotoIntake } from './useMealPhotoIntake';
 import {
-  emptyMealItem,
   isMealDraftChanged,
   isMealDraftStale,
   startFreshMealDraft,

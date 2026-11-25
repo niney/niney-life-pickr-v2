@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
-  MEAL_DRAFT_MAX_PHOTOS,
   beginMealDraftPhotoPreparation,
   getMealDraftIdentity,
   isMealDraftIdentityCurrent,
+  linkRecognizedToPlaceMenus,
+  MEAL_DRAFT_MAX_PHOTOS,
   useDeleteMealPhoto,
   useMealDraftStore,
   useRecognizeMeal,
@@ -13,7 +14,6 @@ import {
   type MealDraftIdentity,
 } from '@repo/shared';
 import { guessMealSlot, toLocalDateKey } from '@repo/utils';
-import { linkRecognizedToPlaceMenus } from './mealPlaceLink';
 import {
   isImageFile,
   prepareMealPhoto,

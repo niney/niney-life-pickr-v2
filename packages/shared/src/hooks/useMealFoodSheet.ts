@@ -3,10 +3,18 @@ import {
   MEAL_MAX_ITEMS_PER_ENTRY,
   type FrequentMealItemType,
   type MealEntryType,
+  type MealPlaceMenuType,
   type MealSlotType,
 } from '@repo/api-contract';
 import { toLocalDateKey } from '@repo/utils';
-import { mealItemNameKey, useMealDraftStore } from '../stores/mealDraftStore.js';
+import {
+  emptyMealItem,
+  mealItemNameKey,
+  mealMenuFoodPatch,
+  mealMenuFoods,
+  useMealDraftStore,
+  type MealMenuPicks,
+} from '../stores/mealDraftStore.js';
 import {
   MEAL_FOOD_CATALOG_MIN_CHARS,
   MEAL_FOOD_SEARCH_DEBOUNCE_MS,
@@ -18,13 +26,17 @@ import {
   splitMealFoodResults,
   type MealFoodSheetMode,
 } from '../meal/foodSearch.js';
+import { MEAL_PLACE_MENUS_BEFORE_SEARCH, placeMenuMatches } from '../meal/placeMenu.js';
 import { useFoodSearch } from './useFood.js';
-import { useFrequentMealItems, useMealEntries } from './useMeal.js';
+import { useFrequentMealItems, useMealEntries, useMealPlaceMenus } from './useMeal.js';
 
 // 음식 찾기 시트의 상태·조회·넣고 빼기(웹 휴대폰 MealFoodSheet·앱 MealFoodSheet 공통).
 // 치기 전엔 이 끼니에 자주 먹은 음식·최근 끼니 통째로, 치는 중엔 '그대로 넣기' → 내 기록(한 글자부터) →
 // 음식 목록(두 글자부터). 'add' 는 누를 때마다 넣고 빼며 넣은 개수를 센다(시트는 '완료'로 닫는다). 'replace' 는
 // 고르는 즉시 그 줄을 바꾼다 — 결과가 'replaced' 면 시트를 닫는다.
+//
+// 기록에 등록 식당이 정해져 있으면 그 집 메뉴가 맨 위 묶음으로 온다(menus) — 치기 전엔 15개까지, 치는 중엔 그 말이 든
+// 메뉴만. 메뉴를 넣고 빼는 규칙(pickMenu)도 여기 둔다: 화면 파일에 두면 웹·앱이 따로 놀고, 앱에는 테스트가 없다.
 
 // 값이 delay 동안 안정된 뒤에야 바뀐다 — 타이머(외부 시스템)와 맞추는 일이라 effect.
 const useDebouncedValue = <T>(value: T, delayMs: number): T => {
@@ -39,19 +51,47 @@ const useDebouncedValue = <T>(value: T, delayMs: number): T => {
 /** 'already' — 이미 넣은 이름(엔터로 넣기), 'full' — 한 끼 최대 개수에 닿아 넣지 못했다. */
 export type MealFoodPickResult = 'added' | 'removed' | 'replaced' | 'already' | 'full';
 
+/** 시트 맨 위의 식당 메뉴 묶음. 식당이 없거나 메뉴가 없으면 items 가 비어 있다. */
+export interface MealFoodSheetMenus {
+  /** "숯토리 메뉴" */
+  title: string;
+  /** 지금 보여 줄 메뉴. */
+  items: MealPlaceMenuType[];
+  /** 보여 주지 않은 메뉴 수(치기 전 15개 제한) — "메뉴가 N개 더 있어요". */
+  more: number;
+  /** 서버가 코스·세트 구성을 읽는 중이다(곧 목록이 바뀐다). */
+  pending: boolean;
+}
+
 // 이름이 있는 줄 수 — 빈 줄을 채워 넣으면 줄 수는 그대로라 이름 있는 줄로 넣은 개수를 센다.
 const namedItemCount = (): number =>
   useMealDraftStore.getState().items.filter((it) => it.name.trim().length > 0).length;
 
 export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) => {
   const items = useMealDraftStore((s) => s.items);
+  const placeId = useMealDraftStore((s) => s.placeId);
+  const placeName = useMealDraftStore((s) => s.placeName);
   const toggleQuickItem = useMealDraftStore((s) => s.toggleQuickItem);
+  const toggleMenuItem = useMealDraftStore((s) => s.toggleMenuItem);
   const updateItem = useMealDraftStore((s) => s.updateItem);
+  const addItem = useMealDraftStore((s) => s.addItem);
   // 줄을 바꾸러 열면 그 줄 이름으로 시작한다 — 고칠 이름과 그 검색 결과가 바로 보인다.
-  const [q, setQ] = useState(() =>
+  const [q, setQuery] = useState(() =>
     mode.kind === 'replace' ? (items.find((it) => it.clientId === mode.clientId)?.name ?? '') : '',
   );
   const [added, setAdded] = useState(0);
+  // 메뉴 하나만 보이는 채로 열었는지(openMenu) — 검색칸에 치기 시작하면 푼다.
+  const [onlyMenu, setOnlyMenu] = useState<string | null>(() =>
+    mode.kind === 'add' ? (mode.openMenu ?? null) : null,
+  );
+  // 고르는 칸이 열린 메뉴(코스의 "짜장면 / 짬뽕"처럼 넣기 전에 골라야 하는 메뉴).
+  const [choosing, setChoosing] = useState<string | null>(() =>
+    mode.kind === 'add' ? (mode.openMenu ?? null) : null,
+  );
+  const setQ = (next: string): void => {
+    setQuery(next);
+    if (next.trim()) setOnlyMenu(null);
+  };
   const term = mealFoodSearchTerm(useDebouncedValue(q, MEAL_FOOD_SEARCH_DEBOUNCE_MS));
   const typed = q.trim();
   const searching = typed.length > 0 && term.length > 0;
@@ -61,6 +101,7 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
   const mine = useFrequentMealItems(slot, searching, searching ? term : undefined);
   const catalog = useFoodSearch(term, { limit: 12, enabled: catalogEnabled });
   const recent = useMealEntries({ limit: 12 }, mode.kind === 'add' && !searching);
+  const placeMenus = useMealPlaceMenus(placeId);
 
   const chosen = new Set(
     items.filter((it) => it.name.trim()).map((it) => mealItemNameKey(it.name)),
@@ -74,12 +115,34 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
   const catalogFound = catalogEnabled ? (catalog.data?.items ?? []) : [];
   const {
     catalog: catalogItems,
-    exactKnown,
+    exactKnown: exactInLists,
     exact,
   } = splitMealFoodResults(mineItems, catalogFound, typed);
 
-  // 스토어를 바꾸고, 이름 있는 줄 수가 달라진 만큼 넣은 개수에 더한다. 화면이 스토어에 직접 넣는 것(웹 시트의 식당 메뉴)도
-  // 이 셈으로 센다 — 따로 세면 메뉴로 넣은 음식을 다른 줄에서 눌러 뺀 뒤에도 개수가 남는다.
+  // 식당 메뉴 — 치는 중엔 그 말이 든 메뉴만, 치기 전엔 앞의 15개(allMenus 로 열면 전부).
+  const allMenus = placeMenus.data?.menus ?? [];
+  const matchedMenus = onlyMenu
+    ? allMenus.filter((menu) => menu.menuName === onlyMenu)
+    : searching
+      ? allMenus.filter((menu) => placeMenuMatches(menu, term))
+      : allMenus;
+  const showAllMenus = searching || onlyMenu !== null || (mode.kind === 'add' && mode.allMenus === true);
+  const shownMenus = showAllMenus ? matchedMenus : matchedMenus.slice(0, MEAL_PLACE_MENUS_BEFORE_SEARCH);
+  const chosenMenus = new Set(items.flatMap((it) => (it.menuName ? [it.menuName] : [])));
+  const isMenuIn = (menu: MealPlaceMenuType): boolean => chosenMenus.has(menu.menuName);
+  // 넣기 전에 골라야 하는 메뉴 — 누르면 고르는 칸이 열린다. 넣은 메뉴는 다시 누르면 빠진다(줄을 바꾸는 중이면
+  // 넣은 메뉴라도 다시 고른다).
+  const menuMustChoose = (menu: MealPlaceMenuType): boolean =>
+    (menu.choices?.length ?? 0) > 0 && (mode.kind === 'replace' || !isMenuIn(menu));
+  const typedKey = mealItemNameKey(typed);
+  // 친 이름과 메뉴명이 같은 메뉴 — '그대로 넣기'를 감추고, 엔터·완료 키가 이 메뉴를 고른 것으로 넣는다.
+  const exactMenu =
+    typedKey.length > 0
+      ? allMenus.find((menu) => mealItemNameKey(menu.menuName) === typedKey)
+      : undefined;
+
+  // 스토어를 바꾸고, 이름 있는 줄 수가 달라진 만큼 넣은 개수에 더한다. 메뉴도 이 셈으로 센다 — 세트는 구성요소만큼
+  // 늘고, 이미 있는 줄에 메뉴만 이으면 그대로다. 따로 세면 메뉴로 넣은 음식을 다른 줄에서 눌러 뺀 뒤에도 개수가 남는다.
   const countChange = (change: () => void): number => {
     const before = namedItemCount();
     change();
@@ -97,12 +160,57 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
     return delta > 0 ? 'added' : delta < 0 ? 'removed' : 'full';
   };
 
+  // 식당 메뉴를 고른다. 고르는 묶음이 있는 메뉴는 picks(묶음마다 고른 번호)를 준다.
+  // 'replace' — 그 줄을 메뉴의 첫 음식으로 바꾸고, 세트의 나머지 구성요소는 새 줄로 잇는다(가격은 첫 줄에만).
+  // 넣을 음식이 없으면(고르는 것만 있는 메뉴에서 '안 먹었어요') null.
+  const pickMenu = (menu: MealPlaceMenuType, picks?: MealMenuPicks): MealFoodPickResult | null => {
+    setChoosing(null);
+    if (mode.kind === 'replace') {
+      const [first, ...rest] = mealMenuFoods(menu, picks);
+      if (!first) return null;
+      updateItem(mode.clientId, {
+        ...mealMenuFoodPatch(first),
+        selectedCandidateRank: null,
+        menuName: menu.menuName,
+        menuPrice: menu.price,
+      });
+      for (const food of rest) {
+        addItem({
+          ...emptyMealItem(),
+          ...mealMenuFoodPatch(food),
+          menuName: menu.menuName,
+          menuPrice: null,
+        });
+      }
+      return 'replaced';
+    }
+    const wasIn = isMenuIn(menu);
+    countChange(() => toggleMenuItem(menu, picks));
+    if (wasIn) return 'removed';
+    const nowIn = useMealDraftStore.getState().items.some((it) => it.menuName === menu.menuName);
+    return nowIn ? 'added' : 'full';
+  };
+
   // 엔터·키보드 완료 키 — 친 이름으로 넣고 검색칸을 비워 다음 음식을 바로 친다. 이미 넣은 이름이면 빼지 않는다
-  // (줄을 누르는 것과 달리 '넣기'만 한다). 같은 이름이 내 기록·음식 목록에 있으면 그 줄을 고른 것으로 넣는다 —
-  // 친 이름 그대로면 연결·지난번 양이 빠지고 '김치'도 주식으로 들어갔다. 결과가 아직 안 왔으면(빨리 치고 누름)
-  // 친 이름 그대로 넣는다(저장할 때 서버가 이름으로 음식 목록에 잇는다).
+  // (줄을 누르는 것과 달리 '넣기'만 한다). 같은 이름이 그 집 메뉴·내 기록·음식 목록에 있으면 그 줄을 고른 것으로
+  // 넣는다 — 친 이름 그대로면 연결·지난번 양이 빠지고 '김치'도 주식으로 들어갔다. 결과가 아직 안 왔으면(빨리 치고
+  // 누름) 친 이름 그대로 넣는다(저장할 때 서버가 이름으로 음식 목록에 잇는다).
   const submitTyped = (): MealFoodPickResult | null => {
     if (!typed) return null;
+    if (exactMenu) {
+      // 골라야 하는 메뉴면 넣지 않고 고르는 칸을 연다(검색어는 그대로 — 그 메뉴가 보이는 채로).
+      if (menuMustChoose(exactMenu)) {
+        setChoosing(exactMenu.menuName);
+        return null;
+      }
+      if (mode.kind === 'add' && isMenuIn(exactMenu)) {
+        setQ('');
+        return 'already';
+      }
+      const result = pickMenu(exactMenu);
+      if (mode.kind === 'add') setQ('');
+      return result;
+    }
     if (mode.kind === 'add' && isIn(typed)) {
       setQ('');
       return 'already';
@@ -128,6 +236,13 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
     return delta;
   };
 
+  const menus: MealFoodSheetMenus = {
+    title: `${placeMenus.data?.placeName ?? placeName ?? '식당'} 메뉴`,
+    items: shownMenus,
+    more: matchedMenus.length - shownMenus.length,
+    pending: placeMenus.data?.pending === true,
+  };
+
   return {
     q,
     setQ,
@@ -146,15 +261,25 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
     catalogFetching: catalog.isFetching,
     /** 음식 목록이 찾은 게 모두 내 기록에 이미 있다 — '찾지 못했어요' 대신 음식 목록 묶음을 감춘다. */
     catalogCoveredByMine: catalogFound.length > 0 && catalogItems.length === 0,
-    exactKnown,
+    /** 친 이름과 같은 줄이 그 집 메뉴·내 기록·음식 목록에 있다 — '그대로 넣기'를 감춘다. */
+    exactKnown: exactInLists || exactMenu !== undefined,
     recentMeals:
       mode.kind === 'add'
         ? pickRecentMeals(recent.data?.items ?? [], toLocalDateKey(new Date()))
         : [],
+    /** 맨 위 식당 메뉴 묶음. */
+    menus,
+    /** 메뉴 하나만 보이는 채로 열었다(openMenu) — 화면은 다른 묶음을 그리지 않는다. */
+    menuOnly: onlyMenu !== null,
+    isMenuIn,
+    menuMustChoose,
+    /** 고르는 칸이 열린 메뉴명. */
+    choosing,
+    setChoosing,
     isIn,
     pick,
+    pickMenu,
     submitTyped,
     addMeal,
-    countChange,
   };
 };

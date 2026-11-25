@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -838,6 +838,38 @@ describe('MealEntryFormPage', () => {
       // 세트의 가격은 첫 줄에만.
       expect.objectContaining({ name: '우동', foodId: 'f3', menuName: '수제돈까스 + 우동', menuPrice: null }),
     ]);
+  });
+
+  it('그 집 메뉴를 못 받으면 알리고 다시 시도할 수 있다 — 식당이 지워졌으면(404) 조용히 둔다', async () => {
+    let status = 500;
+    server.use(
+      http.get(PLACE_MENUS_URL, () =>
+        status === 200
+          ? HttpResponse.json({ placeId: 'place-9', placeName: '숯토리', menus: [placeMenu()] })
+          : HttpResponse.json({ statusCode: status, error: 'Error', message: '실패' }, { status }),
+      ),
+    );
+    useMealDraftStore.getState().start({
+      eatenAt: new Date().toISOString(),
+      eatenDate: '2026-11-26',
+      slot: 'lunch',
+      placeId: 'place-9',
+      placeName: '숯토리',
+    });
+    renderAt('/meal/new');
+
+    expect(await screen.findByText(/숯토리 메뉴를 불러오지 못했어요/)).toBeInTheDocument();
+    status = 200;
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByRole('list', { name: '숯토리 메뉴' })).toBeInTheDocument();
+    expect(screen.queryByText(/불러오지 못했어요/)).not.toBeInTheDocument();
+
+    // 지워진 식당(404)은 메뉴 없는 식당처럼 아무것도 그리지 않는다.
+    status = 404;
+    act(() => useMealDraftStore.getState().setPlace({ placeId: 'place-gone', placeName: '없어진 집' }));
+    await screen.findByText('없어진 집');
+    await waitFor(() => expect(screen.queryByText(/메뉴를 불러오는 중/)).not.toBeInTheDocument());
+    expect(screen.queryByText(/불러오지 못했어요/)).not.toBeInTheDocument();
   });
 
   describe('구성으로 풀리는 메뉴', () => {

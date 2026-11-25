@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { Check, ChevronDown, Plus } from 'lucide-react';
-import { useMealDraftStore, useMealPlaceMenus } from '@repo/shared';
+import {
+  ApiError,
+  placeMenuKcalLabel,
+  placeMenuMatches,
+  placeMenuSub,
+  useMealDraftStore,
+  useMealPlaceMenus,
+} from '@repo/shared';
 import { MealPlaceMenuChooser } from './MealPlaceMenuChooser';
-import { placeMenuKcalLabel, placeMenuMatches, placeMenuSub } from './mealPlaceMenu';
 
 // 식당 메뉴에서 넣기(웹) — 기록에 등록 식당이 정해지면 '먹은 음식' 위에 그 집 메뉴가 뜬다. 누르면 항목이 되고(이름은
 // 통계가 묶는 표준명, 그 집 메뉴명·가격은 항목에 따로 남는다) 다시 누르면 빠진다. 같은 음식이 이미 있으면(사진 인식·
@@ -27,6 +33,24 @@ export const MealPlaceMenus = () => {
   if (!placeId) return null;
   if (menus.isLoading) {
     return <p className="pb-1 text-xs text-muted-foreground">{placeName} 메뉴를 불러오는 중…</p>;
+  }
+  // 식당이 지워졌으면(404) 메뉴 없는 식당처럼 조용히 둔다. 그 밖의 실패는 알린다 — 알리지 않으면 메뉴 없는 집과
+  // 구별되지 않는다(조회는 재시도하지 않는다). 받아 둔 목록이 있으면(다시 받기만 실패) 그 목록을 그대로 쓴다.
+  if (menus.isError && !menus.data) {
+    if (menus.error instanceof ApiError && menus.error.statusCode === 404) return null;
+    return (
+      <p className="meal-note">
+        {placeName} 메뉴를 불러오지 못했어요.
+        <button
+          type="button"
+          className="meal-note-action"
+          disabled={menus.isFetching}
+          onClick={() => void menus.refetch()}
+        >
+          다시 시도
+        </button>
+      </p>
+    );
   }
   const list = menus.data?.menus ?? [];
   if (list.length === 0) return null;

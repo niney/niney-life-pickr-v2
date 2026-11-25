@@ -1,5 +1,6 @@
 import type { FrequentMealItemType, MealEntryType, MealSlotType } from '@repo/api-contract';
 import {
+  emptyMealItem,
   mealDraftInitFromEntry,
   mealItemNameKey,
   useMealDraftStore,
@@ -10,19 +11,6 @@ import { MEAL_SLOT_DEFAULT_TIME, guessMealSlot, parseTimeOfDay, toLocalDateKey }
 
 // 새 기록 시작 — 입력 화면 밖(식단 홈의 빈 끼니 칸·자주 먹은 음식)에서 끼니·음식을 정해 들고 들어간다.
 // 입력 화면이 이 draft 를 그대로 이어 쓴다(쓰다 만 새 기록이 있으면 그 위에 얹는다 — 입력 화면과 같은 규칙).
-
-export const emptyMealItem = (): Omit<MealDraftItem, 'clientId'> => ({
-  name: '',
-  foodId: null,
-  dishType: null,
-  mainIngredient: null,
-  cuisine: null,
-  portion: null,
-  isMain: true,
-  confidence: null,
-  source: 'manual',
-  candidates: [],
-});
 
 // 지금 끼니면 지금 시각, 다른 끼니면 그 끼니의 보통 시각(저녁 칸을 오후 3시에 눌러도 19:00 으로). 다른 날(홈의 어제 빈 끼니)이면
 // 그 날 그 끼니의 보통 시각.

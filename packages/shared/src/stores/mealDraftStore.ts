@@ -391,6 +391,20 @@ export const mealMenuFoodPatch = (food: MealPlaceMenuFoodType) => ({
   source: food.foodId ? ('catalog' as const) : ('manual' as const),
 });
 
+/** 이름이 빈 새 줄 — addItem 에 준다(웹의 '음식 추가'·새 기록의 첫 줄, 줄 바꾸기가 세트의 나머지 구성요소를 잇는 줄). */
+export const emptyMealItem = (): Omit<MealDraftItem, 'clientId'> => ({
+  name: '',
+  foodId: null,
+  dishType: null,
+  mainIngredient: null,
+  cuisine: null,
+  portion: null,
+  isMain: true,
+  confidence: null,
+  source: 'manual',
+  candidates: [],
+});
+
 const nextClientId = (): string =>
   `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 let draftSessionSequence = 0;

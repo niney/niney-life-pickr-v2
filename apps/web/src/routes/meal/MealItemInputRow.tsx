@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import {
   mealMenuFoodPatch,
+  placeMenuSwapOptions,
   useFoodSearch,
   useMealDraftStore,
   useMealPlaceMenus,
@@ -9,7 +10,6 @@ import {
 } from '@repo/shared';
 import { FOOD_DISH_TYPE_LABEL, MEAL_PORTIONS, MEAL_PORTION_LABEL, formatMenuPrice } from '@repo/utils';
 import { useDebounced } from '~/lib/useDebounced';
-import { placeMenuSwapOptions } from './mealPlaceMenu';
 
 // 식단 항목 한 줄(웹) — 이름(카탈로그 자동완성) + 사진 인식의 다른 후보 + 주식/반찬 + 양 + 인분 + 삭제.
 // 앱 MealItemRow 와 같은 규칙이다: 카탈로그 항목을 고르면 foodId·분류를 함께 채워 통계가 바로

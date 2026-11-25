@@ -455,6 +455,50 @@ describe('음식 찾기 시트 — 휴대폰', () => {
     ]);
   });
 
+  it('엔터 — 친 이름이 그 집 메뉴명과 같으면 그 메뉴를 고른 것으로 넣는다(연결 없는 수동 항목이 되지 않게)', async () => {
+    server.use(
+      http.get('/api/v1/meals/place-menus', () =>
+        HttpResponse.json({
+          placeId: 'place-9',
+          placeName: '숯토리',
+          menus: [
+            {
+              menuName: '묵은지 김치찌개',
+              price: 9000,
+              recommend: true,
+              foods: [
+                { name: '김치찌개', foodId: 'f1', dishType: 'stew', mainIngredient: 'pork', cuisine: 'korean', isMain: true, kcal: 240 },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    useMealDraftStore.getState().start({
+      eatenAt: new Date().toISOString(),
+      eatenDate: '2026-11-13',
+      slot: 'lunch',
+      placeId: 'place-9',
+      placeName: '숯토리',
+    });
+    renderNew();
+
+    fireEvent.click(await screen.findByRole('button', { name: '음식 추가' }));
+    const input = within(sheet()).getByLabelText('음식 찾기');
+    await within(sheet()).findByRole('heading', { name: '숯토리 메뉴' });
+    // 띄어쓰기가 달라도 같은 메뉴로 본다 — '그대로 넣기' 줄은 뜨지 않는다.
+    fireEvent.change(input, { target: { value: '묵은지김치찌개' } });
+    await waitFor(() =>
+      expect(within(sheet()).queryByRole('button', { name: /그대로 넣기/ })).not.toBeInTheDocument(),
+    );
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(useMealDraftStore.getState().items).toMatchObject([
+      { name: '김치찌개', foodId: 'f1', menuName: '묵은지 김치찌개', menuPrice: 9000 },
+    ]);
+    expect(input).toHaveValue('');
+    expect(within(sheet()).getByRole('button', { name: /1개 · 완료/ })).toBeInTheDocument();
+  });
+
   it('고르는 묶음이 있는 메뉴는 줄 아래에서 고른 뒤 넣는다 — 줄을 바꿀 때도 고른 것으로 바뀐다', async () => {
     server.use(
       http.get('/api/v1/meals/place-menus', () =>

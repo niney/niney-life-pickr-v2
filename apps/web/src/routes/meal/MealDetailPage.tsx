@@ -6,6 +6,7 @@ import {
   ApiError,
   mealDraftInitForRepeat,
   mealDraftInitFromEntry,
+  mealItemNameKey,
   useDeleteMealEntry,
   useMealDraftStore,
   useMealEntry,
@@ -266,7 +267,7 @@ type MealItem = MealEntryType['items'][number];
 // 아랫줄 앞에 둔다. 세트를 풀어 넣은 줄은 구성요소 이름으로 부르고 어느 메뉴였는지를 아랫줄에 둔다.
 const FoodRow = ({ item, label }: { item: MealItem; label: string }) => {
   const sub = [
-    item.menuName && label !== item.name && label.replace(/s+/g, '') !== item.name.replace(/s+/g, '')
+    item.menuName && label !== item.name && mealItemNameKey(label) !== mealItemNameKey(item.name)
       ? item.name
       : null,
     item.menuName && label === item.name && item.menuName !== item.name ? item.menuName : null,
