@@ -104,6 +104,30 @@ describe('computeMealStats', () => {
     expect(s.streakDays).toBe(2);
   });
 
+  it('주간 관찰도 오늘 기록 전이면 어제까지로 본다 — 매일 적는 사람에게 자정 직후 "기록 빈도가 줄었어요"가 뜨지 않는다', () => {
+    // 11/13~11/26 을 하루도 빠짐없이 한 끼씩(14일). 오늘(11/27)은 아직 기록 전.
+    const daily: StatEntryRow[] = Array.from({ length: 14 }, (_, i) => ({
+      eatenDate: `2026-11-${13 + i}`,
+      slot: 'dinner',
+      mealType: null,
+      items: [item(`메뉴${i}`)],
+    }));
+    const before = computeMealStats(daily, '2026-10-29', '2026-11-27', '2026-11-27');
+    const activity = before.insights.find((x) => x.key === 'weekly-activity')!;
+    // 어제(11/26)를 끝으로 7일 대 7일 — 오늘을 넣으면 6일 대 7일이라 '줄었어요'였다.
+    expect(activity.title).toBe('기록 흐름이 비슷하게 이어졌어요');
+    expect(activity.detail).toBe('최근 7일은 7일·7끼, 직전 7일은 7일·7끼를 기록했어요.');
+    // 오늘 기록이 생기면 오늘까지로 본다.
+    const today: StatEntryRow = { eatenDate: '2026-11-27', slot: 'lunch', mealType: null, items: [item('오늘')] };
+    const after = computeMealStats([...daily, today], '2026-10-29', '2026-11-27', '2026-11-27');
+    expect(after.insights.find((x) => x.key === 'weekly-activity')!.detail).toBe(
+      '최근 7일은 7일·7끼, 직전 7일은 7일·7끼를 기록했어요.',
+    );
+    // 지난 기간(끝이 오늘이 아님)은 그대로.
+    const past = computeMealStats(daily, '2026-11-13', '2026-11-26', '2026-11-27');
+    expect(past.insights.find((x) => x.key === 'weekly-activity')!.detail).toContain('최근 7일은 7일·7끼');
+  });
+
   it('빈 기간', () => {
     const s = computeMealStats([], '2026-08-01', '2026-08-03', '2026-08-03');
     expect(s).toMatchObject({ entryCount: 0, itemCount: 0, recordedDays: 0, totalDays: 3, repeatRate: 0, streakDays: 0 });

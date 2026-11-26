@@ -178,6 +178,12 @@ export const computeMealStats = (
   const perDay = (total: number): number | null =>
     !averageReliable || nutritionDays === 0 ? null : Math.round((total / nutritionDays) * 10) / 10;
 
+  // 주간 관찰의 끝 날 — 오늘 아직 기록이 없으면 어제까지로 본다(연속 일수와 같은 처리). 오늘을 넣으면 하루가 덜 찬 주와
+  // 꽉 찬 주를 견줘, 29일 연속 기록 중인데도 자정 직후마다 "기록 빈도가 줄었어요"가 떴다(2026-11-27 실제 계정: 6일 대 7일,
+  // 끼니 수는 9 대 9).
+  const yesterday = shiftDate(today, -1);
+  const insightTo = to === today && !recorded.has(today) && yesterday >= from ? yesterday : to;
+
   let chosenCount = 0;
   let loggedCount = 0;
   let ratedCount = 0;
@@ -227,7 +233,7 @@ export const computeMealStats = (
       loggedFromShownRate:
         shownCount > 0 ? Math.min(1, Math.round((loggedCount / shownCount) * 1000) / 1000) : 0,
     },
-    insights: computeWeeklyMealInsights(rows, from, to, recommendationRows),
+    insights: computeWeeklyMealInsights(rows, from, insightTo, recommendationRows),
     recordedDays: recorded.size,
     totalDays: days.length,
     bySlot: bucket<MealSlot>(bySlot, (k) => labelOf(MEAL_SLOT_LABEL, k), MEAL_SLOT_ORDER),
