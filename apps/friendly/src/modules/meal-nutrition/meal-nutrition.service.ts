@@ -98,6 +98,8 @@ export interface AnalysisItem {
   nameNorm?: string | null;
   foodId: string | null;
   dishType: string | null;
+  /** 주재료 — 통계 '한눈에'의 끼니 단위 횟수(과일·유제품)가 쓴다. 점검은 보지 않는다. */
+  mainIngredient?: string | null;
   kcal: number | null;
   proteinG: number | null;
   sodiumMg: number | null;
@@ -321,7 +323,7 @@ export interface Assessment {
   percent: number | null;
   status: MealNutrientStatusType;
   supplementCandidate: boolean;
-  // low·borderline 인데 열량을 필요량만큼 채우면 기준에 닿는다 — 화면은 '기록 더 필요'로(status 는 그대로).
+  // low·borderline 인데 열량을 필요량만큼 채우면 기준에 닿는다 — 화면은 '양이 적어서'로(status 는 그대로).
   recordGap: boolean;
   note: string | null;
 }
@@ -392,7 +394,8 @@ export const assessNutrient = ({
     status,
     supplementCandidate: stillShort,
     recordGap: !stillShort,
-    note: stillShort ? null : '기록이 빠진 끼니를 채우면 기준에 닿을 수 있는 수준이에요.',
+    // 빠진 기록 탓이든 실제로 적게 먹어서든 같은 말이 맞게 — '안 먹음'을 다 표시한 사람에게 기록을 탓하지 않는다(2026-11-27).
+    note: stillShort ? null : '기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준에 닿는 수준이에요.',
   };
 };
 

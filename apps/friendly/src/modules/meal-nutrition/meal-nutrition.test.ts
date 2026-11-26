@@ -122,9 +122,9 @@ describe('assessNutrient', () => {
       ref: calciumRef,
       energyRatio: 0.5,
     });
-    // 400 × 2 = 800 ≥ 700 — 기록이 빠졌을 수 있어 조언하지 않고, 화면은 '부족' 대신 '기록 더 필요'(recordGap).
+    // 400 × 2 = 800 ≥ 700 — 기록이 빠졌을 수 있어 조언하지 않고, 화면은 '부족' 대신 '양이 적어서'(recordGap).
     expect(half).toMatchObject({ status: 'low', supplementCandidate: false, recordGap: true });
-    expect(half.note).toContain('빠진 끼니');
+    expect(half.note).toContain('끼니가 늘면 기준에 닿는 수준');
   });
 
   it('기준에 못 미치면 반올림해도 100% 로 보이지 않고, 섭취량도 기준과 같은 숫자로 보이지 않게 한 자리 더', () => {
@@ -289,7 +289,7 @@ describe('analyzeMealNutrition', () => {
     // 260 × 2(열량 보정 상한) = 520 < 700 → 조언 대상.
     expect(ca).toMatchObject({ status: 'low', supplementCandidate: true, percent: 37 });
     expect(ca.topSources[0]).toBe('된장찌개');
-    // 철 8.4mg — 평균필요량 8 은 넘고, 열량을 채우면 권장 10 을 넘는다 → 조언하지 않고 화면은 '기록 더 필요'.
+    // 철 8.4mg — 평균필요량 8 은 넘고, 열량을 채우면 권장 10 을 넘는다 → 조언하지 않고 화면은 '양이 적어서'.
     expect(nutrient(a, 'iron')).toMatchObject({ status: 'borderline', supplementCandidate: false, recordGap: true });
     expect(ca.recordGap).toBe(false);
     // 단백질·나트륨은 항목 스냅샷.

@@ -816,7 +816,7 @@ export const MealNutrientResult = z.object({
   status: MealNutrientStatus,
   // 기록이 덜 남았다고 보고 열량을 필요량만큼 채워 봐도 기준에 못 미치는지 — 조언 대상.
   supplementCandidate: z.boolean(),
-  // low·borderline 인데 열량을 필요량만큼 채우면 기준에 닿는다 — 화면은 '부족' 대신 '기록 더 필요'로 보인다
+  // low·borderline 인데 열량을 필요량만큼 채우면 기준에 닿는다 — 화면은 '부족' 대신 '양이 적어서'로 보인다
   // (판정 status 는 그대로, 2026-11-07). 저장된 옛 점검 스냅샷에는 없어 기본 false.
   recordGap: z.boolean().default(false),
   // 내 기록에서 이 영양소를 가장 많이 준 음식.
@@ -910,6 +910,72 @@ export const MealStatsNutrientRow = z.object({
 });
 export type MealStatsNutrientRowType = z.infer<typeof MealStatsNutrientRow>;
 
+// ── 통계 — 한눈에(2026-11-27) ───────────────────────────────────────────────────
+// 영양소 줄의 판정(하루 양 ÷ 기준)은 식단이 아니라 기록한 양을 따라간다 — 같은 식단인데 하루 1.5끼를 적은 달은 나트륨이 87%
+// ('충분'), 2끼를 적은 달은 141%('많음')였다. 한눈에는 **먹은 양 대비**(지금 식단 그대로 하루 필요 열량을 채우면 기준의 몇 배인지)
+// 로 다섯 축을 판정하고, 축마다 영양으로 본 근거와 먹은 것으로 본 근거(끼니 단위 횟수)를 한 줄씩 붙인다. 영양소 줄의 판정은
+// 그대로 두고(영양 탭과 같은 셈) 화면이 그 줄들을 이 축 아래로 묶는다.
+//  salt     짠맛(나트륨)             — limit
+//  fat      기름(지방·포화지방 비율)   — limit
+//  produce  채소·과일(비타민 A·C·엽산·칼륨·식이섬유) — need
+//  calcium  칼슘                     — need (비타민 D 는 음식만으로는 늘 낮아 판정에 넣지 않고 묶음에만 둔다)
+//  protein  단백질                   — need
+export const MealDietAxisKey = z.enum(['salt', 'fat', 'produce', 'calcium', 'protein']);
+export type MealDietAxisKeyType = z.infer<typeof MealDietAxisKey>;
+
+//  limit 축: ok(기준 안) · slightly_high(1~1.5배) · high(1.5배 넘음)
+//  need  축: ok(충분) · slightly_low(70% 이상) · low(70% 미만)
+//  unknown — 기록·정보가 모자라 판정하지 않는다.
+export const MealDietVerdict = z.enum(['high', 'slightly_high', 'ok', 'slightly_low', 'low', 'unknown']);
+export type MealDietVerdictType = z.infer<typeof MealDietVerdict>;
+
+export const MealDietAxis = z.object({
+  key: MealDietAxisKey,
+  label: z.string(),
+  // limit = 넘치면 줄일 것, need = 모자라면 채울 것.
+  kind: z.enum(['limit', 'need']),
+  verdict: MealDietVerdict,
+  // 먹은 양 대비 기준의 배수(1 = 기준) — 하루 양이 이미 기준을 넘거나 채웠으면 그 배수. 판정하지 않았으면 null.
+  ratio: z.number().nullable(),
+  // 영양으로 본 근거 한 줄('먹은 양에 비해 기준의 약 2배 · 기준을 넘은 날 12일').
+  nutrientNote: z.string().nullable(),
+  // 먹은 것으로 본 근거 한 줄('국·찌개·면 32끼 · 라면 5번') — 끼니 단위로 센다.
+  foodNote: z.string().nullable(),
+  // 이 축 아래로 묶는 영양소 줄(rows 의 key, 보이는 차례).
+  nutrients: z.array(MealStatsNutrientKey),
+});
+export type MealDietAxisType = z.infer<typeof MealDietAxis>;
+
+export const MealDietSummary = z.object({
+  // 한 줄 결론 — 판정하지 않았으면 null.
+  headline: z.string().nullable(),
+  // 기록한 날의 하루 끼니 수와 한 끼 평균 열량(기간의 모든 기록) — 기록이 없으면 null.
+  mealsPerDay: z.number().nullable(),
+  kcalPerMeal: z.number().nullable(),
+  axes: z.array(MealDietAxis),
+  // 구성은 괜찮은데 먹는(기록된) 양이 적어 하루 양이 기준에 못 미친 영양소 이름 — 끼니가 늘면 따라온다.
+  lowByAmount: z.array(z.string()),
+  // 먼저 하나만 — 가장 크게 어긋난 축 하나와 해볼 것 한 줄. nutrients 는 그 축을 다루는 건강식단 이야기를 찾을 차례.
+  focus: z
+    .object({
+      axis: MealDietAxisKey,
+      direction: z.enum(['reduce', 'increase']),
+      text: z.string(),
+      nutrients: z.array(MealStatsNutrientKey),
+    })
+    .nullable(),
+  // 끼니 단위 횟수 — 그 종류가 하나라도 든 끼니 수(반찬 포함). 국·찌개·면 / 튀김 / 나물·샐러드·김치 / 과일 / 유제품.
+  counts: z.object({
+    meals: z.number().int(),
+    soupNoodle: z.number().int(),
+    fried: z.number().int(),
+    vegSide: z.number().int(),
+    fruit: z.number().int(),
+    dairy: z.number().int(),
+  }),
+});
+export type MealDietSummaryType = z.infer<typeof MealDietSummary>;
+
 export const MealStatsNutrientsResult = z.object({
   from: DateString,
   to: DateString,
@@ -931,8 +997,12 @@ export const MealStatsNutrientsResult = z.object({
   // 하루 평균에 든 날인지(dates 와 같은 순서) — 두 끼 이상 기록했거나, 한 끼 기록에 남은 끼니가 모두 '안 먹음'
   // (@repo/utils isCountedMealDay).
   counted: z.array(z.boolean()),
+  // 날짜마다 열량을 모르는 음식 수(음료 제외, dates 와 같은 순서) — 그날 합계가 실제보다 적다(흐름이 그 막대를 표시한다).
+  unknownKcal: z.array(z.number().int()),
   rows: z.array(MealStatsNutrientRow),
   notes: z.array(z.string()),
+  // 한눈에 — 다섯 축 판정과 근거. 기록이 모자라 판정하지 않은 기간에도 축 묶음(nutrients)은 준다(verdict 'unknown').
+  summary: MealDietSummary,
 });
 export type MealStatsNutrientsResultType = z.infer<typeof MealStatsNutrientsResult>;
 

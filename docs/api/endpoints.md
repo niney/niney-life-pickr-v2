@@ -147,7 +147,7 @@
 | DELETE | `/api/v1/meals/skips` | 로그인 |  | `date`*, `slot`* | 끼니 안 먹음 표시 지우기(없으면 그대로) |
 | POST | `/api/v1/meals/skips/batch` | 로그인 |  | body | 끼니 안 먹음 여러 칸 한 번에 — 표시(set)·지우기(clear) |
 | GET | `/api/v1/meals/stats` | 로그인 |  | `from`*, `to`* | 기간 식단 통계 — 분류별 분포·자주 먹은 음식·연속 기록·영양 평균·인사이트 |
-| GET | `/api/v1/meals/stats/nutrients` | 로그인 | 30/분 | `from`*, `to`* | 통계 — 영양소별 하루 평균·날마다 흐름·많이 준 음식(고른 기간을 영양 탭과 같은 셈·기준으로) |
+| GET | `/api/v1/meals/stats/nutrients` | 로그인 | 30/분 | `from`*, `to`* | 통계 — 한눈에(다섯 축 판정)와 영양소별 하루 평균·날마다 흐름·많이 준 음식(고른 기간) |
 | GET | `/api/v1/meals/stats/nutrition` | 로그인 | 30/분 | `from`*, `to`* | 통계 — 묶음(조리 형태·주재료·요리 계통)별 영양 몫: 이 기간 먹은 열량·탄단지·나트륨·비타민·무기질 중 그 묶음 몫 |
 | GET | `/api/v1/meals/time-presets` | 로그인 |  |  | 끼니별 평소 식사 시각 프리셋 — 최근 90일 기록 중앙값, 3건 미만이면 기본값 |
 | GET | `/api/v1/meals/:id` | 로그인 |  |  | 식단 기록 단건 조회 — 사진 인식 원본 스냅샷 포함 |

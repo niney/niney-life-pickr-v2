@@ -296,4 +296,43 @@ describe('statsMealNutrients', () => {
     expect(child.status).toBe('insufficient');
     expect(child.rows.every((x) => x.energyRange === null)).toBe(true);
   });
+
+  it('한눈에 — 먹은 양 대비 판정과 끼니 단위 횟수, 열량을 모르는 음식이 있는 날', () => {
+    // 라면은 면, 계란말이 대신 우유(유제품)·김치(채소 반찬)·열량 모르는 족발을 섞는다.
+    const withKinds: AnalysisItem[] = [
+      ...ITEMS.map((it) => ({ ...it, dishType: it.foodId === 'ramen' ? 'noodle' : null })),
+      { eatenDate: '2026-11-01', entryId: '2026-11-01-l', name: '배추김치', foodId: null, dishType: 'kimchi', kcal: null, proteinG: null, sodiumMg: null },
+      { eatenDate: '2026-11-02', entryId: '2026-11-02-d', name: '우유', foodId: null, dishType: 'dairy', mainIngredient: 'dairy', kcal: null, proteinG: null, sodiumMg: null },
+      { eatenDate: '2026-11-03', entryId: '2026-11-03-d', name: '사과', foodId: null, dishType: 'other', mainIngredient: 'fruit', kcal: null, proteinG: null, sodiumMg: null },
+      { eatenDate: '2026-11-05', entryId: '2026-11-05-l', name: '맥주', foodId: null, dishType: 'alcohol', kcal: null, proteinG: null, sodiumMg: null },
+    ];
+    const r = run(withKinds);
+    // 끼니 9번(나흘 × 두 끼 + 한 끼) 모두 라면이 들었다. 유제품·과일·채소 반찬은 한 끼씩.
+    expect(r.summary.counts).toEqual({ meals: 9, soupNoodle: 9, fried: 0, vegSide: 1, fruit: 1, dairy: 1 });
+    // 기록한 날 5일에 9끼, 열량 합 5,300kcal(열량 모르는 음식은 빠진다).
+    expect([r.summary.mealsPerDay, r.summary.kcalPerMeal]).toEqual([1.8, 589]);
+    // 열량을 모르는 음식 — 술·음료는 세지 않는다.
+    expect(r.unknownKcal).toEqual([1, 1, 1, 0, 0, 0]);
+
+    // 나트륨 하루 3,900mg ÷ 1,200kcal — 먹은 양 대비는 (3,900 ÷ 1,200) ÷ (2,300 ÷ 필요 열량), 평균에 든 나흘 모두 기준을 넘었다.
+    const requirement = rowOf(r, 'kcal').reference!.amount;
+    const salt = r.summary.axes.find((a) => a.key === 'salt')!;
+    expect(salt.verdict).toBe('high');
+    expect(salt.ratio).toBeCloseTo(3900 / 1200 / (2300 / requirement), 2);
+    expect(salt.nutrientNote).toContain('기준을 넘은 날 4일');
+    expect(salt.foodNote).toBe('국·찌개·면 9끼 · 라면 9번');
+    expect(r.summary.focus).toMatchObject({ axis: 'salt', direction: 'reduce', nutrients: ['sodium'] });
+    expect(r.summary.focus?.text).toContain('국물을 남기면');
+    // 축 묶음은 영양소 줄의 key 를 가리킨다.
+    const keys = new Set(r.rows.map((x) => x.key));
+    expect(r.summary.axes.flatMap((a) => a.nutrients).every((k) => keys.has(k))).toBe(true);
+  });
+
+  it('한눈에 — 판정이 보류된 기간에는 축도 보류하고 한 줄 결론을 내지 않는다', () => {
+    const r = run(ITEMS.filter((it) => it.eatenDate !== '2026-11-04'));
+    expect(r.status).toBe('insufficient');
+    expect(r.summary.axes.every((a) => a.verdict === 'unknown')).toBe(true);
+    expect([r.summary.headline, r.summary.focus]).toEqual([null, null]);
+    expect(r.summary.counts.meals).toBe(7);
+  });
 });

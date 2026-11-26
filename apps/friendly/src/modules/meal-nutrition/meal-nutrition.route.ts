@@ -98,13 +98,18 @@ const mealNutritionRoutes: FastifyPluginAsync = async (app) => {
     config: { rateLimit: RATE.mealNutrition },
     schema: {
       tags: ['meal'],
-      summary: '통계 — 영양소별 하루 평균·날마다 흐름·많이 준 음식(고른 기간을 영양 탭과 같은 셈·기준으로)',
+      summary: '통계 — 한눈에(다섯 축 판정)와 영양소별 하루 평균·날마다 흐름·많이 준 음식(고른 기간)',
       description:
         `기간은 from~to(포함) 최대 ${MEAL_STATS_MAX_DAYS}일 — 넘으면 400. 하루 평균과 판정(status)은 영양소 점검을 이 기간에 ` +
         '그대로 돌린 값이다(두 끼 이상 기록한 날만, 2020 한국인 영양소 섭취기준, 그런 날이 4일 미만이면 status=insufficient). ' +
         '점검에 없는 탄수화물·당류·지방·포화지방·콜레스테롤은 카탈로그(1인분·100g당) 값으로 어림하고 판정 없이 열량 중 비율' +
         '(energyShare)과 에너지적정비율(energyRange)을 준다. daily 는 dates 와 같은 순서의 그날 합계(한 끼만 기록한 날도 값을 ' +
-        '준다 — meals 가 2 미만이면 평균에서 빠진 날), topFoods 는 기간의 모든 기록에서 그 영양소를 많이 준 음식(최대 5). LLM 없음.',
+        '준다 — meals 가 2 미만이면 평균에서 빠진 날), topFoods 는 기간의 모든 기록에서 그 영양소를 많이 준 음식(최대 5). ' +
+        'unknownKcal 은 날짜마다 열량을 모르는 음식 수(그날 합계가 실제보다 적다). summary 는 한눈에 — 짠맛·기름·채소과일·칼슘·' +
+        '단백질 다섯 축을 **먹은 양 대비**(지금 식단 그대로 하루 필요 열량을 채우면 기준의 몇 배인지 — 하루 양 ÷ 기준은 기록한 끼니 ' +
+        '수를 따라가서)로 판정하고, 축마다 영양으로 본 근거(nutrientNote)·먹은 것으로 본 근거(foodNote, 끼니 단위 횟수)와 한 줄 ' +
+        '결론(headline)·먼저 해볼 것 하나(focus)를 준다. 영양소 줄의 status 는 그대로 하루 양 기준이다. 판정하지 않은 기간에도 ' +
+        '축 묶음(axes[].nutrients)은 준다(verdict=unknown). LLM 없음.',
       security: [{ bearerAuth: [] }],
       querystring: MealStatsQuery,
       response: { 200: MealStatsNutrientsResult },

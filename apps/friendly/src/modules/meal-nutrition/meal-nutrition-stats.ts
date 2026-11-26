@@ -8,6 +8,7 @@ import { dateKeyRange, isCountedMealDay } from '@repo/utils';
 import { MealPreferenceService } from '../meal/meal-preference.service.js';
 import { skippedByDate } from '../meal/meal-skip.service.js';
 import { ENERGY_RATIO_RANGE, SATURATED_FAT_MAX_RATIO_ADULT, isAdultAgeGroup } from './kdri.js';
+import { summarizeDiet } from './meal-diet-summary.js';
 import { NUTRIENT_DEFS } from './meal-nutrition.defs.js';
 import {
   analyzeMealNutrition,
@@ -58,6 +59,10 @@ const PARENT: Partial<Record<MealStatsNutrientKeyType, MealStatsNutrientKeyType>
   saturatedFat: 'fat',
 };
 const MAX_TOP_FOODS = 5;
+// 한눈에의 끼니 단위 횟수 — 그 종류가 하나라도 든 끼니를 센다(반찬 포함). 채소는 뜻이 분명한 반찬 형태만.
+const SOUP_NOODLE_DISH = new Set(['soup', 'stew', 'noodle']);
+const VEG_SIDE_DISH = new Set(['namul', 'salad', 'kimchi']);
+const DRINK_DISH = new Set(['beverage', 'alcohol']);
 
 interface Acc {
   daily: (number | null)[];
@@ -128,6 +133,24 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
     ]),
   );
   let analyzedKcal = 0;
+  let totalKcal = 0;
+  // 한눈에 — 끼니(기록)마다 든 음식 종류, 날짜마다 열량을 모르는 음식 수, 음식 이름의 조리 형태.
+  const mealKinds = new Map<string, Set<'soupNoodle' | 'fried' | 'vegSide' | 'fruit' | 'dairy'>>();
+  const unknownKcal = dates.map(() => 0);
+  const dishTypeByFood = new Map<string, string | null>();
+  for (const it of items) {
+    const i = index.get(it.eatenDate);
+    if (i === undefined) continue;
+    const kinds = mealKinds.get(it.entryId) ?? new Set();
+    if (it.dishType && SOUP_NOODLE_DISH.has(it.dishType)) kinds.add('soupNoodle');
+    if (it.dishType === 'fried') kinds.add('fried');
+    if (it.dishType && VEG_SIDE_DISH.has(it.dishType)) kinds.add('vegSide');
+    if (it.mainIngredient === 'fruit') kinds.add('fruit');
+    if (it.mainIngredient === 'dairy' || it.dishType === 'dairy') kinds.add('dairy');
+    mealKinds.set(it.entryId, kinds);
+    if (!dishTypeByFood.has(it.name)) dishTypeByFood.set(it.name, it.dishType);
+    if (it.kcal === null && !(it.dishType && DRINK_DISH.has(it.dishType))) unknownKcal[i] = unknownKcal[i]! + 1;
+  }
   // 열량 구성 — 탄수화물·단백질·지방을 다 아는 기록만(따로 더하면 단백질 쪽으로 쏠린다 — 묶음 카드의 '내 평균'과 같은 셈).
   const comp = { carb: 0, protein: 0, fat: 0 };
 
@@ -137,6 +160,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
     if (i === undefined || it.kcal === null) continue;
     const kcal = it.kcal;
     const analyzed = counted[i]!;
+    totalKcal += kcal;
     if (analyzed) analyzedKcal += kcal;
     const r = resolveItemNutrients(it, kcal, rowsById, refRows, input.macroRowsByName);
     const carb = itemMacroGrams(r, kcal, 'carbG');
@@ -258,6 +282,42 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
     };
   };
 
+  const rows = [...CORE, ...NUTRIENT_DEFS.map((d) => d.key).filter((k) => !CORE.includes(k))].map(row);
+  // 먹은 양 대비 기준의 배수 — (영양소 ÷ 그 값을 아는 기록의 열량) ÷ (기준 ÷ 필요 열량). 평균에 든 날로만 낸다.
+  const requirement = analysis.energy.requirement;
+  const ratios = new Map<MealStatsNutrientKeyType, number | null>();
+  for (const r of rows) {
+    const a = accs.get(r.key)!;
+    const ref = r.key === 'kcal' ? null : (r.reference?.amount ?? null);
+    ratios.set(
+      r.key,
+      ref !== null && ref > 0 && requirement > 0 && a.analyzedKcal > 0 ? a.analyzedSum / a.analyzedKcal / (ref / requirement) : null,
+    );
+  }
+  const sodium = rows.find((r) => r.key === 'sodium');
+  const sodiumLimit = sodium?.reference?.amount ?? null;
+  const sodiumDaysOver =
+    sodium && sodiumLimit !== null ? dates.filter((_, i) => counted[i] && (accs.get('sodium')!.daily[i] ?? 0) > sodiumLimit).length : 0;
+  const count = (kind: 'soupNoodle' | 'fried' | 'vegSide' | 'fruit' | 'dairy'): number =>
+    [...mealKinds.values()].filter((kinds) => kinds.has(kind)).length;
+  const summary = summarizeDiet({
+    rows,
+    ratios,
+    judged: analysis.status === 'ok',
+    sodiumDaysOver,
+    counts: {
+      meals: mealKinds.size,
+      days: meals.filter((m) => m > 0).length,
+      soupNoodle: count('soupNoodle'),
+      fried: count('fried'),
+      vegSide: count('vegSide'),
+      fruit: count('fruit'),
+      dairy: count('dairy'),
+    },
+    totalKcal,
+    dishTypeByFood,
+  });
+
   return {
     from: input.from,
     to: input.to,
@@ -270,8 +330,10 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
     meals,
     skipped,
     counted,
-    rows: [...CORE, ...NUTRIENT_DEFS.map((d) => d.key).filter((k) => !CORE.includes(k))].map(row),
+    unknownKcal,
+    rows,
     notes: analysis.notes,
+    summary,
   };
 };
 
@@ -297,6 +359,7 @@ export class MealNutritionStatsService {
               nameNorm: true,
               foodId: true,
               dishType: true,
+              mainIngredient: true,
               kcal: true,
               proteinG: true,
               sodiumMg: true,
