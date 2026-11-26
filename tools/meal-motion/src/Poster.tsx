@@ -1,11 +1,13 @@
 import { AbsoluteFill } from 'remotion';
 import { CHALK, wobble } from '../../../apps/web/src/routes/meal-story/motion/chalk/chalkLayout';
 import { ChalkArt, ChalkGrain, ChalkStar, ChalkTag } from '../../../apps/web/src/routes/meal-story/motion/chalk/kit';
-import { titleLines } from '../../../apps/web/src/routes/meal-story/motion/layout';
+import { titleLines, wrapText } from '../../../apps/web/src/routes/meal-story/motion/layout';
 import { Icon } from '../../../apps/web/src/routes/meal-story/motion/paper/Icon';
 import { Grain, Note, Paper, Patterns } from '../../../apps/web/src/routes/meal-story/motion/paper/kit';
 import { paperPalette } from '../../../apps/web/src/routes/meal-story/motion/paper/palette';
 import { tornRect } from '../../../apps/web/src/routes/meal-story/motion/paper/torn';
+import { RouteBadge, RouteStation, RouteTrain } from '../../../apps/web/src/routes/meal-story/motion/route/kit';
+import { ROUTE } from '../../../apps/web/src/routes/meal-story/motion/route/routeLayout';
 import { coverIcons } from '../../../apps/web/src/routes/meal-story/motion/storyProps';
 import type { StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
 import { FONT, HAND } from '../../../apps/web/src/routes/meal-story/motion/theme';
@@ -139,14 +141,108 @@ const PaperPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']
   );
 };
 
+// 노선도 — 왼쪽에 역명판(초록 띠의 머리말·표식·제목, 아래 줄에 첫 끼니와 마지막 끼니), 오른쪽에 세로 노선: 이 편의 첫 따라가기
+// 장면을 줄인 것(정류장 자리 = 쌓인 값, 기준을 지나면 빨강). 따라가기가 없거나 정류장이 붙으면 고르게 놓은 꾸밈 노선.
+const RoutePoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; kicker: string; title: string }) => {
+  const journey = story.scenes.find((s): s is Extract<StoryVideoProps['story']['scenes'][number], { type: 'journey' }> => s.type === 'journey') ?? null;
+  const labels = journey ? journey.stops.map((s) => s.label) : [];
+  const strip = labels.length >= 2;
+  const t = fitTitle(title, 470, [80, 70, 62, 54]);
+  const lineH = Math.round(t.size * 1.16);
+  const plate = { x: 190, y: 78, w: 560, h: 474 };
+  const titleTop = plate.y + 84 + Math.max(0, (plate.h - 84 - (strip ? 76 : 0) - t.lines.length * lineH) / 2) - 6;
+  // 세로 노선 — 위에서 아래로.
+  const line = { x: 880, y0: 120, y1: 500 };
+  const span = line.y1 - line.y0;
+  const limit = journey && !journey.limit.figure.my ? journey.limit.figure.value : null;
+  const totals = journey ? journey.stops.map((s) => s.total) : [];
+  const end = totals[totals.length - 1] ?? null;
+  const scaled = journey !== null && limit !== null && end !== null && end > 0 && totals.every((v) => v !== null) ? totals.map((v) => line.y0 + ((v ?? 0) / end) * span) : null;
+  const usable = scaled !== null && scaled.every((y, i) => y - (i === 0 ? line.y0 : (scaled[i - 1] ?? 0)) >= 64);
+  const count = journey ? labels.length : 3;
+  const stops: number[] = usable && scaled ? scaled : Array.from({ length: count }, (_, i) => line.y0 + ((i + 1) / count) * span);
+  const limitY = usable && limit !== null && end !== null && limit < end ? line.y0 + (limit / end) * span : null;
+  const limitLines = journey ? wrapText(journey.limit.label, 26, 86) : [];
+  return (
+    <AbsoluteFill style={{ backgroundColor: ROUTE.bg, fontFamily: FONT, color: ROUTE.ink, overflow: 'hidden' }}>
+      <svg width={POSTER.w} height={POSTER.h} viewBox={`0 0 ${POSTER.w} ${POSTER.h}`} style={{ position: 'absolute', inset: 0 }}>
+        {Array.from({ length: 10 }, (_, i) => (
+          <path key={`v${i}`} d={`M ${50 + i * 122} 0 V ${POSTER.h}`} stroke={ROUTE.grid} strokeWidth={3} />
+        ))}
+        {Array.from({ length: 6 }, (_, i) => (
+          <path key={`h${i}`} d={`M 0 ${40 + i * 122} H ${POSTER.w}`} stroke={ROUTE.grid} strokeWidth={3} />
+        ))}
+        {limitY !== null ? <rect x={790} y={limitY} width={240} height={POSTER.h - limitY} fill={ROUTE.zone} /> : null}
+        <path d={`M ${line.x} ${line.y0} V ${line.y1}`} stroke={limitY === null ? ROUTE.green : ROUTE.red} strokeWidth={22} strokeLinecap="round" />
+        {limitY !== null ? <path d={`M ${line.x} ${line.y0} V ${limitY}`} stroke={ROUTE.green} strokeWidth={22} strokeLinecap="round" /> : null}
+        {limitY !== null ? <path d={`M 796 ${limitY} H 1024`} stroke={ROUTE.red} strokeWidth={4} strokeDasharray="5 12" strokeLinecap="round" /> : null}
+        <circle cx={line.x} cy={line.y0} r={15} fill="#ffffff" stroke={ROUTE.ink} strokeWidth={6} />
+        {stops.map((y, i) => (
+          <RouteStation key={i} x={line.x} y={y} r={21} p={1} />
+        ))}
+        <RouteTrain x={line.x} y={line.y1} scale={0.74} />
+      </svg>
+      {journey
+        ? stops.map((y, i) => (
+            <div key={i} style={{ position: 'absolute', left: line.x + 44, top: y - 24, fontSize: 34, lineHeight: '48px', fontWeight: 800, whiteSpace: 'nowrap' }}>
+              {labels[i]}
+            </div>
+          ))
+        : null}
+      {/* 기준 이름 — 금 바로 위, 길 왼쪽(좁은 자리라 낱말마다 줄을 바꾼다) */}
+      {limitY !== null && journey ? (
+        <div style={{ position: 'absolute', left: 770, top: limitY - 8 - limitLines.length * 30, width: 86, textAlign: 'right', fontSize: 26, lineHeight: '30px', fontWeight: 800, color: ROUTE.red }}>
+          {limitLines.map((l, i) => (
+            <div key={i} style={{ whiteSpace: 'nowrap' }}>
+              {l}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div
+        style={{
+          position: 'absolute',
+          left: plate.x,
+          top: plate.y,
+          width: plate.w,
+          height: plate.h,
+          boxSizing: 'border-box',
+          backgroundColor: ROUTE.card,
+          border: `7px solid ${ROUTE.ink}`,
+          borderRadius: 44,
+          boxShadow: '0 12px 0 rgba(20,23,26,0.14)',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ height: 78, backgroundColor: ROUTE.green, display: 'flex', alignItems: 'center', gap: 16, padding: '0 26px' }}>
+          <RouteBadge topic={story.topic?.nutrient ?? null} size={50} inverse />
+          <span style={{ color: '#ffffff', fontSize: 36, lineHeight: 1.2, fontWeight: 800, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>{kicker}</span>
+        </div>
+        {strip ? (
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 70, borderTop: `5px solid ${ROUTE.ink}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 30px', fontSize: 32, fontWeight: 800, color: ROUTE.gray, whiteSpace: 'nowrap' }}>
+            <span>◀ {labels[0]}</span>
+            <span style={{ color: ROUTE.ink }}>{labels.slice(1, -1).join(' · ')}</span>
+            <span>{labels[labels.length - 1]} ▶</span>
+          </div>
+        ) : null}
+      </div>
+      <div style={{ position: 'absolute', left: plate.x + 40, top: titleTop, width: plate.w - 80, fontSize: t.size, lineHeight: `${lineH}px`, fontWeight: 800, letterSpacing: '-0.05em' }}>
+        {t.lines.map((l, i) => (
+          <div key={i} style={{ whiteSpace: 'nowrap' }}>
+            {l}
+          </div>
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 /** 그림 표지 한 장 — 그 편의 그림체로. 입력은 영상과 같은 JSON(export:meal-story). */
 export const Poster = ({ story }: StoryVideoProps) => {
   const cover = story.scenes.find((s) => s.type === 'cover');
   const kicker = cover?.type === 'cover' ? cover.kicker : story.title;
   const title = cover?.type === 'cover' ? cover.title : story.title;
-  return story.look === 'chalk' ? (
-    <ChalkPoster kicker={kicker} title={title} topic={story.topic?.nutrient ?? null} />
-  ) : (
-    <PaperPoster story={story} kicker={kicker} title={title} />
-  );
+  if (story.look === 'chalk') return <ChalkPoster kicker={kicker} title={title} topic={story.topic?.nutrient ?? null} />;
+  if (story.look === 'route') return <RoutePoster story={story} kicker={kicker} title={title} />;
+  return <PaperPoster story={story} kicker={kicker} title={title} />;
 };

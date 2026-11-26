@@ -1,6 +1,6 @@
 import { Composition } from 'remotion';
 import { StoryVideo, type StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
-import { variantChalkStory, variantMine, variantStory } from '../../../apps/web/src/routes/meal-story/motion/storyFixture';
+import { variantChalkStory, variantMine, variantRouteStory, variantStory } from '../../../apps/web/src/routes/meal-story/motion/storyFixture';
 import { FPS, H, W } from '../../../apps/web/src/routes/meal-story/motion/theme';
 import { buildTimeline } from '../../../apps/web/src/routes/meal-story/motion/timeline';
 import { POSTER, Poster } from './Poster';
@@ -63,6 +63,16 @@ export const Root = () => (
       fps={FPS}
       durationInFrames={buildTimeline(variantChalkStory).total}
       defaultProps={{ story: variantChalkStory, mine: variantMine, loggedIn: true, dark: false }}
+    />
+    {/* 노선도 그림체의 변형 점검 — 노선도가 그리는 장면과 따라가기의 여러 모양(정류장 넷·견줄 하루·값 없음·둘뿐). */}
+    <Composition
+      id="VariantsRoute"
+      component={StoryVideo}
+      width={W}
+      height={H}
+      fps={FPS}
+      durationInFrames={buildTimeline(variantRouteStory).total}
+      defaultProps={{ story: variantRouteStory, mine: variantMine, loggedIn: true, dark: false }}
     />
     {/* 그림 표지(가로 한 장) — 사진 표지가 없는 편의 목록 카드·공유 미리보기. npm run poster -- out/<slug>.json */}
     <Composition id="Poster" component={Poster} width={POSTER.w} height={POSTER.h} fps={FPS} durationInFrames={1} defaultProps={placeholder} />
