@@ -10,6 +10,7 @@ import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
+import { devGuard } from './vite.devGuard';
 
 // 첫 로드 가드 — 엔트리가 정적으로 닿는 청크(= index.html 이 preload 하는 것)에 three 가 끼면 빌드를
 // 멈추고, zod 가 끼면 경고한다. 둘 다 한 번씩 조용히 새어 들어간 적이 있다:
@@ -57,7 +58,7 @@ const firstLoadGuard = (): Plugin => ({
 });
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), firstLoadGuard()],
+  plugins: [react(), tailwindcss(), firstLoadGuard(), devGuard()],
   resolve: {
     // alias 로 react/react-dom 을 web 의 단일 카피로 강제 — packages/shared,
     // packages/utils 등이 자기 node_modules 의 react 를 끌고 와도 모두 같은
@@ -113,6 +114,8 @@ export default defineConfig({
     },
   },
   server: {
+    // 모든 인터페이스에서 듣되, 공인 주소로 오가는 연결은 devGuard(vite.devGuard.ts)가 끊는다 — 이 PC 는 공인 IP 가 직접
+    // 붙어 있어 host: true 만으로는 인터넷에 열린다(2026-11 침해의 진입로). 사설망·WSL·이 PC 에서는 그대로 접속된다.
     host: true,
     port: 5173,
     // 개발 서버가 내주는 파일의 범위. 기본은 모노레포 뿌리 전체라, 밖에서 접속할 수 있게 열어 둔 서버(host: true)에서

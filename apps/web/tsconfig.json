@@ -8,6 +8,6 @@
     // composite/references 가 없어 noEmit 과 충돌하지 않는다.
     "noEmit": true
   },
-  "include": ["src/**/*", "vite.config.ts"],
+  "include": ["src/**/*", "vite.config.ts", "vite.devGuard.ts"],
   "exclude": ["node_modules", "dist"]
 }

@@ -103,3 +103,18 @@ pnpm --filter <name>  # 특정 워크스페이스만
 앱 iOS 링크 오류(`Undefined symbol: facebook::react::...getDebug*` 등)는 prebuilt RN 아티팩트가
 Release 로 깔려서다 — 해결은 [docs/mobile-ios-build.md](docs/mobile-ios-build.md). `pod install`
 할 때마다 재발한다.
+
+## 개발 서버 보안
+
+2026-11 에 밖으로 열려 있던 웹 dev 서버가 Vite 원격 코드 실행 취약점(GHSA-p4f5-76q4-ffq7)으로 두 번 뚫렸다
+(`node_modules/vite` 실행 파일에 백도어, 셸 설정에 `NODE_OPTIONS` 선적재, SSH 키). 그 뒤로 세 겹을 둔다.
+
+- **vite 는 8.1.7 이상** — 그 아래로 내리지 않는다.
+- **공인 주소 차단** — 웹(`apps/web/vite.devGuard.ts`)과 API(`apps/friendly/src/plugins/dev-network-guard.ts`, dev 전용)가
+  공인 주소로 오가는 연결을 끊는다. 이 PC·사설망·WSL 에서는 그대로 열린다. 밖의 특정 주소만 열려면
+  `DEV_ALLOW_IPS=1.2.3.4`(웹은 `apps/web/.env.local`, API 는 `apps/friendly/.env`). 두 곳의 주소 규칙은 같게 유지한다.
+- **심어진 것 점검** — `node scripts/check-dev-integrity.mjs` 가 웹·API `dev` 스크립트 앞에서 돌고, 웹 dev 서버는 켜 둔
+  동안에도 2분마다 돌려 걸리면 브라우저에 오류를 띄우고 스스로 내려간다. vite 를 올리면 서버를 끈 채 설치한 직후
+  `node scripts/check-dev-integrity.mjs --update` 로 기준(`scripts/dev-integrity.baseline.json`)을 다시 적어 함께 커밋한다.
+- 점검이 실패하면 서버를 켜지 않는다. vite 파일은 pnpm 저장소와 하드링크라 다시 설치만 해서는 오염된 파일이 돌아온다 —
+  저장소 쪽 파일까지 지우고 다시 받거나, 설치 때 해시와 대조해 되돌린다.

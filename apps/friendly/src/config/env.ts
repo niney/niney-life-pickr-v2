@@ -4,6 +4,8 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default('0.0.0.0'),
+  // 개발 서버가 공인 주소 접속을 끊을 때(plugins/dev-network-guard.ts) 예외로 열어 줄 주소 — 쉼표 구분. 운영에서는 쓰지 않는다.
+  DEV_ALLOW_IPS: z.string().default(''),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.string().default('7d'),
