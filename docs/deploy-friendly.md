@@ -126,6 +126,12 @@ pm2 reload friendly                                                 # 어휘·�
   `pnpm --filter friendly load:food-catalog --source=raw` 를 한 번 돌리면 두 행이 원재료 값으로 바뀐다(로컬 운영 사본: 갱신 2·건너뜀 865).
   `SELECT kcalPer100g, nutritionFrom FROM food_items WHERE name='토마토'` 가 `21|`(빌린 표시 없음)이면 된 것이다. 이후
   `--backfill-nutrition` 은 100g당 직접 값이 있는 행(원재료 등)을 건드리지 않는다.
+- **통계 한눈에·유제품 값(2026-11-27)** — 마이그레이션 없음. 서버·웹을 함께 올린다(통계·홈이 `/meals/stats/nutrients` 의 새
+  필드 `summary`·`unknownKcal` 을 읽는다 — 웹만 먼저 올리면 통계 화면이 깨진다). 배포 뒤
+  `pnpm --filter friendly load:food-catalog --source=curated` 를 한 번 돌린다 — 우유를 흰 우유 한 컵(200ml) 값으로 덮고,
+  요구르트(호상·액상)·치즈의 빈 칼슘 칸을 채우고, '요거트' 행을 만든다(로컬 운영 사본: 신규 1·갱신 4, 바로잡기 갱신 1).
+  `./deploy.sh 7`(전체 적재)에도 들어 있다. `SELECT servingG, json_extract(nutrientsPer100gJson,'$.calciumMg') FROM food_items
+  WHERE name='우유'` 가 `200.0|118` 이면 된 것이다. 이미 적어 둔 우유 기록의 열량(1인분 73kcal)은 그대로다.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다
