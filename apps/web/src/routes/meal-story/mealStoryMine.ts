@@ -25,7 +25,7 @@ export const useStoryMyStats = () => {
 /**
  * 스토리의 판정 글자 — 영양 탭 라벨을 쓰되, '이보다 적게'인 기준(나트륨 — 만성질환위험감소섭취량)을 지킨 경우는 '충분'이
  * 아니라 '기준 안'(사용자 결정 2026-11-10: '나트륨이 충분하다'로 읽힌다). 글로 보기 칩과 영상 도장이 같이 쓴다.
- * 영양 탭·통계의 글자는 그대로다.
+ * 2026-11-27 부터 영양 탭·통계·홈도 같은 글자다(@repo/utils mealNutrientStatusText).
  */
 export const storyStatus = (
   row: Pick<MealStatsNutrientRowType, 'status' | 'recordGap' | 'reference'>,

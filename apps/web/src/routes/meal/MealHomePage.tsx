@@ -3,11 +3,11 @@ import { Check, Plus } from 'lucide-react';
 import type {
   FrequentMealItemType,
   MealEntryType,
-  MealNutrientResultType,
   MealNutritionAnalysisType,
   MealPreferenceType,
   MealRecommendationType,
   MealSlotType,
+  MealStatsNutrientsResultType,
 } from '@repo/api-contract';
 import {
   useFrequentMealItems,
@@ -20,32 +20,33 @@ import {
   useMealStories,
 } from '@repo/shared';
 import {
-  MEAL_NUTRIENT_STATUS_LABEL,
   MEAL_SLOT_LABEL,
   daysBetween,
-  formatNutrientAmount,
   guessMealSlot,
   mealNutrientDisplayStatus,
+  mealNutrientStatusText,
   mealItemLabels,
   summarizeMealNutrition,
   toLocalDateKey,
   type MealNutrientDisplayKey,
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
+import { DIET_VERDICT_TONE, dietVerdictLabel, focusStory } from './mealDiet';
 import { MealLink } from './MealLink';
 import { prepareMealEntry } from './mealDraftStart';
 import { nutrientChangeText, periodAndPrevious, comparableNutrientChange } from './mealNutrientChange';
-import { MEAL_NUTRIENT_TONE } from './mealNutrientTone';
 import { useMealOpen } from './mealPanel';
 import { MEAL_PATH, MEAL_STORY_PATH } from './mealPaths';
 import { findStoryFor } from './mealStoryMatch';
 import { MealMissedDaysLink, MealSkipNudge } from './MealSkip';
 
-// 식단 홈(2026-11-08 리뉴얼) — 간단명료한 대시보드. 오늘(끼니 4칸 + 열량), 다음 끼니 추천, 영양정보 라벨(최근 14일
-// 하루 평균), 최근 7일, 한 줄 습관, 자주 먹은 음식. 새 API 없이 기존 조회를 함께 부른다.
-// 오늘 칸에서는 영양소를 판정하지 않는다 — 하루 중간엔 무엇이든 '부족'으로 보여서, 영양소는 14일 평균 라벨이 맡는다.
+// 식단 홈(2026-11-08 리뉴얼) — 간단명료한 대시보드. 오늘(끼니 4칸 + 열량), 다음 끼니 추천, 영양정보 라벨(최근 30일 식단의
+// 다섯 축 — 2026-11-27, 그 전엔 최근 14일 영양소 줄), 최근 7일, 한 줄 결론, 자주 먹은 음식. 새 API 없이 기존 조회를 함께 부른다.
+// 오늘 칸에서는 영양소를 판정하지 않는다 — 하루 중간엔 무엇이든 '부족'으로 보여서, 식단의 구성은 라벨이 맡는다.
 
 const DAY_MS = 86_400_000;
+// 영양정보 라벨·한 줄 결론의 기간 — 통계의 기본 기간(1달)과 같아 같은 조회를 나눠 쓴다.
+const DIET_DAYS = 30;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 const TODAY_SLOTS: MealSlotType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 
@@ -82,6 +83,8 @@ export const MealHomePage = () => {
   const calStart = useMealCalendar(weekStart.slice(0, 7));
   const calEnd = useMealCalendar(today.slice(0, 7), today.slice(0, 7) !== weekStart.slice(0, 7));
   const stats = useMealStats(shiftDate(today, -29), today);
+  // 최근 30일 식단의 한눈에(다섯 축 판정·한 줄 결론·먼저 하나만) — 통계 화면의 기본 조회와 같다.
+  const diet = useMealStatsNutrients(shiftDate(today, -(DIET_DAYS - 1)), today);
   const frequent = useFrequentMealItems(slotNow);
 
   const dayEntries = entries.data?.items ?? [];
@@ -121,7 +124,7 @@ export const MealHomePage = () => {
       />
       {/* 지난 2주에 한 끼만 적힌 날이 둘 이상이면 영양 탭 '빠진 날 정리'(체크 목록)로 — 한 번에 정리. */}
       <MealMissedDaysLink />
-      <HomeStory analysis={nutrition.data ?? null} today={today} />
+      <HomeStory analysis={nutrition.data ?? null} diet={diet.data ?? null} today={today} />
       <div className="meal-dash">
         <Today
           entries={dayEntries}
@@ -130,14 +133,14 @@ export const MealHomePage = () => {
           onStart={(slot) => start({ slot })}
         />
         <Recommendation latest={ctx.data?.latest ?? null} />
-        <NutritionLabel analysis={nutrition.data ?? null} loading={nutrition.isLoading} />
+        <DietLabel diet={diet.data ?? null} loading={diet.isLoading} />
         <Week
           week={week}
           today={today}
           requirement={requirement}
           streak={stats.data?.streakDays ?? 0}
         />
-        <Insight insight={stats.data?.insights?.[0] ?? null} />
+        <DietHeadline diet={diet.data ?? null} />
         <QuickAdd
           items={frequent.data?.items ?? []}
           slot={slotNow}
@@ -324,7 +327,7 @@ const Today = ({
           <span style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
         </div>
         <p className="mt-2 text-sm text-muted-foreground">
-          하루 필요 열량 대비예요. 영양소는 최근 14일 평균으로 따로 봐요.
+          하루 필요 열량 대비예요. 식단의 구성은 최근 {DIET_DAYS}일로 따로 봐요.
         </p>
       </div>
     </section>
@@ -377,7 +380,11 @@ const Recommendation = ({ latest }: { latest: MealRecommendationType | null }) =
 };
 
 // ── 영양정보 라벨 ────────────────────────────────────────────────────────────
-// 많음을 맨 앞(줄일 것), 그다음 부족·조금 부족, 기록 더 필요. 충분·판단 보류는 개수만.
+// 2026-11-27: 영양소를 '부족' 순으로 일곱 줄 늘어놓던 표를 통계 한눈에와 같은 다섯 축(짠맛·기름·채소과일·칼슘·단백질)으로
+// 바꿨다 — 하루 한두 끼를 적는 사람은 하루 양 기준으로 거의 모든 줄이 '부족'이고 나트륨만 '충분'이라, 표가 식단이 아니라
+// 기록한 양을 말했다. 판정은 서버가 먹은 양 대비로 낸다(계약 MealDietSummary). 통계의 기본 기간(1달)과 같은 조회라
+// 통계로 넘어가면 그대로 이어진다. 영양소마다의 하루 양·영양제 조언은 영양 탭(최근 14일)이 맡는다.
+// (아래 FLAG_ORDER 는 건강식단 한 줄이 최근 14일 판정에서 이야기를 고를 때 쓴다 — 많음, 부족, 조금 부족 순.)
 const FLAG_ORDER: Record<MealNutrientDisplayKey, number> = {
   high: 0,
   low: 1,
@@ -386,88 +393,64 @@ const FLAG_ORDER: Record<MealNutrientDisplayKey, number> = {
   ok: 9,
   unknown: 9,
 };
-const MAX_FLAGGED = 7;
 
-const amountOf = (n: MealNutrientResultType): string =>
-  n.intakePerDay === null ? '—' : `${formatNutrientAmount(n.intakePerDay)}${n.unit}`;
+const DietLabel = ({ diet, loading }: { diet: MealStatsNutrientsResultType | null; loading: boolean }) => {
+  const kcal = diet?.rows.find((r) => r.key === 'kcal')?.intakePerDay ?? null;
+  return (
+    <section className="meal-label meal-area-label xl:sticky xl:top-10" aria-labelledby="meal-label">
+      <div className="meal-label-head">
+        <h2 id="meal-label" className="meal-label-title">
+          영양정보
+        </h2>
+        <p className="meal-label-total">
+          최근 {DIET_DAYS}일 하루 평균
+          <br />
+          <b>{kcal ? fmt(kcal) : '—'}</b> kcal
+        </p>
+      </div>
+      {!diet ? (
+        <p className="p-4 text-sm text-muted-foreground">
+          {loading ? '불러오는 중…' : '영양 정보를 불러오지 못했어요.'}
+        </p>
+      ) : diet.status === 'insufficient' ? (
+        <p className="p-4 text-sm">{diet.insufficientReason}</p>
+      ) : (
+        <DietRows diet={diet} />
+      )}
+    </section>
+  );
+};
 
-const NutritionLabel = ({
-  analysis,
-  loading,
-}: {
-  analysis: MealNutritionAnalysisType | null;
-  loading: boolean;
-}) => (
-  <section className="meal-label meal-area-label xl:sticky xl:top-10" aria-labelledby="meal-label">
-    <div className="meal-label-head">
-      <h2 id="meal-label" className="meal-label-title">
-        영양정보
-      </h2>
-      <p className="meal-label-total">
-        최근 14일 하루 평균
-        <br />
-        <b>{analysis?.energy.intakePerDay ? fmt(analysis.energy.intakePerDay) : '—'}</b> kcal
-      </p>
-    </div>
-    {!analysis ? (
-      <p className="p-4 text-sm text-muted-foreground">
-        {loading ? '불러오는 중…' : '영양 정보를 불러오지 못했어요.'}
-      </p>
-    ) : analysis.status === 'insufficient' ? (
-      <p className="p-4 text-sm">{analysis.insufficientReason}</p>
-    ) : (
-      <LabelRows analysis={analysis} />
-    )}
-  </section>
-);
-
-const LabelRows = ({ analysis }: { analysis: MealNutritionAnalysisType }) => {
-  const rows = analysis.nutrients.map((n) => ({ n, d: mealNutrientDisplayStatus(n) }));
-  const flagged = rows
-    .filter((r) => FLAG_ORDER[r.d] < 9)
-    .sort((a, b) => FLAG_ORDER[a.d] - FLAG_ORDER[b.d] || (a.n.percent ?? 0) - (b.n.percent ?? 0))
-    .slice(0, MAX_FLAGGED);
-  const ok = rows.filter((r) => r.d === 'ok').length;
-  const unknown = rows.filter((r) => r.d === 'unknown').length;
+const DietRows = ({ diet }: { diet: MealStatsNutrientsResultType }) => {
+  const { summary } = diet;
+  const pace = [
+    summary.mealsPerDay !== null ? `하루 ${summary.mealsPerDay}끼` : null,
+    summary.kcalPerMeal !== null ? `한 끼 ${fmt(summary.kcalPerMeal)}kcal` : null,
+  ].filter(Boolean);
   return (
     <>
       <div className="meal-label-colhead">
-        <span>기록 {analysis.analyzedDays}일 기준</span>
-        <span>1일 기준치에 대한 비율</span>
+        <span>기록 {diet.analyzedDays}일 기준</span>
+        <span>먹은 양 대비 기준의 비율</span>
       </div>
-      <div className="meal-label-row">
-        <span>
-          <span className="meal-label-name">열량</span>
-          <span className="meal-label-amt">
-            {analysis.energy.intakePerDay !== null
-              ? `${fmt(analysis.energy.intakePerDay)}kcal`
-              : '—'}
-          </span>
-        </span>
-        <span className="meal-label-pct">{analysis.energy.percent ?? '—'}%</span>
-      </div>
-      {flagged.map(({ n, d }) => (
-        <div key={n.key} className="meal-label-row">
-          <span>
-            <span className="meal-label-name">{n.label}</span>
-            <span className="meal-label-amt">{amountOf(n)}</span>
-          </span>
+      {summary.axes.map((axis) => (
+        <div key={axis.key} className="meal-label-row">
+          <span className="meal-label-name">{axis.label}</span>
           <span className="whitespace-nowrap">
-            <span className="meal-label-pct">{n.percent ?? '—'}%</span>
-            <span className={cn('meal-label-flag', MEAL_NUTRIENT_TONE[d])}>
-              {MEAL_NUTRIENT_STATUS_LABEL[d]}
-            </span>
+            <span className="meal-label-pct">{axis.ratio !== null ? `${Math.round(axis.ratio * 100)}%` : '—'}</span>
+            <span className={cn('meal-label-flag', DIET_VERDICT_TONE[axis.verdict])}>{dietVerdictLabel(axis)}</span>
           </span>
         </div>
       ))}
-      <p className="meal-label-foot">
-        충분 {ok}개{unknown > 0 ? `, 판단 보류 ${unknown}개` : ''}
-      </p>
+      {pace.length > 0 ? <p className="meal-label-foot">{pace.join(' · ')}</p> : null}
       <p className="meal-label-fine">
-        1일 기준치에 대한 비율(%)은 2020 한국인 영양소 섭취기준으로 계산했어요. 성별·나이에 따라
-        달라요.
+        비율은 지금 식단 그대로 하루 필요 열량을 채우면 기준(2020 한국인 영양소 섭취기준)의 몇 %인지예요 — 짠맛·기름은
+        100%를 넘으면 많고, 나머지는 100%에 못 미치면 모자라요. 성별·나이에 따라 달라요.
       </p>
-      <div className="px-[0.85rem] pb-4">
+      <div className="flex flex-wrap gap-2 px-[0.85rem] pb-4">
+        <Link to={MEAL_PATH.stats} className="meal-btn-line">
+          통계 자세히
+        </Link>
         <Link to={MEAL_PATH.nutrition} className="meal-btn-line">
           영양 자세히
         </Link>
@@ -533,17 +516,28 @@ const Week = ({
   );
 };
 
-// 건강식단 한 줄 — 늘 있는 자리(2026-11-10: 건강식단을 별도 메뉴가 아니라 식단 안에 둔다). 내 최근 14일 판정에 맞는 이야기
-// ('나트륨 많음' → 나트륨 줄이기)를 먼저(라벨과 같은 차례 — 많음·부족·조금 부족), 없으면 가장 새 이야기. 판정이 '기록 더 필요'면
-// 잇지 않는다(빠진 끼니 탓일 수 있다). 모든 이야기는 '모두 보기'(식단 안 목록)로 — 내 판정에 맞는 이야기가 여럿이면(식이섬유도
-// 칼슘도 부족) 이 줄에는 첫째만 보이니 그 단추가 '맞는 이야기 N편 더'가 된다(2026-11-11).
+// 건강식단 한 줄 — 늘 있는 자리(2026-11-10: 건강식단을 별도 메뉴가 아니라 식단 안에 둔다). 내 식단에 맞는 이야기를 먼저,
+// 없으면 가장 새 이야기. 맞는 이야기의 차례: ① 최근 30일 한눈에의 '먼저 하나만'(가장 크게 어긋난 축 — 2026-11-27. 하루 양은
+// 기준 안인데 먹은 양에 비해 짠 식단은 줄의 판정이 '기준 안'이라 나트륨 이야기가 한 번도 안 이어졌다) ② 최근 14일 영양소 줄의
+// 판정('나트륨 많음' → 나트륨 줄이기 — 많음·부족·조금 부족 순). 판정이 '양이 적어서'면 잇지 않는다(먹은 것의 구성 탓이 아니다).
+// 모든 이야기는 '모두 보기'(식단 안 목록)로 — 맞는 이야기가 여럿이면(식이섬유도 칼슘도 부족) 이 줄에는 첫째만 보이니 그 단추가
+// '맞는 이야기 N편 더'가 된다(2026-11-11).
 // 초안은 관리자에게만 온다 — 받은 대로 보이고 '초안'이라고 표시한다(메뉴 항목이 없어 초안도 여기로 들어간다).
 // 내 판정에 맞는 이야기를 이을 때는 그 영양소가 직전 2주보다 얼마나 달라졌는지도 한 줄(2026-11-11 — 이야기의 레시피로 기록한
 // 뒤의 변화가 들어오는 문에서 보인다. 10% 넘게 달라졌고 두 기간의 기록량(하루 평균 열량)이 비슷할 때만 — 덜 적은 것을 좋아진
 // 것으로 읽지 않게). 직전 2주 조회는 이을 이야기가 있을 때만 부른다.
 const NEW_STORY_DAYS = 30;
 const STORY_DAYS = 14;
-const HomeStory = ({ analysis, today }: { analysis: MealNutritionAnalysisType | null; today: string }) => {
+const HomeStory = ({
+  analysis,
+  diet,
+  today,
+}: {
+  analysis: MealNutritionAnalysisType | null;
+  /** 최근 30일 식단의 한눈에 — '먼저 하나만'의 축으로 이야기를 먼저 고른다. */
+  diet: MealStatsNutrientsResultType | null;
+  today: string;
+}) => {
   const stories = useMealStories();
   const items = stories.data?.items ?? [];
   const newest = items[0];
@@ -553,24 +547,36 @@ const HomeStory = ({ analysis, today }: { analysis: MealNutritionAnalysisType | 
           .map((n) => ({ n, d: mealNutrientDisplayStatus(n) }))
           .sort((a, b) => FLAG_ORDER[a.d] - FLAG_ORDER[b.d])
       : [];
-  // 내 판정에 맞는 이야기들 — 판정 차례대로, 같은 이야기는 한 번. 첫째를 이 줄에 보이고 나머지는 몇 편인지만 알린다.
-  const matches: { story: (typeof items)[number]; label: string; nutrient: (typeof rows)[number]['n'] }[] = [];
+  // 내 식단에 맞는 이야기들 — 차례대로, 같은 이야기는 한 번. 첫째를 이 줄에 보이고 나머지는 몇 편인지만 알린다.
+  // nutrient 는 직전 2주와 견줄 최근 14일 값(없으면 견주지 않는다).
+  const matches: { story: (typeof items)[number]; label: string; nutrient: (typeof rows)[number]['n'] | null }[] = [];
+  const focus = diet?.status === 'ok' ? diet.summary.focus : null;
+  const focusAxis = focus ? diet?.summary.axes.find((a) => a.key === focus.axis) : undefined;
+  const focused = focusStory(items, focus);
+  if (focused && focusAxis) {
+    matches.push({
+      story: focused,
+      label: `${focusAxis.label} ${dietVerdictLabel(focusAxis)}`,
+      nutrient: rows.find((r) => r.n.key === focused.topic?.nutrient)?.n ?? null,
+    });
+  }
   for (const { n, d } of rows) {
     const story = findStoryFor(items, n.key, d);
     if (story && !matches.some((m) => m.story.slug === story.slug)) {
-      matches.push({ story, label: `${n.label} ${MEAL_NUTRIENT_STATUS_LABEL[d]}`, nutrient: n });
+      matches.push({ story, label: `${n.label} ${mealNutrientStatusText(d, n.reference.kind)}`, nutrient: n });
     }
   }
   const matched = matches[0] ?? null;
   const more = Math.max(0, matches.length - 1);
   const range = periodAndPrevious(STORY_DAYS);
-  const previous = useMealStatsNutrients(range.previous.from, range.previous.to, matched !== null);
+  const compared = matched?.nutrient ?? null;
+  const previous = useMealStatsNutrients(range.previous.from, range.previous.to, compared !== null);
   if (!newest) return null;
   // 직전 2주도 판정이 나왔을 때만 견준다(평균에 든 날이 모자라면 말하지 않는다).
-  const prevRows = matched && previous.data?.status === 'ok' ? previous.data.rows : null;
+  const prevRows = compared && previous.data?.status === 'ok' ? previous.data.rows : null;
   const change =
-    matched && prevRows
-      ? comparableNutrientChange(matched.nutrient, prevRows.find((r) => r.key === matched.nutrient.key), {
+    compared && prevRows
+      ? comparableNutrientChange(compared, prevRows.find((r) => r.key === compared.key), {
           now: analysis?.energy.intakePerDay,
           before: prevRows.find((r) => r.key === 'kcal')?.intakePerDay,
         })
@@ -601,21 +607,26 @@ const HomeStory = ({ analysis, today }: { analysis: MealNutritionAnalysisType | 
   );
 };
 
-const Insight = ({ insight }: { insight: { title: string; detail: string } | null }) =>
-  insight ? (
+// 최근 30일 식사 한 줄 — 통계 한눈에의 한 줄 결론과 먼저 해볼 것 하나. 2026-11-27 전에는 기록 빈도의 주간 비교(주간 인사이트
+// 첫째)가 이 자리였는데, 제목은 30일인데 내용은 7일 비교였고 매일 적는 사람에게도 자정 직후마다 "줄었어요"가 떴다.
+const DietHeadline = ({ diet }: { diet: MealStatsNutrientsResultType | null }) => {
+  const headline = diet?.status === 'ok' ? diet.summary.headline : null;
+  if (!diet || !headline) return null;
+  return (
     <section className="meal-sec meal-area-insight" aria-labelledby="meal-insight">
       <div className="meal-sec-head">
         <h2 id="meal-insight" className="meal-sec-title">
-          최근 30일 식사 습관
+          최근 {DIET_DAYS}일 식사
         </h2>
         <Link to={MEAL_PATH.stats} className="text-sm font-bold underline-offset-4 hover:underline">
           통계 보기
         </Link>
       </div>
-      <p className="meal-insight">{insight.title}</p>
-      <p className="mt-1 text-sm text-muted-foreground">{insight.detail}</p>
+      <p className="meal-insight">{headline}</p>
+      {diet.summary.focus ? <p className="mt-1 text-sm text-muted-foreground">{diet.summary.focus.text}</p> : null}
     </section>
-  ) : null;
+  );
+};
 
 const QuickAdd = ({
   items,

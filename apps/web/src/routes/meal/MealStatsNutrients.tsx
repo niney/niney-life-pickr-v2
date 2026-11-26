@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   MEAL_NUTRIENT_MIN_COVERAGE,
+  type MealDietAxisType,
   type MealStatsNutrientKeyType,
   type MealStatsNutrientRowType,
   type MealStatsNutrientsResultType,
@@ -10,16 +11,17 @@ import {
 import {
   MEAL_NUTRIENT_DATA_SOURCES,
   MEAL_NUTRIENT_REFERENCE_LABEL,
-  MEAL_NUTRIENT_STATUS_LABEL,
   MEAL_NUTRIENT_STATUS_ORDER,
   formatNutrientAmount,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
+  mealNutrientStatusText,
   type MealNutrientDisplayKey,
 } from '@repo/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { cn } from '~/lib/utils';
 import { useIsDesktopLg } from '~/lib/useMediaQuery';
+import { DIET_VERDICT_TONE, dietGroupDomId, dietVerdictLabel } from './mealDiet';
 import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
 import { NUTRIENT_CHANGE_MIN, comparableNutrientChange, comparableRecording, nutrientChange, nutrientChangeText } from './mealNutrientChange';
 import { nutrientVsRefText } from './mealNutrientTone';
@@ -33,8 +35,10 @@ import { NutrientStoryLink } from './MealStoryLink';
 //   범위 막대로 두 비율(기준의 % · 열량 중 %)을 한 축에 섞지 않는다.
 // - 줄을 누르면 그 영양소의 흐름(날마다·주마다)과 많이 준 음식 — 넓은 화면은 오른쪽 카드(영양 탭의 조언 카드 자리), 좁은
 //   화면은 그 줄 아래.
-// 위 묶음(열량·탄수화물·단백질·지방·나트륨·콜레스테롤)은 차례 고정, 아래 묶음(식이섬유·비타민·무기질)은 영양 탭처럼 판정
-// 순이고 많음·부족·조금 부족만 펼쳐 둔다 — 21줄을 다 펼치면 통계의 다른 구역이 많이 밀린다.
+// 2026-11-27: 줄을 한눈에(MealDietGlance)의 다섯 축 아래로 묶는다 — 짠맛·기름·채소과일·칼슘·단백질, 그리고 축 밖의 비타민·
+// 무기질과 열량·탄수화물. 묶음은 접어 두고('먼저 하나만'의 축만 열어 둔다) 머리에 축 판정을 붙인다. 줄의 판정(하루 양 기준,
+// 영양 탭과 같은 셈)과 묶음 머리의 판정(먹은 양 대비)은 기준이 달라 머리말에서 밝힌다. 열린 묶음과 고른 줄은 부모(통계 화면)가
+// 쥔다 — 한눈에의 줄을 누르면 그 묶음이 열린다.
 
 const REF_LABEL: Record<'eer' | 'rni' | 'ai' | 'cdrr', string> = {
   eer: '필요량',
@@ -48,8 +52,14 @@ const WEEK = 7;
 const COVERAGE_NOTE = 0.9;
 // 줄 아래 '주로 …에서' 음식 수 — 영양 탭(주로 먹은 음식 3개)과 같게.
 const SOURCE_FOODS = 3;
-// 아래 묶음에서 처음부터 펼쳐 두는 판정.
-const OPEN_STATUSES: ReadonlySet<MealNutrientDisplayKey> = new Set(['low', 'borderline', 'high']);
+// 축 밖의 묶음 — 열량·탄수화물(판정 없는 바탕 숫자)과 축에 들지 않은 비타민·무기질.
+const ENERGY_GROUP = 'energy';
+const OTHERS_GROUP = 'others';
+const ENERGY_KEYS: readonly MealStatsNutrientKeyType[] = ['kcal', 'carb', 'sugar'];
+// 묶음 아래 덧말 — 그 축의 판정에 넣지 않은 줄이 있는 까닭.
+const GROUP_FINE: Record<string, string> = {
+  calcium: '비타민 D 는 음식만으로는 채우기 어려워(햇빛으로도 만들어져요) 칼슘 판정에는 넣지 않았어요.',
+};
 
 const pct = (share: number): string => `${Math.round(share * 100)}%`;
 // 0~1 비율 → 막대 위치(%) — 소수 첫째까지(0.65 - 0.55 가 10.000000000000009 로 새지 않게).
@@ -100,6 +110,8 @@ const changeText = (
 
 interface RowView {
   status: MealNutrientDisplayKey | null;
+  /** 판정 글자 — 지킨 나트륨 기준은 '충분'이 아니라 '기준 안'. */
+  statusLabel: string | undefined;
   value: string;
   bar: ReactNode;
   note: string | null;
@@ -134,20 +146,65 @@ const viewOf = (r: MealStatsNutrientRowType, judged: boolean): RowView => {
   }
   const sources = r.topFoods.slice(0, SOURCE_FOODS).map((f) => f.name);
   if (sources.length > 0) meta.push(`주로 ${sources.join('·')}에서`);
-  return { status, value, bar, note: r.note, meta: meta.length > 0 ? meta.join(' · ') : null };
+  return {
+    status,
+    statusLabel: status ? mealNutrientStatusText(status, r.reference?.kind) : undefined,
+    value,
+    bar,
+    note: r.note,
+    meta: meta.length > 0 ? meta.join(' · ') : null,
+  };
 };
 
-// 접힌 줄의 판정 수 — '기록 더 필요 5 · 충분 1'.
-const statusCounts = (rows: MealStatsNutrientRowType[], judged: boolean): string => {
-  const counts = new Map<MealNutrientDisplayKey, number>();
+// 묶음 머리 오른쪽 한 줄 — 줄의 판정 수('부족 4 · 양이 적어서 1'), 판정이 없는 묶음은 든 영양소 이름. 줄이 하나뿐인 묶음은
+// 그 영양소 이름만(묶음 이름과 같으면 비운다) — 머리의 축 판정(먹은 양 대비) 옆에 줄의 판정(하루 양) 하나를 세어 두면
+// '많음 … 기준 안 1'처럼 어긋나 보인다.
+const groupSummary = (rows: MealStatsNutrientRowType[], judged: boolean, groupLabel: string): string => {
+  const names = rows.map((r) => r.label.replace(/\(.*\)$/, ''));
+  if (rows.length === 1) return names[0] === groupLabel ? '' : (names[0] ?? '');
+  const counts = new Map<string, { n: number; rank: number }>();
   for (const r of rows) {
     const d = displayOf(r, judged);
-    if (d) counts.set(d, (counts.get(d) ?? 0) + 1);
+    if (!d) continue;
+    const label = mealNutrientStatusText(d, r.reference?.kind);
+    counts.set(label, { n: (counts.get(label)?.n ?? 0) + 1, rank: rankOf(d) });
   }
+  if (counts.size === 0) return names.join('·');
   return [...counts.entries()]
-    .sort((a, b) => rankOf(a[0]) - rankOf(b[0]))
-    .map(([d, n]) => `${MEAL_NUTRIENT_STATUS_LABEL[d]} ${n}`)
+    .sort((a, b) => a[1].rank - b[1].rank)
+    .map(([label, c]) => `${label} ${c.n}`)
     .join(' · ');
+};
+
+interface NutrientGroup {
+  key: string;
+  label: string;
+  /** 한눈에의 축(짠맛·기름·채소과일·칼슘·단백질) — 축 밖의 묶음은 null. */
+  axis: MealDietAxisType | null;
+  rows: MealStatsNutrientRowType[];
+}
+
+// 서버가 준 축 차례대로, 그 뒤에 축 밖의 비타민·무기질(판정 순)과 열량·탄수화물.
+const groupsOf = (data: MealStatsNutrientsResultType, judged: boolean): NutrientGroup[] => {
+  const byKey = new Map(data.rows.map((r) => [r.key, r]));
+  const pickRows = (keys: readonly MealStatsNutrientKeyType[]): MealStatsNutrientRowType[] =>
+    keys.flatMap((k) => {
+      const r = byKey.get(k);
+      return r ? [r] : [];
+    });
+  const used = new Set<MealStatsNutrientKeyType>(ENERGY_KEYS);
+  const groups: NutrientGroup[] = data.summary.axes.map((axis) => {
+    for (const k of axis.nutrients) used.add(k);
+    return { key: axis.key, label: axis.label, axis, rows: pickRows(axis.nutrients) };
+  });
+  const others = data.rows
+    .filter((r) => !used.has(r.key))
+    .sort((a, b) => rankOf(displayOf(a, judged)) - rankOf(displayOf(b, judged)));
+  return [
+    ...groups,
+    { key: OTHERS_GROUP, label: '그 밖의 비타민·무기질', axis: null, rows: others },
+    { key: ENERGY_GROUP, label: '열량·탄수화물', axis: null, rows: pickRows(ENERGY_KEYS) },
+  ].filter((g) => g.rows.length > 0);
 };
 
 export const MealStatsNutrients = ({
@@ -155,6 +212,10 @@ export const MealStatsNutrients = ({
   loading,
   rangeLabel,
   previous,
+  picked,
+  onPick,
+  openGroups,
+  onToggleGroup,
 }: {
   data: MealStatsNutrientsResultType | undefined;
   loading: boolean;
@@ -162,23 +223,27 @@ export const MealStatsNutrients = ({
   rangeLabel: string;
   /** 직전 같은 길이 기간 — 받았을 때만 줄마다 견준다. */
   previous?: MealStatsNutrientsResultType;
+  /** 흐름을 볼 영양소 — null 이면 넓은 화면은 기본 줄('먼저 하나만'의 영양소, 없으면 열량), 좁은 화면은 접힘. */
+  picked: MealStatsNutrientKeyType | null;
+  onPick: (key: MealStatsNutrientKeyType | null) => void;
+  /** 펼친 묶음(축 key · 'others' · 'energy'). */
+  openGroups: ReadonlySet<string>;
+  onToggleGroup: (key: string) => void;
 }) => {
   const titleId = useId();
-  const restId = useId();
   const detailId = useId();
   const wide = useIsDesktopLg();
-  const [picked, setPicked] = useState<MealStatsNutrientKeyType | null>(null);
-  const [showRest, setShowRest] = useState(false);
 
   // 기간을 제목에 둔다 — 줄 모양이 영양 탭과 같아지는 만큼 숫자가 다른 까닭(영양 탭은 최근 14일)을 제목에서 바로 보이게.
   const header = (
     <CardHeader>
       <CardTitle id={titleId} className="text-base">
-        영양소 <span className="font-normal text-muted-foreground">· {rangeLabel}</span>
+        영양소 자세히 <span className="font-normal text-muted-foreground">· {rangeLabel}</span>
       </CardTitle>
       <p className="text-sm text-muted-foreground">
         두 끼 이상 기록한 날의 하루 평균을 한국인 영양소 섭취기준(2020)과 견줘요(한 끼만 먹은 날은 남은 끼니를 모두 '안
-        먹음'으로 표시하면 들어가요). 판정은 영양 탭과 같은 셈이고, 기간만 위에서 고른 대로예요.
+        먹음'으로 표시하면 들어가요). 줄의 판정은 하루 양 기준이라 영양 탭과 같은 셈이고, 묶음 이름 옆 판정은 위 한눈에와 같은
+        먹은 양 대비예요.
       </p>
     </CardHeader>
   );
@@ -214,30 +279,19 @@ export const MealStatsNutrients = ({
         : sameVolume
           ? `${prevLabel}(평균에 든 날 ${prevData.analyzedDays}일)보다 하루 평균이 ${Math.round(NUTRIENT_CHANGE_MIN * 100)}% 넘게 달라진 영양소는 줄 아래에 적었어요.`
           : `${prevLabel}${topicParticle(rangeLabel)} 기록한 양이 달라(하루 열량 ${kcalText(energy.before)} → ${kcalText(energy.now)}) 열량 말고는 견주지 않았어요.`;
-  const core = data.rows.filter((r) => r.group === 'core');
-  // 아래 묶음 — 영양 탭처럼 판정 순(같은 판정은 원래 차례 — sort 는 안정 정렬).
-  const micro = data.rows
-    .filter((r) => r.group === 'micro')
-    .sort((a, b) => rankOf(displayOf(a, judged)) - rankOf(displayOf(b, judged)));
-  const open = micro.filter((r) => {
-    const d = displayOf(r, judged);
-    return d !== null && OPEN_STATUSES.has(d);
-  });
-  const rest = micro.filter((r) => !open.includes(r));
-  const counts = statusCounts(rest, judged);
-  // 넓은 화면은 오른쪽 카드가 비지 않게 하나를 골라 둔다 — 많음 먼저, 다음 모자란 것, 없으면 열량.
-  const defaultKey =
-    core.find((r) => displayOf(r, judged) === 'high')?.key ??
-    core.find((r) => {
-      const d = displayOf(r, judged);
-      return d === 'low' || d === 'borderline';
-    })?.key ??
-    'kcal';
+  const groups = groupsOf(data, judged);
+  const focus = data.summary.focus;
+  // 넓은 화면은 오른쪽 카드가 비지 않게 하나를 골라 둔다 — '먼저 하나만'의 영양소, 없으면 열량.
+  const defaultKey = focus?.nutrients.find((k) => data.rows.some((r) => r.key === k)) ?? 'kcal';
   const selectedKey = picked ?? (wide ? defaultKey : null);
   const selected = data.rows.find((r) => r.key === selectedKey) ?? null;
   const pick = (key: MealStatsNutrientKeyType) =>
     // 좁은 화면은 같은 줄을 다시 누르면 접는다. 넓은 화면은 늘 하나가 열려 있다.
-    setPicked(wide ? key : selectedKey === key ? null : key);
+    onPick(wide ? key : selectedKey === key ? null : key);
+  // 건강식단 이야기를 이을 판정 — '먼저 하나만'의 영양소는 그 방향으로(하루 양은 기준 안이어도 먹은 양에 비해 짠 식단의
+  // 나트륨 이야기), 나머지는 줄의 판정대로.
+  const storyStatusOf = (r: MealStatsNutrientRowType): string | null =>
+    focus && focus.nutrients.includes(r.key) ? (focus.direction === 'reduce' ? 'high' : 'low') : displayOf(r, judged);
   const meals = data.meals.reduce((sum, m) => sum + m, 0);
   const warnings = [
     ...(data.status === 'insufficient' && data.insufficientReason ? [data.insufficientReason] : []),
@@ -257,7 +311,7 @@ export const MealStatsNutrients = ({
           detailId={detailId}
           onPick={() => pick(r.key)}
         />
-        {!wide && active ? <InlineDetail id={detailId} row={r} days={data} /> : null}
+        {!wide && active ? <InlineDetail id={detailId} row={r} days={data} storyStatus={storyStatusOf(r)} /> : null}
       </li>
     );
   };
@@ -288,36 +342,42 @@ export const MealStatsNutrients = ({
           </div>
         ) : null}
         {data.analyzedDays > 0 ? (
-          <>
-            <ul>{core.map(rowEl)}</ul>
-            <div className="meal-nline-group">
-              <h4 className="text-sm font-bold">식이섬유·비타민·무기질</h4>
-              {open.length > 0 ? <ul className="mt-1">{open.map(rowEl)}</ul> : null}
-              {rest.length > 0 ? (
-                <>
+          <div>
+            {groups.map((g) => {
+              const open = openGroups.has(g.key);
+              const bodyId = `${dietGroupDomId(g.key)}-body`;
+              const verdict = judged && g.axis && g.axis.verdict !== 'unknown' ? g.axis : null;
+              return (
+                <section key={g.key} id={dietGroupDomId(g.key)} className="meal-ngroup" aria-label={g.label}>
                   <button
                     type="button"
-                    className="meal-nline-more"
-                    aria-expanded={showRest}
-                    aria-controls={showRest ? restId : undefined}
-                    onClick={() => setShowRest((v) => !v)}
+                    className="meal-ngroup-head"
+                    aria-expanded={open}
+                    aria-controls={open ? bodyId : undefined}
+                    onClick={() => onToggleGroup(g.key)}
                   >
-                    <span className="underline underline-offset-2">
-                      {showRest
-                        ? '접기'
-                        : open.length > 0
-                          ? `나머지 ${rest.length}가지 더 보기`
-                          : `${rest.length}가지 보기`}
-                    </span>
-                    {!showRest && counts ? (
-                      <span className="text-xs font-normal text-muted-foreground">{counts}</span>
+                    <span className="meal-ngroup-title">{g.label}</span>
+                    {verdict ? (
+                      <span className={cn('meal-flag', DIET_VERDICT_TONE[verdict.verdict])}>{dietVerdictLabel(verdict)}</span>
                     ) : null}
+                    <span className="meal-ngroup-sum">{groupSummary(g.rows, judged, g.label)}</span>
+                    <ChevronDown
+                      className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')}
+                      aria-hidden
+                    />
                   </button>
-                  {showRest ? <ul id={restId}>{rest.map(rowEl)}</ul> : null}
-                </>
-              ) : null}
-            </div>
-          </>
+                  {open ? (
+                    <div id={bodyId} className="meal-ngroup-body">
+                      {/* 머리의 판정이 어디서 나왔는지 — 아래 줄의 판정(하루 양)과 기준이 달라 그 근거를 줄 앞에 둔다. */}
+                      {verdict?.nutrientNote ? <p className="meal-ngroup-fine">{verdict.nutrientNote}</p> : null}
+                      <ul>{g.rows.map(rowEl)}</ul>
+                      {GROUP_FINE[g.key] ? <p className="meal-ngroup-fine">{GROUP_FINE[g.key]}</p> : null}
+                    </div>
+                  ) : null}
+                </section>
+              );
+            })}
+          </div>
         ) : null}
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>
@@ -345,7 +405,7 @@ export const MealStatsNutrients = ({
       {list}
       <div className="sticky top-10">
         {selected && data.analyzedDays > 0 ? (
-          <DetailCard id={detailId} row={selected} days={data} />
+          <DetailCard id={detailId} row={selected} days={data} storyStatus={storyStatusOf(selected)} />
         ) : null}
       </div>
     </div>
@@ -396,6 +456,7 @@ const StatsRow = ({
       <MealNutrientLine
         label={row.label}
         status={view.status}
+        statusLabel={view.statusLabel}
         value={view.value}
         bar={view.bar}
         sub={row.parent !== null}
@@ -428,11 +489,13 @@ interface Bar {
   count: number;
   // 날마다 — 그날 기록이 없는 끼니에 붙은 '안 먹음' 수.
   skipped: number;
+  // 날마다 — 열량을 모르는 음식 수(그 음식은 합계에서 빠져 막대가 실제보다 낮다).
+  unknown: number;
 }
 
 // 흐름에 쓰는 날짜별 값 — 서버가 dates 와 같은 순서로 준다. 평균에 든 날(counted)은 서버 판정 그대로 쓴다(한 끼 기록에 남은
 // 끼니가 모두 '안 먹음'인 날도 든다).
-type FlowDays = Pick<MealStatsNutrientsResultType, 'dates' | 'meals' | 'skipped' | 'counted' | 'status'>;
+type FlowDays = Pick<MealStatsNutrientsResultType, 'dates' | 'meals' | 'skipped' | 'counted' | 'unknownKcal' | 'status'>;
 
 const isWeekly = (row: MealStatsNutrientRowType, dates: string[]): boolean =>
   row.group === 'micro' || dates.length > DAILY_MAX_DAYS;
@@ -447,6 +510,7 @@ const dailyBars = (row: MealStatsNutrientRowType, days: FlowDays): Bar[] =>
       state: m === 0 ? 'empty' : days.counted[i] ? 'full' : 'partial',
       count: m,
       skipped: days.skipped[i] ?? 0,
+      unknown: days.unknownKcal[i] ?? 0,
     };
   });
 
@@ -470,6 +534,7 @@ const weeklyBars = (row: MealStatsNutrientRowType, days: FlowDays): Bar[] => {
       state: n > 0 ? 'full' : 'empty',
       count: n,
       skipped: 0,
+      unknown: 0,
     });
   }
   return out;
@@ -484,7 +549,8 @@ const describeBar = (b: Bar, unit: string, weekly: boolean): string => {
   if (b.state === 'empty') return `${b.label} · 기록 없음`;
   const head =
     `${b.label} · ${b.value === null ? '값을 아는 기록 없음' : amountText(b.value, unit)} · ${b.count}끼` +
-    (b.skipped > 0 ? ` + 안 먹음 ${b.skipped}` : '');
+    (b.skipped > 0 ? ` + 안 먹음 ${b.skipped}` : '') +
+    (b.unknown > 0 ? ` · 열량 모르는 음식 ${b.unknown}개(실제보다 적어요)` : '');
   return b.state === 'partial' ? `${head} — 한 끼만 기록해 평균에서 뺐어요` : head;
 };
 
@@ -494,7 +560,8 @@ const flowSummary = (row: MealStatsNutrientRowType, bars: Bar[], weekly: boolean
   const n = weekly ? '주' : '일';
   if (counted.length === 0) return weekly ? '두 끼 이상 기록한 날이 있는 주가 없어요.' : '두 끼 이상 기록한 날이 없어요.';
   const ref = row.reference;
-  if (ref) {
+  // 열량은 필요량을 '채운 날'을 세지 않는다 — 채우는 것이 목표가 아니고, 하루 한두 끼를 먹는 사람에게는 늘 0일이다.
+  if (ref && ref.kind !== 'eer') {
     const hits =
       ref.kind === 'cdrr'
         ? counted.filter((b) => b.value > ref.amount).length
@@ -506,7 +573,16 @@ const flowSummary = (row: MealStatsNutrientRowType, bars: Bar[], weekly: boolean
   return `가장 많은 ${unit} ${best.label} · ${amountText(best.value, row.unit)}`;
 };
 
-const DetailBody = ({ row, days }: { row: MealStatsNutrientRowType; days: FlowDays }) => {
+const DetailBody = ({
+  row,
+  days,
+  storyStatus,
+}: {
+  row: MealStatsNutrientRowType;
+  days: FlowDays;
+  /** 건강식단 이야기를 이을 판정(줄의 판정, '먼저 하나만'의 영양소는 그 방향). */
+  storyStatus: string | null;
+}) => {
   const weekly = isWeekly(row, days.dates);
   const bars = weekly ? weeklyBars(row, days) : dailyBars(row, days);
   return (
@@ -521,14 +597,21 @@ const DetailBody = ({ row, days }: { row: MealStatsNutrientRowType; days: FlowDa
       <TopFoods row={row} />
       {/* 이 영양소를 다루는 건강식단 이야기(많음 → 줄이는 법, 부족 → 채우는 법) — 판정이 선 기간에만, 맞는 이야기가 있을 때만. */}
       <div className="mt-3 empty:hidden">
-        <NutrientStoryLink nutrient={row.key} status={displayOf(row, days.status === 'ok')} />
+        <NutrientStoryLink nutrient={row.key} status={days.status === 'ok' ? storyStatus : null} />
       </div>
     </>
   );
 };
 
 // 넓은 화면 — 영양 탭의 조언 카드 자리에 같은 흰 카드로.
-const DetailCard = ({ id, row, days }: { id: string; row: MealStatsNutrientRowType; days: FlowDays }) => (
+interface DetailProps {
+  id: string;
+  row: MealStatsNutrientRowType;
+  days: FlowDays;
+  storyStatus: string | null;
+}
+
+const DetailCard = ({ id, row, days, storyStatus }: DetailProps) => (
   <Card id={id} role="region" aria-label={`${row.label} 흐름`}>
     <CardHeader>
       <div className="flex items-baseline justify-between gap-2">
@@ -539,18 +622,18 @@ const DetailCard = ({ id, row, days }: { id: string; row: MealStatsNutrientRowTy
       </div>
     </CardHeader>
     <CardContent>
-      <DetailBody row={row} days={days} />
+      <DetailBody row={row} days={days} storyStatus={storyStatus} />
     </CardContent>
   </Card>
 );
 
 // 좁은 화면 — 누른 줄 바로 아래 얇은 테두리 상자.
-const InlineDetail = ({ id, row, days }: { id: string; row: MealStatsNutrientRowType; days: FlowDays }) => (
+const InlineDetail = ({ id, row, days, storyStatus }: DetailProps) => (
   <div id={id} role="region" aria-label={`${row.label} 흐름`} className="meal-nline-detail">
     <p className="mb-2 text-xs text-muted-foreground">
       {isWeekly(row, days.dates) ? '주마다 하루 평균' : '날마다 합계'}
     </p>
-    <DetailBody row={row} days={days} />
+    <DetailBody row={row} days={days} storyStatus={storyStatus} />
   </div>
 );
 
@@ -562,6 +645,7 @@ const FlowChart = ({ row, bars, weekly }: { row: MealStatsNutrientRowType; bars:
   const top = max > 0 ? max * 1.12 : 1;
   const current = active !== null ? (bars[active] ?? null) : null;
   const hasPartial = bars.some((b) => b.state === 'partial');
+  const hasUnknown = bars.some((b) => b.unknown > 0);
   const what = weekly ? '그 주' : '그날';
   return (
     <figure className="meal-flow">
@@ -579,6 +663,7 @@ const FlowChart = ({ row, bars, weekly }: { row: MealStatsNutrientRowType; bars:
             key={b.key}
             className="meal-flow-bar"
             data-state={b.state}
+            data-unknown={b.unknown > 0 ? 'true' : undefined}
             data-active={active === i ? 'true' : undefined}
             aria-hidden
             onPointerEnter={(event) => {
@@ -586,7 +671,12 @@ const FlowChart = ({ row, bars, weekly }: { row: MealStatsNutrientRowType; bars:
             }}
             onClick={() => setActive((a) => (a === i ? null : i))}
           >
-            {b.value !== null ? <span style={{ height: `${Math.max(1.5, (b.value / top) * 100)}%` }} /> : null}
+            {/* 열량 모르는 음식만 적은 날은 값이 없다 — 빗금 그루터기라도 남겨 기록한 날임을 보인다. */}
+            {b.value !== null ? (
+              <span style={{ height: `${Math.max(1.5, (b.value / top) * 100)}%` }} />
+            ) : b.unknown > 0 ? (
+              <span style={{ height: '4%' }} />
+            ) : null}
           </span>
         ))}
       </div>
@@ -595,7 +685,7 @@ const FlowChart = ({ row, bars, weekly }: { row: MealStatsNutrientRowType; bars:
         <span>{bars[bars.length - 1]?.label.split('~').pop()}</span>
       </div>
       {/* 기준선 이름은 막대를 가리지 않게 아래 범례로 — 선 모양(점선)·흐린 막대를 글자와 함께 둔다. */}
-      {ref !== null || hasPartial ? (
+      {ref !== null || hasPartial || hasUnknown ? (
         <p className="meal-flow-legend">
           {ref !== null ? (
             <span className="meal-flow-key" data-kind="ref">
@@ -606,6 +696,11 @@ const FlowChart = ({ row, bars, weekly }: { row: MealStatsNutrientRowType; bars:
           {hasPartial ? (
             <span className="meal-flow-key" data-kind="partial">
               한 끼만 기록한 날(평균에서 뺌)
+            </span>
+          ) : null}
+          {hasUnknown ? (
+            <span className="meal-flow-key" data-kind="unknown">
+              열량 모르는 음식이 있는 날
             </span>
           ) : null}
         </p>

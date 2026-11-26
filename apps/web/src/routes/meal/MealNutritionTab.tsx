@@ -19,6 +19,7 @@ import {
   formatNutrientAmount,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
+  mealNutrientStatusText,
 } from '@repo/utils';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
@@ -196,6 +197,8 @@ const NutrientRow = ({ n }: { n: MealNutrientResultType }) => {
       <MealNutrientLine
         label={n.label}
         status={shown}
+        // 지킨 나트륨 기준은 '충분'이 아니라 '기준 안'(나트륨이 충분하다로 읽힌다).
+        statusLabel={mealNutrientStatusText(shown, n.reference.kind)}
         value={nutrientVsRefText(
           n.intakePerDay,
           n.unit,

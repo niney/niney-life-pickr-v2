@@ -133,12 +133,78 @@ describe('MealHomePage — 식단 홈', () => {
     note: null,
     ...over,
   });
+  // 최근 30일 식단의 한눈에(통계 영양소 응답) — 영양정보 라벨·한 줄 결론·건강식단 한 줄이 쓴다. 기본은 '먼저 하나만' 없이.
+  const dietAxis = (key: string, label: string, kind: 'limit' | 'need', verdict: string, ratio: number | null) => ({
+    key,
+    label,
+    kind,
+    verdict,
+    ratio,
+    nutrientNote: null,
+    foodNote: null,
+    nutrients: [],
+  });
+  const diet = (summary: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => ({
+    from: today,
+    to: today,
+    days: 30,
+    analyzedDays: 20,
+    status: 'ok',
+    insufficientReason: null,
+    profile: { sex: null, ageGroup: '30-49', basis: 'default' },
+    dates: [],
+    meals: [],
+    skipped: [],
+    counted: [],
+    unknownKcal: [],
+    rows: [
+      {
+        key: 'kcal',
+        label: '열량',
+        unit: 'kcal',
+        group: 'core',
+        parent: null,
+        intakePerDay: 1123,
+        coverage: 1,
+        reference: { kind: 'eer', amount: 2500 },
+        percent: 45,
+        energyShare: null,
+        energyRange: null,
+        status: null,
+        recordGap: false,
+        note: null,
+        daily: [],
+        topFoods: [],
+      },
+    ],
+    notes: [],
+    summary: {
+      headline: '먹는 양에 비해 짠 편이고, 채소·과일·칼슘 쪽이 모자라요.',
+      mealsPerDay: 1.5,
+      kcalPerMeal: 757,
+      axes: [
+        dietAxis('salt', '짠맛', 'limit', 'high', 2.05),
+        dietAxis('fat', '기름', 'limit', 'slightly_high', 1.31),
+        dietAxis('produce', '채소·과일', 'need', 'low', 0.64),
+        dietAxis('calcium', '칼슘', 'need', 'low', 0.59),
+        dietAxis('protein', '단백질', 'need', 'ok', 1.92),
+      ],
+      lowByAmount: [],
+      focus: null,
+      counts: { meals: 43, soupNoodle: 32, fried: 8, vegSide: 2, fruit: 0, dairy: 0 },
+      ...summary,
+    },
+    ...over,
+  });
+  // 통계 영양소 조회는 둘이다 — 끝이 오늘이면 최근 30일 식단, 아니면 건강식단 한 줄이 묻는 직전 2주.
+  const isDietQuery = (request: Request) => new URL(request.url).searchParams.get('to') === today;
 
   beforeEach(async () => {
     signIn();
     await setMealDraftPrincipal('u1');
     useMealDraftStore.getState().clear();
     server.use(
+      http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(diet())),
       http.get(STORIES_URL, () => HttpResponse.json({ items: [] })),
       http.get(ENTRIES_URL, () =>
         HttpResponse.json({
@@ -304,7 +370,7 @@ describe('MealHomePage — 식단 홈', () => {
       </QueryClientProvider>,
     );
 
-  it('오늘 끼니·열량, 다음 끼니 추천과 곁들임, 영양정보 라벨(많음 먼저), 최근 7일, 습관, 자주 먹은 음식을 보인다', async () => {
+  it('오늘 끼니·열량, 다음 끼니 추천과 곁들임, 영양정보 라벨(다섯 축), 최근 7일, 한 줄 결론, 자주 먹은 음식을 보인다', async () => {
     renderHome();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^\d+월 \d+일 .요일$/);
     expect(await screen.findByText('김치찌개')).toBeInTheDocument();
@@ -318,20 +384,70 @@ describe('MealHomePage — 식단 홈', () => {
     expect(screen.getByRole('heading', { name: '저녁 추천' })).toBeInTheDocument();
     expect(screen.getByText(/파프리카\(비타민 C\)/)).toBeInTheDocument();
 
+    // 영양정보 라벨 — 최근 30일 식단의 다섯 축(먹은 양 대비 비율 + 판정 글자). 영양소를 '부족' 순으로 늘어놓지 않는다.
     const label = (await screen.findByRole('heading', { name: '영양정보' })).closest('section')!;
-    const rows = within(label)
-      .getAllByText(/^(나트륨|칼슘)$/)
-      .map((el) => el.textContent);
-    expect(rows).toEqual(['나트륨', '칼슘']);
-    expect(within(label).getByText('많음')).toBeInTheDocument();
-    expect(within(label).getByText('부족')).toBeInTheDocument();
-    expect(within(label).getByText('충분 1개')).toBeInTheDocument();
+    expect(await within(label).findByText('짠맛')).toBeInTheDocument();
+    expect(label).toHaveTextContent('최근 30일 하루 평균1,123 kcal');
+    expect([...label.querySelectorAll('.meal-label-row')].map((el) => el.textContent)).toEqual([
+      '짠맛205%많음',
+      '기름131%조금 많음',
+      '채소·과일64%부족',
+      '칼슘59%부족',
+      '단백질192%충분',
+    ]);
+    expect(within(label).getByText('많음')).toHaveClass('meal-over');
+    expect(within(label).getByText('충분')).toHaveClass('meal-ok');
+    expect(within(label).getByText('기록 20일 기준')).toBeInTheDocument();
+    expect(within(label).getByText('하루 1.5끼 · 한 끼 757kcal')).toBeInTheDocument();
+    expect(within(label).getByRole('link', { name: '통계 자세히' })).toHaveAttribute('href', '/meal/stats');
+    expect(within(label).getByRole('link', { name: '영양 자세히' })).toHaveAttribute('href', '/meal/nutrition');
 
-    expect(await screen.findByText('최근 기록 빈도가 늘었어요')).toBeInTheDocument();
+    // 한 줄 결론 — 통계 한눈에와 같은 문장. 기록 빈도의 주간 비교(예전 '식사 습관')는 보이지 않는다.
+    const headline = (await screen.findByRole('heading', { name: '최근 30일 식사' })).closest('section')!;
+    expect(within(headline).getByText('먹는 양에 비해 짠 편이고, 채소·과일·칼슘 쪽이 모자라요.')).toBeInTheDocument();
+    expect(within(headline).getByRole('link', { name: '통계 보기' })).toHaveAttribute('href', '/meal/stats');
+    expect(screen.queryByText('최근 기록 빈도가 늘었어요')).not.toBeInTheDocument();
     expect(screen.getByText('3일')).toBeInTheDocument();
     // 기록이 있으면 시작 안내는 없다.
     expect(screen.queryByRole('heading', { name: '식단 시작하기' })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '제육볶음' })).toBeInTheDocument();
+  });
+
+  it('영양정보 라벨 — 기록이 모자라 판정하지 않은 기간은 까닭만, 정보가 모자란 축은 판단 보류', async () => {
+    server.use(
+      http.get(STATS_NUTRIENTS_URL, () =>
+        HttpResponse.json(
+          diet({}, { status: 'insufficient', insufficientReason: '최근 30일 중 두 끼 이상 기록한 날이 2일이에요.' }),
+        ),
+      ),
+    );
+    const first = renderHome();
+    const label = (await screen.findByRole('heading', { name: '영양정보' })).closest('section')!;
+    expect(await within(label).findByText('최근 30일 중 두 끼 이상 기록한 날이 2일이에요.')).toBeInTheDocument();
+    expect(label.querySelector('.meal-label-row')).toBeNull();
+    // 판정이 없으면 한 줄 결론 자리도 없다.
+    expect(screen.queryByRole('heading', { name: '최근 30일 식사' })).not.toBeInTheDocument();
+    first.unmount();
+
+    server.use(
+      http.get(STATS_NUTRIENTS_URL, () =>
+        HttpResponse.json(
+          diet({
+            axes: [dietAxis('salt', '짠맛', 'limit', 'ok', 0.9), dietAxis('calcium', '칼슘', 'need', 'unknown', null)],
+            headline: '먹은 것의 구성이 고른 편이에요.',
+            focus: { axis: 'salt', direction: 'reduce', text: '국물을 남기면 가장 크게 줄어요.', nutrients: ['sodium'] },
+          }),
+        ),
+      ),
+    );
+    renderHome();
+    const again = (await screen.findByRole('heading', { name: '영양정보' })).closest('section')!;
+    await within(again).findByText('짠맛');
+    // 줄일 축을 지킨 것은 '충분'이 아니라 '기준 안'.
+    expect([...again.querySelectorAll('.meal-label-row')].map((el) => el.textContent)).toEqual(['짠맛90%기준 안', '칼슘—판단 보류']);
+    // 한 줄 결론 아래 먼저 해볼 것 하나.
+    const headline = (await screen.findByRole('heading', { name: '최근 30일 식사' })).closest('section')!;
+    expect(within(headline).getByText('국물을 남기면 가장 크게 줄어요.')).toBeInTheDocument();
   });
 
   describe('건강식단 한 줄', () => {
@@ -351,14 +467,16 @@ describe('MealHomePage — 식단 홈', () => {
     // 내 판정에 맞는 이야기를 이을 때만 직전 2주를 묻는다 — 기본은 기록이 모자라 견줄 수 없는 응답.
     const previous = (rows: unknown[], status = 'ok') => ({ status, rows });
     const asked: string[] = [];
+    // 직전 2주 응답만 갈아 끼운다 — 최근 30일 식단 조회(끝이 오늘)는 기본 응답 그대로.
+    const withPrevious = (respond: () => unknown, dietResponse: () => unknown = () => diet()) =>
+      http.get(STATS_NUTRIENTS_URL, ({ request }) => {
+        if (isDietQuery(request)) return HttpResponse.json(dietResponse());
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json(respond());
+      });
     beforeEach(() => {
       asked.length = 0;
-      server.use(
-        http.get(STATS_NUTRIENTS_URL, ({ request }) => {
-          asked.push(new URL(request.url).search);
-          return HttpResponse.json(previous([], 'insufficient'));
-        }),
-      );
+      server.use(withPrevious(() => previous([], 'insufficient')));
     });
 
     it('이야기가 없으면 자리도 없다', async () => {
@@ -408,14 +526,14 @@ describe('MealHomePage — 식단 홈', () => {
       server.use(
         http.get(STORIES_URL, () => HttpResponse.json({ items: [storyItem({})] })),
         // 지금 3,343mg(많음)·하루 1,446kcal — 직전 2주는 2,800mg·1,500kcal(기록량이 비슷하다).
-        http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(previous([prevKcal(1500), prevSodium]))),
+        withPrevious(() => previous([prevKcal(1500), prevSodium])),
       );
       const first = renderHome();
       const line = await screen.findByRole('region', { name: '건강식단' });
       expect(await within(line).findByText('직전 2주보다 하루 543mg(19%) 늘었어요')).toBeInTheDocument();
       first.unmount();
       // 직전 2주에 기록이 모자라면 견주지 않는다.
-      server.use(http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(previous([prevKcal(1500), prevSodium], 'insufficient'))));
+      server.use(withPrevious(() => previous([prevKcal(1500), prevSodium], 'insufficient')));
       const second = renderHome();
       const again = await screen.findByRole('region', { name: '건강식단' });
       await within(again).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
@@ -424,9 +542,9 @@ describe('MealHomePage — 식단 홈', () => {
       // 기록량이 다르면(직전 2주의 하루 열량이 훨씬 적다 — 덜 적었다) 견주지 않는다.
       const got = vi.fn();
       server.use(
-        http.get(STATS_NUTRIENTS_URL, () => {
+        withPrevious(() => {
           got();
-          return HttpResponse.json(previous([prevKcal(1000), prevSodium]));
+          return previous([prevKcal(1000), prevSodium]);
         }),
       );
       renderHome();
@@ -434,6 +552,56 @@ describe('MealHomePage — 식단 홈', () => {
       await within(third).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
       await vi.waitFor(() => expect(got).toHaveBeenCalled());
       expect(within(third).queryByText(/직전 2주보다/)).not.toBeInTheDocument();
+    });
+
+    it("최근 30일 식단의 '먼저 하나만'이 이야기를 먼저 고른다 — 14일 줄의 판정이 기준 안이어도 먹은 양에 비해 짠 식단이면 나트륨 줄이기", async () => {
+      const calciumStory = storyItem({ slug: 'calcium-up', title: '칼슘 채우는 한 끼', topic: { nutrient: 'calcium', direction: 'increase' } });
+      const focus = { axis: 'salt', direction: 'reduce', text: '국물을 남기면 가장 크게 줄어요.', nutrients: ['sodium'] };
+      server.use(
+        // 최근 14일 — 나트륨은 하루 양으로는 기준 안(줄의 판정으로는 나트륨 이야기가 안 이어진다), 칼슘은 부족.
+        http.get(NUTRITION_URL, () =>
+          HttpResponse.json({
+            from: today,
+            to: today,
+            days: 14,
+            analyzedDays: 9,
+            mealCount: 14,
+            profile: { sex: null, ageGroup: '30-49', basis: 'default' },
+            energy: { intakePerDay: 1200, requirement: 2500, percent: 48 },
+            coverage: 1,
+            status: 'ok',
+            insufficientReason: null,
+            nutrients: [
+              nutrient({
+                key: 'sodium',
+                label: '나트륨',
+                unit: 'mg',
+                intakePerDay: 2000,
+                percent: 87,
+                status: 'ok',
+                reference: { kind: 'cdrr', amount: 2300, ear: null },
+              }),
+              nutrient({}),
+            ],
+            notMeasured: [],
+            notes: [],
+          }),
+        ),
+        // 서버 차례는 칼슘 이야기가 먼저 — 그래도 '먼저 하나만'(짠맛)의 이야기가 이 줄에 온다.
+        http.get(STORIES_URL, () => HttpResponse.json({ items: [calciumStory, storyItem({})] })),
+        withPrevious(
+          () => previous([], 'insufficient'),
+          () => diet({ focus }),
+        ),
+      );
+      renderHome();
+      const line = await screen.findByRole('region', { name: '건강식단' });
+      const main = await within(line).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
+      expect(main).toHaveAttribute('href', '/meal/stories/sodium-tomato-pasta');
+      // 왜 이 이야기인지는 축의 판정으로 — 줄의 '나트륨 기준 안'이 아니라 '짠맛 많음'.
+      expect(main).toHaveTextContent('건강식단 · 짠맛 많음');
+      // 14일 줄의 판정에 맞는 칼슘 이야기는 그다음.
+      expect(within(line).getByRole('link', { name: '맞는 이야기 1편 더' })).toHaveAttribute('href', '/meal/stories');
     });
 
     it('초안뿐이어도(관리자에게만 온다) 들어가는 길이 있다 — 받은 대로 보이고 초안이라고 표시한다', async () => {

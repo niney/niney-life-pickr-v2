@@ -5,6 +5,7 @@ import {
   formatNutrientAmount,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
+  mealNutrientStatusText,
   nutrientBarWidth,
   parseMealBirthYear,
 } from './mealNutrients.js';
@@ -49,15 +50,24 @@ describe('mealNutrientProfileLabel', () => {
 });
 
 describe('mealNutrientDisplayStatus', () => {
-  it('부족·조금 부족이어도 기록을 채우면 닿는 영양소(recordGap)는 기록 더 필요 — 정렬은 진짜 부족·많음 다음', () => {
+  it('부족·조금 부족이어도 양을 채우면 닿는 영양소(recordGap)는 양이 적어서 — 정렬은 진짜 부족·많음 다음', () => {
     expect(mealNutrientDisplayStatus({ status: 'low', recordGap: true })).toBe('recordGap');
     expect(mealNutrientDisplayStatus({ status: 'borderline', recordGap: true })).toBe('recordGap');
     expect(mealNutrientDisplayStatus({ status: 'low', recordGap: false })).toBe('low');
     // 옛 응답(필드 없음)·판정이 부족이 아니면 그대로.
     expect(mealNutrientDisplayStatus({ status: 'low' })).toBe('low');
     expect(mealNutrientDisplayStatus({ status: 'ok', recordGap: true })).toBe('ok');
-    expect(MEAL_NUTRIENT_STATUS_LABEL.recordGap).toBe('기록 더 필요');
+    expect(MEAL_NUTRIENT_STATUS_LABEL.recordGap).toBe('양이 적어서');
     expect(MEAL_NUTRIENT_STATUS_ORDER.high).toBeLessThan(MEAL_NUTRIENT_STATUS_ORDER.recordGap);
     expect(MEAL_NUTRIENT_STATUS_ORDER.recordGap).toBeLessThan(MEAL_NUTRIENT_STATUS_ORDER.ok);
+  });
+
+  it("판정 글자 — '이보다 적게'인 기준(나트륨)을 지킨 것은 충분이 아니라 기준 안", () => {
+    expect(mealNutrientStatusText('ok', 'cdrr')).toBe('기준 안');
+    expect(mealNutrientStatusText('ok', 'rni')).toBe('충분');
+    expect(mealNutrientStatusText('high', 'cdrr')).toBe('많음');
+    // 기준의 종류를 모르면 판정 글자 그대로.
+    expect(mealNutrientStatusText('ok')).toBe('충분');
+    expect(mealNutrientStatusText('recordGap', 'rni')).toBe('양이 적어서');
   });
 });

@@ -960,6 +960,54 @@ html.dark:has(.meal-app) {
   .meal-nut-foods-title { margin-bottom: 0.25rem; font-size: 0.8125rem; font-weight: 800; }
   .meal-nut-foods-fine { margin-top: 0.35rem; font-size: 0.6875rem; color: var(--muted-foreground); }
 
+  /* 통계 한눈에(2026-11-27) — 영양정보 라벨의 말투(검은 머리띠·굵은 줄)로 다섯 축을 한 표에. 줄마다 판정 + 영양으로 본 근거 +
+     먹은 것으로 본 근거. 넓은 화면은 네 칸 표, 좁은 화면은 이름·판정 한 줄 아래 근거 두 줄. 줄을 누르면 아래 영양소 묶음이 열린다. */
+  .meal-glance { background: var(--card); border: var(--meal-line) solid var(--foreground); }
+  .meal-glance-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.6rem 0.85rem; background: var(--foreground); color: var(--card); }
+  .meal-glance-title { font-size: 1.5rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; }
+  .meal-glance-title > span { margin-left: 0.4rem; font-size: 0.9375rem; font-weight: 600; opacity: 0.8; }
+  .meal-glance-meta { font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meal-glance-headline { padding: 0.85rem 0.85rem 0.8rem; font-size: 1.1875rem; line-height: 1.4; font-weight: 800; letter-spacing: -0.015em; border-bottom: var(--meal-line-heavy) solid var(--foreground); }
+  .meal-glance-colhead { display: none; }
+  .meal-glance-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.15rem 0.6rem; padding: 0.6rem 0.85rem; text-align: left; border-bottom: 1px solid var(--foreground); }
+  .meal-glance-rows > li:last-child > .meal-glance-row { border-bottom-width: var(--meal-line); }
+  .meal-glance-row:hover { background: color-mix(in oklab, var(--foreground) 4%, transparent); }
+  .meal-glance-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .meal-glance-name { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; font-weight: 800; }
+  .meal-glance-go { grid-row: 1; grid-column: 2; color: var(--muted-foreground); }
+  .meal-glance-note, .meal-glance-food { grid-column: 1 / -1; font-size: 0.8125rem; line-height: 1.45; }
+  .meal-glance-food { color: var(--muted-foreground); }
+  .meal-glance-food::before { content: '먹은 것 — '; font-weight: 700; }
+  .meal-glance-foot { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.85rem 0.85rem; }
+  .meal-glance-focus { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem 0.7rem; border-left: 3px solid var(--foreground); background: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+  .meal-glance-focus > b { font-weight: 800; }
+  .meal-glance-fine { font-size: 0.75rem; line-height: 1.5; color: var(--muted-foreground); }
+  @media (min-width: 64rem) {
+    .meal-glance-colhead, .meal-glance-row { grid-template-columns: 8rem 6rem minmax(0, 1.25fr) minmax(0, 1fr) 1rem; gap: 0 0.9rem; }
+    .meal-glance-colhead { display: grid; padding: 0.4rem 0.85rem; font-size: 0.75rem; font-weight: 800; border-bottom: 1px solid var(--foreground); }
+    .meal-glance-name { display: contents; }
+    .meal-glance-name > b { font-size: 1rem; font-weight: 800; }
+    .meal-glance-note, .meal-glance-food { grid-column: auto; font-size: 0.875rem; }
+    .meal-glance-food::before { content: none; }
+    .meal-glance-go { grid-row: auto; grid-column: auto; }
+  }
+
+  /* 영양소 묶음 머리 — 한눈에의 축과 같은 이름·판정. 접어 두면 줄 하나, 펼치면 그 아래 영양소 줄. */
+  .meal-ngroup { border-top: 1px solid var(--border); scroll-margin-top: 4.5rem; }
+  .meal-ngroup:first-of-type { border-top: 0; }
+  .meal-ngroup-head { display: flex; width: 100%; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; padding: 0.7rem 0; text-align: left; }
+  .meal-ngroup-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .meal-ngroup-title { font-size: 0.9375rem; font-weight: 800; }
+  .meal-ngroup-sum { margin-left: auto; font-size: 0.75rem; color: var(--muted-foreground); }
+  .meal-ngroup-body { padding-bottom: 0.6rem; }
+  .meal-ngroup-fine { padding: 0.15rem 0 0.2rem; font-size: 0.75rem; line-height: 1.5; color: var(--muted-foreground); }
+  /* 흐름 — 열량을 모르는 음식이 든 날은 빗금(그날 합계가 실제보다 적다). */
+  .meal-flow-bar[data-unknown='true'] > span { background: repeating-linear-gradient(135deg, var(--foreground) 0 3px, color-mix(in oklab, var(--foreground) 35%, transparent) 3px 6px); }
+  .meal-flow-key[data-kind='unknown']::before { width: 0.6rem; height: 0.6rem; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--foreground) 0 2px, color-mix(in oklab, var(--foreground) 35%, transparent) 2px 4px); }
+  /* 기록 상태 — 먹은 내용이 아니라 기록에 대한 숫자라 맨 아래 작게. */
+  .meal-record-state { display: flex; flex-wrap: wrap; gap: 0.2rem 1.25rem; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .meal-record-state b { color: var(--foreground); font-weight: 800; font-variant-numeric: tabular-nums; }
+
   /* 끼니 '안 먹음'(2026-11-08) — 홈의 어제 빈 끼니 묻기, 기록 목록의 날짜별 표시·묻기. 묻는 곳은 한 끼만 적혀 평균에서 빠지는 날뿐. */
   .meal-skip-nudge { margin-bottom: 1.25rem; }
   .meal-skip-slots { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.4rem; }

@@ -936,7 +936,7 @@ describe('건강식단 — 식단 안에서(로그인)', () => {
     expect(within(navs[0]!).getByRole('link', { name: '홈' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('판정이 맞지 않거나 기록 더 필요면 표시하지 않고 서버가 준 차례(새 것 먼저) 그대로', async () => {
+  it('판정이 맞지 않거나 양이 적어서면 표시하지 않고 서버가 준 차례(새 것 먼저) 그대로', async () => {
     server.use(
       http.get(NUTRITION_URL, () =>
         HttpResponse.json(
@@ -1014,12 +1014,12 @@ describe('영상의 내 값(toMotionMine)', () => {
   const result = (rows: unknown[], status: 'ok' | 'insufficient' = 'ok') =>
     ({ status, rows }) as unknown as Parameters<typeof toMotionMine>[0];
 
-  it('기록이 모자라면 빈 값, 부족이어도 기록 공백이면 기록 더 필요', () => {
+  it('기록이 모자라면 빈 값, 부족이어도 양이 적어서 낮은 것이면 양이 적어서', () => {
     expect(
       toMotionMine(result([{ key: 'sodium', unit: 'mg', intakePerDay: 900, percent: 39, status: 'ok', recordGap: false }], 'insufficient')),
     ).toEqual({});
     expect(toMotionMine(result([{ key: 'fiber', unit: 'g', intakePerDay: 9, percent: 36, status: 'low', recordGap: true }]))).toEqual({
-      fiber: { value: 9, unit: 'g', percent: 36, standard: null, statusLabel: '기록 더 필요', over: false, change: null },
+      fiber: { value: 9, unit: 'g', percent: 36, standard: null, statusLabel: '양이 적어서', over: false, change: null },
     });
   });
 
@@ -1029,7 +1029,7 @@ describe('영상의 내 값(toMotionMine)', () => {
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(2000), row(10.6)])).fiber?.change).toBe('직전 2주보다 20% 늘었어요');
     expect(toMotionMine(result([kcal(1900), row(10.9)]), result([kcal(2000), row(10.6)])).fiber?.change).toBeNull();
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(2000), row(10.6)], 'insufficient')).fiber?.change).toBeNull();
-    // 기록량이 다르거나(하루 열량 15% 넘게), 열량을 모르거나, 어느 쪽이 '기록 더 필요'면 말하지 않는다.
+    // 기록량이 다르거나(하루 열량 15% 넘게), 열량을 모르거나, 어느 쪽이 '양이 적어서'면 말하지 않는다.
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(1500), row(10.6)])).fiber?.change).toBeNull();
     expect(toMotionMine(result([row(12.7)]), result([row(10.6)])).fiber?.change).toBeNull();
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(2000), row(10.6, true)])).fiber?.change).toBeNull();

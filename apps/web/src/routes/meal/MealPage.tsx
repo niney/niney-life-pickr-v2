@@ -2,10 +2,12 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, ChevronLeft, ChevronRight, Loader2, SlidersHorizontal } from 'lucide-react';
 import type {
+  MealDietAxisKeyType,
   MealEntrySourceType,
   MealEntryType,
   MealSkipSlotType,
   MealSlotType,
+  MealStatsNutrientKeyType,
   MealTypeType,
 } from '@repo/api-contract';
 import {
@@ -39,6 +41,8 @@ import { cn } from '~/lib/utils';
 import { MEAL_MAIN_CLASS, MEAL_SIDE_CLASS, MEAL_SPLIT_CLASS } from './mealLayout';
 import { MEAL_BAR_METRICS, type MealBarMetric } from './mealBarMetrics';
 import { MealBarSummary } from './MealBarSummary';
+import { dietGroupDomId } from './mealDiet';
+import { MealDietGlance } from './MealDietGlance';
 import { MealGroupBars } from './MealGroupBars';
 import { MealLink } from './MealLink';
 import { flaggedNutrients } from './mealNutrientTone';
@@ -610,12 +614,18 @@ const RANGES = [
   { key: '90', label: '3달', days: 90 },
 ] as const;
 
-const INSIGHT_TONE: Record<string, string> = {
-  positive: 'ok',
-  attention: 'warn',
-  info: 'info',
-};
+// 분류 막대의 묶음 — 한 번에 하나만 그린다(2026-11-27: 세 장을 나란히 두면 좁은 화면에서 '무엇을 먹었나'가 세 화면을 넘겼다).
+const BAR_DIMENSIONS = [
+  { key: 'dish', label: '조리 형태' },
+  { key: 'ingredient', label: '주재료' },
+  { key: 'cuisine', label: '요리 계통' },
+] as const;
+type BarDimension = (typeof BAR_DIMENSIONS)[number]['key'];
 
+// 2026-11-27 재배치 — 위에서부터 ① 한눈에(다섯 축 판정 + 근거 + 먼저 하나만) ② 영양소 자세히(같은 축으로 묶어 접어 둔 줄들 +
+// 흐름) ③ 무엇을 먹었나(분류 막대 한 장 + 자주 먹은 음식) ④ 기록 상태. 예전 맨 위의 큰 숫자 넷(기록·연속·겹침·하루 평균)은
+// 먹은 내용이 아니라 기록에 대한 숫자라 맨 아래로 내렸고, 주간 인사이트(기록 빈도·겹침의 주간 비교)는 뺐다 — 한 줄 결론은
+// 한눈에가 맡는다.
 const MealStats = () => {
   const [rangeKey, setRangeKey] = useState<(typeof RANGES)[number]['key']>('30');
   const days = RANGES.find((r) => r.key === rangeKey)?.days ?? 30;
@@ -628,9 +638,10 @@ const MealStats = () => {
   const stats = useMealStats(from, to);
   // 분포 막대 기준(끼니 수·열량·나트륨)과 막대 카드 — 묶음별 영양 몫은 통계를 열 때 함께 받아 두어 올리자마자 뜬다.
   const [metric, setMetric] = useState<MealBarMetric>('count');
+  const [dimension, setDimension] = useState<BarDimension>('dish');
   const groups = useMealStatsNutrition(from, to);
-  // 영양소별 하루 평균 — 영양 탭 점검과 같은 셈(두 끼 이상 기록한 날, 같은 섭취기준·판정)을 이 기간에. 영양정보 표·막대 위
-  // 한 줄·묶음 카드의 많음·부족 표시가 같이 써서, 통계 화면 안에서는 모두 고른 기간 한 가지로 말한다.
+  // 영양소별 하루 평균 — 영양 탭 점검과 같은 셈(두 끼 이상 기록한 날, 같은 섭취기준·판정)을 이 기간에. 한눈에의 축 판정
+  // (먹은 양 대비)도 같은 응답에 실려 온다. 통계 화면 안에서는 모두 고른 기간 한 가지로 말한다.
   const nutrients = useMealStatsNutrients(from, to);
   // 직전 같은 길이 기간(1주면 그 앞 7일) — 영양소 줄마다 하루 평균이 얼마나 달라졌는지 견준다(2026-11-09). 같은 조회를 앞 기간으로.
   const prev = useMemo(() => {
@@ -647,10 +658,40 @@ const MealStats = () => {
   );
   const rangeLabel = RANGES.find((r) => r.key === rangeKey)?.label ?? '';
 
+  // 영양소 자세히의 펼친 묶음과 흐름을 볼 줄 — 처음엔 '먼저 하나만'의 축만 펼쳐 둔다(손대면 그 뒤로는 고른 대로).
+  const focusAxis = nutrients.data?.summary.focus?.axis ?? null;
+  const [groupState, setGroupState] = useState<ReadonlySet<string> | null>(null);
+  const [picked, setPicked] = useState<MealStatsNutrientKeyType | null>(null);
+  const openGroups = groupState ?? new Set<string>(focusAxis ? [focusAxis] : []);
+  const toggleGroup = (key: string) => {
+    const next = new Set(openGroups);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setGroupState(next);
+  };
+  // 한눈에의 줄을 누르면 그 묶음을 펼치고 첫 영양소의 흐름을 연 뒤 그리로 간다(묶음 머리는 접혀 있어도 늘 그려져 있다).
+  const pickAxis = (key: MealDietAxisKeyType) => {
+    setGroupState(new Set([...openGroups, key]));
+    const first = nutrients.data?.summary.axes.find((a) => a.key === key)?.nutrients[0];
+    if (first) setPicked(first);
+    document.getElementById(dietGroupDomId(key))?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+
   if (stats.isLoading) return <Loading />;
   if (stats.error) return <ErrorBox onRetry={() => void stats.refetch()} />;
   const data = stats.data;
   if (!data) return null;
+
+  const bars = {
+    dish: { title: '조리 형태', counts: data.byDishType, labels: FOOD_DISH_TYPE_LABEL, groups: groups.data?.byDishType },
+    ingredient: {
+      title: '주재료',
+      counts: data.byMainIngredient,
+      labels: FOOD_MAIN_INGREDIENT_LABEL,
+      groups: groups.data?.byMainIngredient,
+    },
+    cuisine: { title: '요리 계통', counts: data.byCuisine, labels: FOOD_CUISINE_LABEL, groups: groups.data?.byCuisine },
+  }[dimension];
 
   return (
     <div className="space-y-9">
@@ -667,51 +708,26 @@ const MealStats = () => {
         ))}
       </div>
 
-      <div className="space-y-3">
-        <div className="meal-figures meal-figures-4">
-          <Figure
-            label="기록"
-            value={`${data.entryCount}끼`}
-            sub={`${data.recordedDays}/${data.totalDays}일`}
-          />
-          <Figure label="연속" value={`${data.streakDays}일`} sub="기록한 날" />
-          <Figure
-            label="겹침"
-            value={`${Math.round(data.repeatRate * 100)}%`}
-            sub="7일 내 재등장"
-          />
-          {data.nutrition.avgKcalPerDay !== null ? (
-            <Figure
-              label="하루 평균"
-              value={`${fmt(data.nutrition.avgKcalPerDay)}kcal`}
-              sub={`주식 ${Math.round(data.nutrition.mainItemCoverage * 100)}% · 직접 ${Math.round(data.nutrition.directCoverage * 100)}%`}
-            />
-          ) : null}
-        </div>
-        {!data.nutrition.averageReliable && data.entryCount > 0 ? (
-          <p className="text-xs text-muted-foreground">
-            주식 영양 근거가 {Math.round(data.nutrition.mainItemCoverage * 100)}%뿐이라 하루 평균은
-            숨겼어요.
-          </p>
-        ) : null}
-        {data.nutrition.avgKcalPerDay !== null && data.nutrition.coverage < 1 ? (
-          <p className="text-xs text-muted-foreground">
-            직접값 {data.nutrition.itemsDirect}개, 추정값(유사 음식·통상 1인분){' '}
-            {data.nutrition.itemsEstimated}개만 반영한 값이라 실제와 다를 수 있어요.
-          </p>
-        ) : null}
-      </div>
-
       {data.entryCount === 0 ? (
         <p className="meal-empty">이 기간에는 기록이 없어요.</p>
       ) : (
         <>
+          <MealDietGlance
+            data={nutrients.data}
+            loading={nutrients.isLoading}
+            rangeLabel={rangeLabel}
+            onPickAxis={pickAxis}
+          />
           <MealStatsNutrients
             data={nutrients.data}
             loading={nutrients.isLoading}
             rangeLabel={rangeLabel}
             // 기간을 바꾸는 동안 남아 있는 앞 기간 값끼리 견주지 않게 — 둘 다 새로 받은 뒤에만.
             previous={nutrients.isPlaceholderData || previous.isPlaceholderData ? undefined : previous.data}
+            picked={picked}
+            onPick={setPicked}
+            openGroups={openGroups}
+            onToggleGroup={toggleGroup}
           />
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -721,47 +737,41 @@ const MealStats = () => {
                 loading={nutrients.isLoading}
                 rangeLabel={rangeLabel}
               />
-              <div className="meal-seg meal-seg-sm" role="group" aria-label="막대 기준">
-                {MEAL_BAR_METRICS.map((m) => (
-                  <button
-                    key={m.key}
-                    type="button"
-                    aria-pressed={metric === m.key}
-                    onClick={() => setMetric(m.key)}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                <div className="meal-seg meal-seg-sm" role="group" aria-label="막대 묶음">
+                  {BAR_DIMENSIONS.map((d) => (
+                    <button
+                      key={d.key}
+                      type="button"
+                      aria-pressed={dimension === d.key}
+                      onClick={() => setDimension(d.key)}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="meal-seg meal-seg-sm" role="group" aria-label="막대 기준">
+                  {MEAL_BAR_METRICS.map((m) => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      aria-pressed={metric === m.key}
+                      onClick={() => setMetric(m.key)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
             <div className="grid gap-x-8 gap-y-9 md:grid-cols-2">
               <MealGroupBars
-                title="조리 형태"
-                counts={data.byDishType}
-                labels={FOOD_DISH_TYPE_LABEL}
-                groups={groups.data?.byDishType}
-                groupsLoading={groups.isLoading}
-                metric={metric}
-                side="right"
-                flags={flags}
-                average={groups.data?.composition ?? null}
-              />
-              <MealGroupBars
-                title="주재료"
-                counts={data.byMainIngredient}
-                labels={FOOD_MAIN_INGREDIENT_LABEL}
-                groups={groups.data?.byMainIngredient}
-                groupsLoading={groups.isLoading}
-                metric={metric}
-                side="left"
-                flags={flags}
-                average={groups.data?.composition ?? null}
-              />
-              <MealGroupBars
-                title="요리 계통"
-                counts={data.byCuisine}
-                labels={FOOD_CUISINE_LABEL}
-                groups={groups.data?.byCuisine}
+                // 묶음을 바꾸면 열어 둔 막대 카드도 닫는다.
+                key={dimension}
+                title={bars.title}
+                counts={bars.counts}
+                labels={bars.labels}
+                groups={bars.groups}
                 groupsLoading={groups.isLoading}
                 metric={metric}
                 side="right"
@@ -791,32 +801,44 @@ const MealStats = () => {
               </section>
             </div>
           </div>
-
         </>
       )}
 
-      {/* 기록 기반 관찰은 영양소·분포 다음 — 숫자를 먼저 보고 말로 정리한다(2026-11-08). 추천 반응은 추천 탭으로 옮겼다. */}
-      <section className="meal-sec" aria-labelledby="meal-weekly-insights-title">
+      {/* 기록 상태 — 먹은 내용이 아니라 기록에 대한 숫자(끼니 수·연속·겹침·값의 근거). */}
+      <section className="meal-sec" aria-labelledby="meal-record-state">
         <div className="meal-sec-head">
-          <h2 id="meal-weekly-insights-title" className="meal-sec-title">
-            주간 인사이트
+          <h2 id="meal-record-state" className="meal-sec-title">
+            기록 상태
           </h2>
         </div>
-        <p className="-mt-2 mb-3 text-xs text-muted-foreground">
-          최근 7일과 직전 7일을 비교한 기록 기반 관찰이에요.
+        <p className="meal-record-state">
+          <span>
+            기록 <b>{data.entryCount}끼</b> · {data.recordedDays}/{data.totalDays}일
+          </span>
+          <span>
+            연속 <b>{data.streakDays}일</b>
+          </span>
+          <span>
+            겹침 <b>{Math.round(data.repeatRate * 100)}%</b> (7일 안에 다시 먹은 주식)
+          </span>
+          {data.nutrition.avgKcalPerDay !== null ? (
+            <span>
+              하루 평균 <b>{fmt(data.nutrition.avgKcalPerDay)}kcal</b>
+            </span>
+          ) : null}
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {data.insights.map((insight) => (
-            <div
-              key={insight.key}
-              className="meal-note meal-note-block"
-              data-tone={INSIGHT_TONE[insight.tone] ?? 'info'}
-            >
-              <p className="font-bold">{insight.title}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">{insight.detail}</p>
-            </div>
-          ))}
-        </div>
+        {!data.nutrition.averageReliable && data.entryCount > 0 ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            주식 영양 근거가 {Math.round(data.nutrition.mainItemCoverage * 100)}%뿐이라 하루 평균은
+            숨겼어요.
+          </p>
+        ) : null}
+        {data.nutrition.avgKcalPerDay !== null && data.nutrition.coverage < 1 ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            직접값 {data.nutrition.itemsDirect}개, 추정값(유사 음식·통상 1인분){' '}
+            {data.nutrition.itemsEstimated}개만 반영한 값이라 실제와 다를 수 있어요.
+          </p>
+        ) : null}
       </section>
     </div>
   );

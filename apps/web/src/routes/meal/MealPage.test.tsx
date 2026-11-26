@@ -138,6 +138,74 @@ const statsNutrients = {
   skipped: [0, 0, 0, 0, 0, 0],
   // 평균에 든 날 — 서버 판정(두 끼 이상, 또는 한 끼에 남은 끼니가 모두 '안 먹음').
   counted: [true, true, true, false, false, true],
+  // 8/19 에는 열량을 모르는 음식이 하나 있다(그날 합계가 실제보다 적다).
+  unknownKcal: [0, 0, 1, 0, 0, 0],
+  // 한눈에 — 서버가 먹은 양 대비로 낸 다섯 축 판정과 근거(채소·과일은 정보가 모자라 보류).
+  summary: {
+    headline: '먹는 양에 비해 짠 편이고, 칼슘 쪽이 모자라요.',
+    mealsPerDay: 2,
+    kcalPerMeal: 700,
+    axes: [
+      {
+        key: 'salt',
+        label: '짠맛',
+        kind: 'limit',
+        verdict: 'high',
+        ratio: 1.8,
+        nutrientNote: '먹은 양에 비해 기준의 약 1.8배 · 기준을 넘은 날 3일',
+        foodNote: '국·찌개·면 6끼 · 김치찌개 2번',
+        nutrients: ['sodium'],
+      },
+      {
+        key: 'fat',
+        label: '기름',
+        kind: 'limit',
+        verdict: 'slightly_high',
+        ratio: 1.43,
+        nutrientNote: '포화지방이 열량의 10% (7% 미만 권장)',
+        foodNote: '튀김 1끼',
+        nutrients: ['fat', 'saturatedFat', 'cholesterol'],
+      },
+      {
+        key: 'produce',
+        label: '채소·과일',
+        kind: 'need',
+        verdict: 'unknown',
+        ratio: null,
+        nutrientNote: null,
+        foodNote: null,
+        nutrients: ['vitaminA', 'vitaminC', 'folate', 'potassium', 'fiber'],
+      },
+      {
+        key: 'calcium',
+        label: '칼슘',
+        kind: 'need',
+        verdict: 'low',
+        ratio: 0.66,
+        nutrientNote: '먹은 양 대비 기준의 66%',
+        foodNote: '유제품 0번',
+        nutrients: ['calcium', 'vitaminD'],
+      },
+      {
+        key: 'protein',
+        label: '단백질',
+        kind: 'need',
+        verdict: 'ok',
+        ratio: 1.1,
+        nutrientNote: '먹은 양 대비 기준의 약 1.1배 · 하루 양은 85%',
+        foodNote: null,
+        nutrients: ['protein'],
+      },
+    ],
+    lowByAmount: ['철'],
+    focus: {
+      axis: 'salt',
+      direction: 'reduce',
+      text: '김치찌개·배추김치에서 나트륨의 90%가 왔어요. 국물을 남기면 가장 크게 줄어요.',
+      nutrients: ['sodium'],
+    },
+    counts: { meals: 10, soupNoodle: 6, fried: 1, vegSide: 2, fruit: 0, dairy: 0 },
+  },
   rows: [
     nutrientRow({
       key: 'kcal',
@@ -203,7 +271,7 @@ const statsNutrients = {
       ],
     }),
     nutrientRow({ key: 'cholesterol', label: '콜레스테롤', unit: 'mg', intakePerDay: 250, coverage: 0.8 }),
-    // 비타민·무기질은 판정 순이 아니게 넣는다 — 화면이 영양 탭처럼 부족 → 기록 더 필요 → 충분으로 다시 늘어놓는다.
+    // 비타민·무기질 — 화면이 한눈에의 축 아래로 묶는다(비타민 C → 채소·과일, 칼슘 → 칼슘, 철 → 그 밖).
     nutrientRow({
       key: 'vitaminC',
       label: '비타민 C',
@@ -224,7 +292,7 @@ const statsNutrients = {
       percent: 85,
       status: 'borderline',
       recordGap: true,
-      note: '기록이 빠진 끼니를 채우면 기준에 닿을 수 있는 수준이에요.',
+      note: '기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준에 닿는 수준이에요.',
     }),
     nutrientRow({
       key: 'calcium',
@@ -473,17 +541,18 @@ describe('MealPage', () => {
     );
     renderPage(undefined, '/meal/stats');
     expect(await screen.findByText('찌개·전골')).toBeInTheDocument();
-    expect(screen.getByText('2일')).toBeInTheDocument();
-    expect(screen.getByText('25%')).toBeInTheDocument();
-    expect(screen.getByText('주간 인사이트')).toBeInTheDocument();
-    expect(screen.getByText('최근 기록 빈도가 늘었어요')).toBeInTheDocument();
-    expect(screen.getByText(/기록 기반 관찰/)).toBeInTheDocument();
-    // 정리(2026-11-08): 추천 반응은 추천 탭으로, 날짜별 끼니 수는 영양소의 열량 흐름에 맡겼다. 주간 인사이트는 영양소 다음.
+    // 재배치(2026-11-27): 한눈에 → 영양소 자세히 → 무엇을 먹었나 → 기록 상태. 기록에 대한 숫자(끼니·연속·겹침)는 맨 아래.
+    const glance = await screen.findByRole('region', { name: /^한눈에/ });
+    const nutrientsCard = await screen.findByRole('region', { name: '영양소 자세히 · 1달' });
+    const state = screen.getByRole('region', { name: '기록 상태' });
+    expect(glance.compareDocumentPosition(nutrientsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nutrientsCard.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(state).toHaveTextContent('기록 3끼 · 2/30일연속 2일겹침 25% (7일 안에 다시 먹은 주식)하루 평균 780kcal');
+    // 주간 인사이트(기록 빈도의 주간 비교)는 뺐다 — 한 줄 결론은 한눈에가 맡는다. 예전에 뺀 것도 그대로 없다.
+    expect(screen.queryByText('주간 인사이트')).not.toBeInTheDocument();
+    expect(screen.queryByText('최근 기록 빈도가 늘었어요')).not.toBeInTheDocument();
     expect(screen.queryByText('추천 수락률')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '날짜별 끼니 수' })).not.toBeInTheDocument();
-    const nutrientsCard = await screen.findByRole('region', { name: '영양소 · 1달' });
-    const insightsHead = screen.getByRole('heading', { name: '주간 인사이트' });
-    expect(nutrientsCard.compareDocumentPosition(insightsHead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const before = ranges.length;
     fireEvent.click(screen.getByRole('button', { name: '1주' }));
@@ -629,7 +698,113 @@ describe('MealPage', () => {
     expect(within(dish).queryByRole('region', { name: '찌개·전골 영양' })).not.toBeInTheDocument();
   });
 
-  it('통계 영양소 — 영양 탭과 같은 줄(판정 칩·"양 / 기준 (N%)"·막대), 줄을 누르면 그 줄 아래로 흐름, 비타민·무기질은 판정 순·부족만 펼침', async () => {
+  it('통계 한눈에 — 한 줄 결론과 다섯 축(판정·영양 근거·먹은 것 근거), 먼저 하나만은 건강식단 이야기로 잇고, 줄을 누르면 그 묶음이 열린다', async () => {
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(STATS_URL, () => HttpResponse.json(stats)),
+      http.get(STATS_NUTRITION_URL, () => HttpResponse.json(statsNutrition)),
+      http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(statsNutrients)),
+      http.get('/api/v1/meal-stories', () =>
+        HttpResponse.json({
+          items: [
+            {
+              slug: 'calcium-anchovy',
+              status: 'published',
+              title: '멸치로 칼슘 채우기',
+              summary: '요약',
+              topic: { nutrient: 'calcium', direction: 'increase' },
+              publishedAt: '2026-11-10',
+              coverUrl: null,
+              sceneCount: 10,
+              recipeFoodId: null,
+            },
+            {
+              slug: 'sodium-tomato-pasta',
+              status: 'draft',
+              title: '토마토 스파게티로 나트륨 줄이기',
+              summary: '요약',
+              topic: { nutrient: 'sodium', direction: 'reduce' },
+              publishedAt: '2026-11-09',
+              coverUrl: null,
+              sceneCount: 13,
+              recipeFoodId: null,
+            },
+          ],
+        }),
+      ),
+    );
+    renderPage(undefined, '/meal/stats');
+    const glance = await screen.findByRole('region', { name: /^한눈에/ });
+    expect(await within(glance).findByText('먹는 양에 비해 짠 편이고, 칼슘 쪽이 모자라요.')).toBeInTheDocument();
+    // 머리띠 — 기록한 날·끼니 수·하루 끼니 수·한 끼 평균.
+    expect(within(glance).getByText('5일 · 10끼 · 하루 2끼 · 한 끼 700kcal')).toBeInTheDocument();
+    const axis = (name: RegExp) => within(glance).getByRole('button', { name });
+    // 줄일 축을 지킨 것은 '기준 안', 넘치면 '많음'·'조금 많음' — 판정 글자가 늘 붙는다.
+    expect(axis(/^짠맛/)).toHaveTextContent('짠맛많음먹은 양에 비해 기준의 약 1.8배 · 기준을 넘은 날 3일국·찌개·면 6끼 · 김치찌개 2번');
+    expect(within(axis(/^짠맛/)).getByText('많음')).toHaveClass('meal-flag', 'meal-over');
+    expect(axis(/^기름/)).toHaveTextContent('기름조금 많음포화지방이 열량의 10% (7% 미만 권장)튀김 1끼');
+    expect(within(axis(/^칼슘/)).getByText('부족')).toHaveClass('meal-short');
+    expect(axis(/^단백질/)).toHaveTextContent('단백질충분먹은 양 대비 기준의 약 1.1배 · 하루 양은 85%—');
+    // 정보가 모자라 판정하지 않은 축은 보류라고 밝힌다.
+    expect(axis(/^채소·과일/)).toHaveTextContent('채소·과일판단 보류정보가 모자라 판정하지 않았어요.—');
+    // 먼저 하나만 — 가장 크게 어긋난 축(짠맛). 줄의 판정이 아니라 축의 방향으로 이야기를 잇는다(칼슘 이야기가 먼저 와 있어도).
+    expect(within(glance).getByText('먼저 하나만')).toBeInTheDocument();
+    expect(within(glance).getByText(/국물을 남기면 가장 크게 줄어요/)).toBeInTheDocument();
+    expect(await within(glance).findByRole('link', { name: '건강식단 — 토마토 스파게티로 나트륨 줄이기 (초안)' })).toHaveAttribute(
+      'href',
+      '/meal/stories/sodium-tomato-pasta',
+    );
+    expect(within(glance).getByText('양이 적어 함께 낮은 것').closest('p')).toHaveTextContent(
+      '양이 적어 함께 낮은 것 철 — 끼니가 늘면 따라와요.',
+    );
+
+    // 처음엔 '먼저 하나만'의 축만 펼쳐져 있다 — 칼슘 줄을 누르면 그 묶음이 열리고 칼슘의 흐름이 펼쳐진다.
+    const card = screen.getByRole('region', { name: '영양소 자세히 · 1달' });
+    const head = (name: RegExp) =>
+      within(card)
+        .getAllByRole('button', { name })
+        .find((b) => b.classList.contains('meal-ngroup-head'))!;
+    expect(head(/^짠맛/)).toHaveAttribute('aria-expanded', 'true');
+    expect(head(/^칼슘/)).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(axis(/^칼슘/));
+    expect(head(/^칼슘/)).toHaveAttribute('aria-expanded', 'true');
+    expect(head(/^짠맛/)).toHaveAttribute('aria-expanded', 'true');
+    expect(within(card).getByRole('region', { name: '칼슘 흐름' })).toBeInTheDocument();
+  });
+
+  it('통계 한눈에 — 기록이 모자라 판정하지 않은 기간은 축을 늘어놓지 않고 까닭만 말한다', async () => {
+    const insufficient = {
+      ...statsNutrients,
+      status: 'insufficient',
+      analyzedDays: 2,
+      insufficientReason: '최근 30일 중 두 끼 이상 기록한 날이 2일이에요. 4일 이상 기록하면 볼 수 있어요.',
+      summary: {
+        ...statsNutrients.summary,
+        headline: null,
+        focus: null,
+        lowByAmount: [],
+        axes: statsNutrients.summary.axes.map((a) => ({ ...a, verdict: 'unknown', ratio: null, nutrientNote: null, foodNote: null })),
+      },
+    };
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(STATS_URL, () => HttpResponse.json(stats)),
+      http.get(STATS_NUTRITION_URL, () => HttpResponse.json(statsNutrition)),
+      http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(insufficient)),
+    );
+    renderPage(undefined, '/meal/stats');
+    const glance = await screen.findByRole('region', { name: /^한눈에/ });
+    expect(await within(glance).findByText(/두 끼 이상 기록한 날이 2일이에요/)).toBeInTheDocument();
+    expect(within(glance).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(glance).queryByText('먼저 하나만')).not.toBeInTheDocument();
+    // 영양소 묶음은 그대로 있다(머리에 축 판정은 붙이지 않는다) — 접힌 채, 양은 펼치면 보인다.
+    const card = screen.getByRole('region', { name: '영양소 자세히 · 1달' });
+    const salt = within(card).getByRole('button', { name: /^짠맛/ });
+    expect(salt).toHaveAttribute('aria-expanded', 'false');
+    expect(within(salt).queryByText('많음')).not.toBeInTheDocument();
+  });
+
+  it('통계 영양소 — 한눈에의 축 아래로 묶어 접어 둔다. 줄은 영양 탭과 같은 모양(판정 칩·"양 / 기준 (N%)"·막대), 누르면 그 줄 아래로 흐름', async () => {
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
       http.get(STATS_URL, () => HttpResponse.json(stats)),
@@ -656,26 +831,59 @@ describe('MealPage', () => {
     );
     renderPage(undefined, '/meal/stats');
     // 제목에 기간 — 모양이 영양 탭과 같아도 숫자가 다른 까닭(영양 탭은 최근 14일)이 보이게.
-    const card = await screen.findByRole('region', { name: '영양소 · 1달' });
+    const card = await screen.findByRole('region', { name: '영양소 자세히 · 1달' });
     expect(within(card).getByText(/1달 중/)).toHaveTextContent('1달 중 4일 · 끼니 10개');
     expect(within(card).getByRole('link', { name: '설정에서 성별·출생연도 넣기' })).toHaveAttribute(
       'href',
       '/meal/settings',
     );
-    const row = (name: RegExp) => within(card).getByRole('button', { name });
-    // 위 묶음은 서버 차례 그대로 — 열량, 탄수화물(당류), 단백질, 지방(포화지방), 나트륨, 콜레스테롤.
-    const texts = within(card)
-      .getAllByRole('button')
-      .map((b) => b.textContent ?? '');
-    const at = (label: string) => texts.findIndex((t) => t.startsWith(label));
-    expect(['열량', '탄수화물', '당류', '단백질', '지방', '포화지방', '나트륨', '콜레스테롤'].map(at)).toEqual([
-      0, 1, 2, 3, 4, 5, 6, 7,
+    // 묶음 머리와 영양소 줄은 둘 다 단추라 클래스로 가른다('단백질'·'칼슘'은 묶음 이름과 줄 이름이 같다).
+    const pick = (name: RegExp, cls: string) =>
+      within(card)
+        .getAllByRole('button', { name })
+        .find((b) => b.classList.contains(cls))!;
+    const head = (name: RegExp) => pick(name, 'meal-ngroup-head');
+    const row = (name: RegExp) => pick(name, 'meal-nline-btn');
+    const hasRow = (name: RegExp) =>
+      within(card)
+        .queryAllByRole('button', { name })
+        .some((b) => b.classList.contains('meal-nline-btn'));
+
+    // 묶음 차례 — 한눈에의 다섯 축, 그 뒤에 축 밖의 비타민·무기질과 열량·탄수화물. 머리에 축 판정(먹은 양 대비)과 든 줄.
+    const heads = [...card.querySelectorAll('.meal-ngroup-head')].map((b) => b.textContent);
+    expect(heads).toEqual([
+      '짠맛많음나트륨',
+      '기름조금 많음지방·포화지방·콜레스테롤',
+      '채소·과일비타민 C',
+      '칼슘부족',
+      '단백질충분',
+      '그 밖의 비타민·무기질철',
+      '열량·탄수화물열량·탄수화물·당류',
     ]);
-    // 섭취기준이 있는 줄은 영양 탭과 같은 판정 칩·문구, 탄수화물·지방은 판정 없이 열량 중 비율과 적정 범위.
-    expect(row(/^열량/)).toHaveTextContent('열량1,600kcal / 필요량 1,900kcal (84%)');
+    // 처음엔 '먼저 하나만'의 축(짠맛)만 펼쳐져 있다.
+    expect(head(/^짠맛/)).toHaveAttribute('aria-expanded', 'true');
+    expect(hasRow(/^나트륨/)).toBe(true);
+    expect(hasRow(/^열량/)).toBe(false);
+    expect(hasRow(/^칼슘/)).toBe(false);
+    // 펼친 묶음 — 머리의 판정이 어디서 나왔는지(먹은 양 대비) 한 줄, 그 아래 줄은 하루 양 기준 판정.
+    expect(within(card).getByText('먹은 양에 비해 기준의 약 1.8배 · 기준을 넘은 날 3일')).toBeInTheDocument();
     expect(row(/^나트륨/)).toHaveTextContent(
       '나트륨많음3,400mg / 만성질환위험감소섭취량 2,300mg (148%)주로 김치찌개·배추김치에서',
     );
+    expect(row(/^나트륨/).querySelector('.meal-meter')).toHaveAttribute('data-tone', 'high');
+
+    for (const name of [/^기름/, /^채소·과일/, /^칼슘/, /^단백질/, /^그 밖의 비타민·무기질/, /^열량·탄수화물/]) {
+      fireEvent.click(head(name));
+      expect(head(name)).toHaveAttribute('aria-expanded', 'true');
+    }
+    // 묶음 안 차례 — 기름: 지방(포화지방)·콜레스테롤 / 열량·탄수화물: 열량·탄수화물(당류).
+    const texts = [...card.querySelectorAll('.meal-nline-btn')].map((b) => b.textContent ?? '');
+    const at = (label: string) => texts.findIndex((t) => t.startsWith(label));
+    expect(['나트륨', '지방', '포화지방', '콜레스테롤', '비타민 C', '칼슘', '단백질', '철', '열량', '탄수화물', '당류'].map(at)).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    // 섭취기준이 있는 줄은 영양 탭과 같은 판정 칩·문구, 탄수화물·지방은 판정 없이 열량 중 비율과 적정 범위.
+    expect(row(/^열량/)).toHaveTextContent('열량1,600kcal / 필요량 1,900kcal (84%)');
     expect(row(/^단백질/)).toHaveTextContent('단백질조금 부족55g / 권장섭취량 65g (85%)열량의 14% (적정 7~20%)');
     expect(row(/^탄수화물/)).toHaveTextContent('탄수화물210g · 열량의 52% (적정 55~65%)');
     // 값을 아는 기록이 90% 아래면 정보 비율을, 60% 아래면 비율·막대 없이 양과 정보 비율만.
@@ -686,7 +894,6 @@ describe('MealPage', () => {
     const meter = (name: RegExp) => row(name).querySelector<HTMLElement>('.meal-meter');
     expect(meter(/^열량/)).not.toHaveAttribute('data-tone');
     expect(parseFloat(meter(/^열량/)!.querySelector<HTMLElement>('span')!.style.width)).toBeCloseTo(56); // 84 ÷ 150
-    expect(meter(/^나트륨/)).toHaveAttribute('data-tone', 'high');
     expect(meter(/^단백질/)).toHaveAttribute('data-tone', 'borderline');
     const carb = row(/^탄수화물/).querySelector('.meal-range');
     expect(carb?.querySelector('.meal-range-band')).toHaveStyle({ left: '55%', width: '10%' });
@@ -694,6 +901,14 @@ describe('MealPage', () => {
     expect(row(/^포화지방/).querySelector('.meal-range-band')).toHaveStyle({ left: '0%', width: '7%' });
     expect(row(/^당류/).querySelector('.meal-meter, .meal-range')).toBeNull();
     expect(row(/^콜레스테롤/).querySelector('.meal-meter, .meal-range')).toBeNull();
+    // '양이 적어서'(예전 '기록 더 필요')는 점선 칩, '충분'은 초록 칩·막대 — 칩 글자가 늘 붙어 색만으로 말하지 않는다.
+    expect(within(row(/^철/)).getByText('양이 적어서')).toHaveAttribute('data-dashed', 'true');
+    expect(row(/^철/)).toHaveTextContent('기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준에 닿는 수준이에요.');
+    expect(within(row(/^비타민 C/)).getByText('충분')).toBeInTheDocument();
+    expect(row(/^비타민 C/).querySelector('.meal-meter')).toHaveAttribute('data-tone', 'ok');
+    expect(row(/^칼슘/).querySelector('.meal-meter')).toHaveAttribute('data-tone', 'low');
+    // 칼슘 묶음 — 비타민 D 를 판정에 넣지 않은 까닭을 밝힌다.
+    expect(within(card).getByText(/비타민 D 는 음식만으로는 채우기 어려워/)).toBeInTheDocument();
     // 좁은 화면(jsdom) — 처음엔 펼친 줄이 없다.
     expect(within(card).queryByRole('region', { name: '나트륨 흐름' })).not.toBeInTheDocument();
 
@@ -702,9 +917,9 @@ describe('MealPage', () => {
     const flow = within(card).getByRole('region', { name: '나트륨 흐름' });
     // 두 끼 이상 기록한 4일 중 기준(2,300mg)을 넘은 날 3일 — 한 끼만 적은 8/20 은 세지 않는다.
     expect(within(flow).getByText('만성질환위험감소섭취량을 넘은 날 — 4일 중 3일')).toBeInTheDocument();
-    // 기준선 이름은 막대를 가리지 않게 범례로(흐린 막대 설명과 함께).
+    // 기준선 이름은 막대를 가리지 않게 범례로(흐린 막대·빗금 막대 설명과 함께).
     expect(flow.querySelector('.meal-flow-legend')).toHaveTextContent(
-      '만성질환위험감소섭취량 2,300mg한 끼만 기록한 날(평균에서 뺌)',
+      '만성질환위험감소섭취량 2,300mg한 끼만 기록한 날(평균에서 뺌)열량 모르는 음식이 있는 날',
     );
     const bars = flow.querySelectorAll('.meal-flow-bar');
     expect([...bars].map((b) => b.getAttribute('data-state'))).toEqual([
@@ -715,6 +930,10 @@ describe('MealPage', () => {
       'empty',
       'full',
     ]);
+    // 열량을 모르는 음식이 든 날(8/19)은 빗금 — 그날 합계가 실제보다 적다.
+    expect([...bars].map((b) => b.getAttribute('data-unknown'))).toEqual([null, null, 'true', null, null, null]);
+    fireEvent.click(bars[2]!);
+    expect(within(flow).getByText('8/19 · 2,100mg · 3끼 · 열량 모르는 음식 1개(실제보다 적어요)')).toBeInTheDocument();
     fireEvent.click(bars[3]!);
     expect(within(flow).getByText('8/20 · 1,200mg · 1끼 — 한 끼만 기록해 평균에서 뺐어요')).toBeInTheDocument();
     expect(within(flow).getByText('나트륨을 많이 준 음식')).toBeInTheDocument();
@@ -727,29 +946,20 @@ describe('MealPage', () => {
     fireEvent.click(row(/^나트륨/));
     expect(within(card).queryByRole('region', { name: '나트륨 흐름' })).not.toBeInTheDocument();
 
-    // 비타민·무기질 — 영양 탭처럼 판정 순, 부족·많음만 펼쳐 두고 나머지는 판정 수와 함께 접는다.
-    expect(row(/^칼슘/).querySelector('.meal-meter')).toHaveAttribute('data-tone', 'low');
-    expect(within(card).queryByRole('button', { name: /^철/ })).not.toBeInTheDocument();
-    const more = within(card).getByRole('button', { name: /나머지 2가지 더 보기/ });
-    expect(more).toHaveTextContent('나머지 2가지 더 보기기록 더 필요 1 · 충분 1');
-    expect(more).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(more);
-    expect(more).toHaveAttribute('aria-expanded', 'true');
-    expect(more).toHaveTextContent(/^접기$/);
-    const after = within(card)
-      .getAllByRole('button')
-      .map((b) => b.textContent ?? '');
-    expect(after.findIndex((t) => t.startsWith('철'))).toBeLessThan(after.findIndex((t) => t.startsWith('비타민 C')));
-    // '기록 더 필요'는 점선 칩, '충분'은 초록 칩·막대 — 칩 글자가 늘 붙어 색만으로 말하지 않는다.
-    expect(within(row(/^철/)).getByText('기록 더 필요')).toHaveAttribute('data-dashed', 'true');
-    expect(row(/^철/)).toHaveTextContent('기록이 빠진 끼니를 채우면 기준에 닿을 수 있는 수준이에요.');
-    expect(within(row(/^비타민 C/)).getByText('충분')).toBeInTheDocument();
-    expect(row(/^비타민 C/).querySelector('.meal-meter')).toHaveAttribute('data-tone', 'ok');
+    // 열량 흐름 — 필요량을 '채운 날'은 세지 않는다(하루 한두 끼를 먹는 사람에게는 늘 0일이다). 가장 많은 날을 말한다.
+    fireEvent.click(row(/^열량/));
+    const kcalFlow = within(card).getByRole('region', { name: '열량 흐름' });
+    expect(within(kcalFlow).queryByText(/채운 날/)).not.toBeInTheDocument();
+    expect(within(kcalFlow).getByText('가장 많은 날 8/18 · 1,700kcal')).toBeInTheDocument();
     fireEvent.click(row(/^칼슘/));
     const calcium = within(card).getByRole('region', { name: '칼슘 흐름' });
     // 비타민·무기질은 주마다 — 6일은 주가 하나라 흐름 대신 안내.
     expect(within(calcium).getByText(/1주는 평균이 하나라 흐름은 1달·3달에서 보여요/)).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: '영양' })).toHaveAttribute('href', '/meal/nutrition');
+    // 묶음을 다시 누르면 접힌다.
+    fireEvent.click(head(/^기름/));
+    expect(head(/^기름/)).toHaveAttribute('aria-expanded', 'false');
+    expect(hasRow(/^지방/)).toBe(false);
   });
   it('통계 영양소 — 직전 같은 길이 기간보다 10% 넘게 달라진 줄에만 변화 한 줄(판정이 바뀌면 직전 판정도), 직전 기록이 모자라거나 기록한 양이 다르면 알리기만', async () => {
     const shift = (n: number) => {
@@ -798,13 +1008,23 @@ describe('MealPage', () => {
       }),
     );
     renderPage(undefined, '/meal/stats');
-    const card = await screen.findByRole('region', { name: '영양소 · 1달' });
+    const card = await screen.findByRole('region', { name: '영양소 자세히 · 1달' });
     expect(await within(card).findByText(/직전 1달\(/)).toHaveTextContent(
       '직전 1달(평균에 든 날 5일)보다 하루 평균이 10% 넘게 달라진 영양소는 줄 아래에 적었어요.',
     );
     // 직전 1달 = 이번 30일 바로 앞 30일.
     expect(asked).toContain(`${shift(-59)}~${shift(-30)}`);
-    const row = (name: RegExp) => within(card).getByRole('button', { name });
+    // 묶음은 접혀 있다('먼저 하나만'의 짠맛만 펼쳐 둔다) — 모두 펼친 뒤 줄을 본다. 묶음 머리와 줄은 클래스로 가른다.
+    const openAll = (within_: HTMLElement) => {
+      for (const head of within_.querySelectorAll<HTMLElement>('.meal-ngroup-head[aria-expanded="false"]')) fireEvent.click(head);
+    };
+    const rowIn = (within_: HTMLElement, name: RegExp) =>
+      within(within_)
+        .getAllByRole('button', { name })
+        .find((b) => b.classList.contains('meal-nline-btn'))!;
+    openAll(card);
+    const row = (name: RegExp) => rowIn(card, name);
+    // 지킨 나트륨 기준은 '충분'이 아니라 '기준 안'.
     expect(row(/^나트륨/)).toHaveTextContent('직전 1달보다 하루 1,200mg(55%) 늘었어요 · 직전엔 충분');
     expect(row(/^열량/)).toHaveTextContent('직전 1달보다 하루 200kcal(14%) 늘었어요');
     expect(row(/^탄수화물/)).toHaveTextContent('직전 1달보다 하루 30g(17%) 늘었어요');
@@ -817,23 +1037,23 @@ describe('MealPage', () => {
     // 직전 기간이 판정을 못 내면(평균에 든 날 4일 미만) 줄마다 견주지 않고 그 사실만 알린다.
     previousMode = 'insufficient';
     fireEvent.click(screen.getByRole('button', { name: '1주' }));
-    const week = await screen.findByRole('region', { name: '영양소 · 1주' });
+    const week = await screen.findByRole('region', { name: '영양소 자세히 · 1주' });
     expect(await within(week).findByText(/견주지 않았어요/)).toHaveTextContent(
       '직전 1주는 평균에 든 날이 2일뿐이라 견주지 않았어요.',
     );
     expect(asked).toContain(`${shift(-13)}~${shift(-7)}`);
-    expect(within(week).getByRole('button', { name: /^나트륨/ })).not.toHaveTextContent('직전');
+    expect(rowIn(week, /^나트륨/)).not.toHaveTextContent('직전');
 
     // 두 기간의 기록한 양이 다르면(하루 열량이 15% 넘게) 영양소마다의 차이는 적은 양의 차이다 — 열량 줄만 견주고 까닭을 알린다.
     previousMode = 'volume';
     fireEvent.click(screen.getByRole('button', { name: '3달' }));
-    const quarter = await screen.findByRole('region', { name: '영양소 · 3달' });
+    const quarter = await screen.findByRole('region', { name: '영양소 자세히 · 3달' });
     expect(await within(quarter).findByText(/견주지 않았어요/)).toHaveTextContent(
       '직전 3달은 기록한 양이 달라(하루 열량 900kcal → 1,600kcal) 열량 말고는 견주지 않았어요.',
     );
-    expect(within(quarter).getByRole('button', { name: /^열량/ })).toHaveTextContent('직전 3달보다 하루 700kcal(78%) 늘었어요');
-    expect(within(quarter).getByRole('button', { name: /^나트륨/ })).not.toHaveTextContent('직전');
-    expect(within(quarter).getByRole('button', { name: /^탄수화물/ })).not.toHaveTextContent('직전');
+    expect(rowIn(quarter, /^열량/)).toHaveTextContent('직전 3달보다 하루 700kcal(78%) 늘었어요');
+    expect(rowIn(quarter, /^나트륨/)).not.toHaveTextContent('직전');
+    expect(rowIn(quarter, /^탄수화물/)).not.toHaveTextContent('직전');
   });
 
   it("기록 목록 — 한 끼만 적힌 지난날은 남은 끼니마다 '안 먹음'을 묻고, 다 표시해야 묻기 대신 취소할 수 있는 표시만 남는다", async () => {
@@ -1802,7 +2022,7 @@ describe('MealPage — 영양 탭', () => {
     await waitFor(() => expect(asked).toContain(28));
   });
 
-  it("채우면 닿는 영양소는 '기록 더 필요', 곁들임 후보·설정 링크를 보이고, 판정이 바뀐 지난 조언은 흐리게 두고 다시 받기를 권한다", async () => {
+  it("채우면 닿는 영양소는 '양이 적어서', 지킨 나트륨 기준은 '기준 안', 곁들임 후보·설정 링크를 보이고, 판정이 바뀐 지난 조언은 흐리게 두고 다시 받기를 권한다", async () => {
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
       http.get(NUTRITION_URL, () =>
@@ -1819,9 +2039,21 @@ describe('MealPage — 영양 탭', () => {
               percent: 84,
               supplementCandidate: false,
               recordGap: true,
-              note: '기록이 빠진 끼니를 채우면 기준에 닿을 수 있는 수준이에요.',
+              note: '기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준에 닿는 수준이에요.',
               foodSuggestions: [],
               typicalFoods: ['굴'],
+            }),
+            nutrient({
+              key: 'sodium',
+              label: '나트륨',
+              intakePerDay: 2000,
+              reference: { kind: 'cdrr', amount: 2300, ear: null },
+              upperLimit: null,
+              percent: 87,
+              status: 'ok',
+              supplementCandidate: false,
+              foodSuggestions: [],
+              typicalFoods: [],
             }),
             nutrient({
               key: 'vitaminC',
@@ -1842,9 +2074,15 @@ describe('MealPage — 영양 탭', () => {
     renderPage(undefined, '/meal/nutrition');
 
     const zinc = (await screen.findByText('아연')).closest('li')!;
-    expect(within(zinc).getByText('기록 더 필요')).toBeInTheDocument();
+    // 예전 '기록 더 필요' — '안 먹음'을 다 표시한 사람에게는 빠진 기록이 없어 '양이 적어서'로 바꿨다(2026-11-27).
+    expect(within(zinc).getByText('양이 적어서')).toBeInTheDocument();
     expect(within(zinc).queryByText('부족')).not.toBeInTheDocument();
-    // 진짜 부족(비타민 C)이 '기록 더 필요'(아연)보다 위.
+    expect(within(zinc).getByText(/끼니가 늘면 기준에 닿는 수준이에요/)).toBeInTheDocument();
+    // 나트륨은 '이보다 적게'인 기준이라 지켰을 때 '충분'이 아니라 '기준 안'(색은 그대로 초록).
+    const sodium = screen.getByText('나트륨').closest('li')!;
+    expect(within(sodium).getByText('기준 안')).toHaveClass('meal-flag', 'meal-ok');
+    expect(within(sodium).queryByText('충분')).not.toBeInTheDocument();
+    // 진짜 부족(비타민 C)이 '양이 적어서'(아연)보다 위.
     const rows = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
     expect(rows.findIndex((t) => t.startsWith('비타민 C'))).toBeLessThan(rows.findIndex((t) => t.startsWith('아연')));
     expect(screen.getByText(/곁들임으로는 파프리카·키위/)).toBeInTheDocument();

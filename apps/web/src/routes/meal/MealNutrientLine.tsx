@@ -16,8 +16,8 @@ import { MEAL_NUTRIENT_TONE } from './mealNutrientTone';
 const REF_AT = (100 / NUTRIENT_BAR_MAX_PERCENT) * 100;
 
 /**
- * 판정 칩 — '기록 더 필요'는 판정이 부족이어도 빠진 끼니 탓일 수 있어 점선 테두리로 잠정임을 보인다.
- * label 을 주면 글자만 바꾼다(건강식단 스토리의 '기준 안' — 색·모양은 판정 그대로).
+ * 판정 칩 — '양이 적어서'(recordGap)는 판정이 부족이어도 먹은 것의 구성이 아니라 양 탓이라 점선 테두리로 구분한다.
+ * label 을 주면 글자만 바꾼다(지킨 나트륨 기준의 '기준 안' — 색·모양은 판정 그대로, @repo/utils mealNutrientStatusText).
  */
 export const MealNutrientChip = ({ status, label }: { status: MealNutrientDisplayKey; label?: string }) => (
   <span
@@ -57,6 +57,7 @@ export const MealNutrientMeter = ({
 export const MealNutrientLine = ({
   label,
   status,
+  statusLabel,
   value,
   bar,
   trailing,
@@ -65,6 +66,8 @@ export const MealNutrientLine = ({
   label: string;
   /** 판정 칩 — 판정하지 않는 줄(열량·탄수화물·지방 등)은 null. */
   status: MealNutrientDisplayKey | null;
+  /** 칩 글자를 바꿔 쓸 때(지킨 나트륨 기준은 '충분'이 아니라 '기준 안'). */
+  statusLabel?: string;
   value: ReactNode;
   /** 막대 — 기준 대비(MealNutrientMeter)·범위 막대, 길이를 그리지 않는 줄은 null. */
   bar: ReactNode;
@@ -76,7 +79,7 @@ export const MealNutrientLine = ({
   <>
     <span className="flex flex-wrap items-center gap-2">
       <span className={cn('text-sm', sub ? 'font-semibold' : 'font-bold')}>{label}</span>
-      {status ? <MealNutrientChip status={status} /> : null}
+      {status ? <MealNutrientChip status={status} label={statusLabel} /> : null}
       <span className="ml-auto text-xs tabular-nums text-muted-foreground">{value}</span>
       {trailing}
     </span>
