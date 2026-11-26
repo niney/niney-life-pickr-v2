@@ -1,0 +1,168 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "gimbap": {
+      "per100": {
+        "kcal": 161,
+        "carbG": 23.93,
+        "proteinG": 4.78,
+        "fatG": 4.69,
+        "sugarG": 2.43,
+        "fiberG": null,
+        "sodiumMg": 447.5,
+        "potassiumMg": null,
+        "calciumMg": null,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '주먹밥/김밥/초밥 > 즉석섭취식품 · 김밥' 제품 1,194개의 중앙값 · 포장 무게 중앙값 250g · 1회 섭취참고량 210g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 1194,
+        "names": [
+          "(탭스)김밥(반제)_방풍나물김밥 3줄*1팩",
+          "1900김밥",
+          "2200김밥 간장불고기",
+          "2800알찬김밥",
+          "3 980 두줄김밥(원조+매콤어묵)",
+          "7미든든김밥",
+          "가쓰오어묵한입꼬마김밥",
+          "간장불고기김밥",
+          "간장양념불고기치즈김밥",
+          "간장치킨김밥"
+        ]
+      }
+    },
+    "kimchijjigae": {
+      "per100": {
+        "kcal": 61,
+        "carbG": 2.98,
+        "proteinG": 3.77,
+        "fatG": 3.75,
+        "sugarG": 0.76,
+        "fiberG": 2.1,
+        "sodiumMg": 491,
+        "potassiumMg": 160,
+        "calciumMg": 38,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D306-266000000-0001 '김치찌개' · 외식(분석함량) · 한 그릇 400g",
+      "source": "mfds-dish",
+      "servingG": 400
+    },
+    "ramen": {
+      "per100": {
+        "kcal": 430,
+        "carbG": 65.71,
+        "proteinG": 8.57,
+        "fatG": 14.91,
+        "sugarG": 3.64,
+        "fiberG": 2,
+        "sodiumMg": 1496,
+        "potassiumMg": 203,
+        "calciumMg": 125.5,
+        "vitaminCMg": 0.89
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '라면 > 유탕면 · 포장 100~140g' 제품 547개의 중앙값 · 포장 무게 중앙값 114g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 547,
+        "names": [
+          "1980 소고기 라면",
+          "가락 맥앤치즈라면",
+          "가락김치맛라면",
+          "가락닭고기맛라면",
+          "가락라면",
+          "가락해물맛라면",
+          "간짬뽕",
+          "감동의신속찬라면",
+          "감리교농도쌀라면",
+          "감자라면"
+        ],
+        "counts": {
+          "fiberG": 48,
+          "potassiumMg": 42,
+          "calciumMg": 100,
+          "vitaminCMg": 11
+        }
+      }
+    },
+    "juk": {
+      "per100": {
+        "kcal": 70,
+        "carbG": 12,
+        "proteinG": 2.78,
+        "fatG": 0.94,
+        "sugarG": 0.48,
+        "fiberG": 2.05,
+        "sodiumMg": 136,
+        "potassiumMg": 60,
+        "calciumMg": 33,
+        "vitaminCMg": 1.23
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '죽 > 즉석조리식품' 제품 2,369개의 중앙값 · 포장 무게 중앙값 285g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 2369,
+        "names": [
+          "(국내산 채소로 만든)얼큰낙지김치죽",
+          "(대한항공기내용)죽(야채맛)",
+          "(아시아나항공기내용)새송이버섯죽",
+          "(D)국산 동지팥죽",
+          "150미음식단 1번(베이직)",
+          "24종류의곡물/견과/채소로채운죽",
+          "24종류의곡물/견과/채소로채운호두죽",
+          "26년전통맛집 귀빈정 바지락죽",
+          "26년전통맛집 귀빈정 전복죽",
+          "26년전통맛집 귀빈정 한우야채죽"
+        ],
+        "counts": {
+          "sugarG": 2368,
+          "fiberG": 92,
+          "potassiumMg": 37,
+          "calciumMg": 76,
+          "vitaminCMg": 16
+        }
+      }
+    },
+    "hoedeopbap": {
+      "per100": {
+        "kcal": 137,
+        "carbG": 20.66,
+        "proteinG": 6.04,
+        "fatG": 3.31,
+        "sugarG": 2.19,
+        "fiberG": 1.6,
+        "sodiumMg": 149,
+        "potassiumMg": 163,
+        "calciumMg": 24,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D301-051000000-0001 '회덮밥' · 외식(분석함량) · 한 그릇 500g",
+      "source": "mfds-dish",
+      "servingG": 500
+    },
+    "bibimbap": {
+      "per100": {
+        "kcal": 142,
+        "carbG": 18.84,
+        "proteinG": 6.86,
+        "fatG": 4.32,
+        "sugarG": 0.05,
+        "fiberG": 2,
+        "sodiumMg": 232,
+        "potassiumMg": 180,
+        "calciumMg": 31,
+        "vitaminCMg": 2.02
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D101-018000000-0001 '비빔밥' · 가정식(분석 함량) · 한 그릇 450g",
+      "source": "mfds-dish",
+      "servingG": 450
+    }
+  }
+}

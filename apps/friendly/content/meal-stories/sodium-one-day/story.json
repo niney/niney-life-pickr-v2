@@ -1,0 +1,83 @@
+{
+  "slug": "sodium-one-day",
+  "status": "draft",
+  "title": "세 끼 나트륨 더해 보기",
+  "summary": "어느 직장인의 하루 세 끼를 따라가며 나트륨을 더해 봤어요. 어느 끼니에 하루 기준을 넘는지, 메뉴를 바꾸면 어디까지 줄어드는지.",
+  "topic": { "nutrient": "sodium", "direction": "reduce" },
+  "look": "route",
+  "publishedAt": "2026-11-26",
+  "reviewedAt": null,
+  "poster": "poster-03ec6a1c.jpg",
+  "sources": [],
+  "foods": [
+    {
+      "id": "gimbap",
+      "label": "김밥",
+      "group": { "db": "processed-full", "rep": "주먹밥/김밥/초밥", "sub": "즉석섭취식품", "all": ["김밥"], "none": ["삼각", "주먹", "유부", "초밥"] }
+    },
+    { "id": "kimchijjigae", "label": "김치찌개", "ref": { "db": "dish", "code": "D306-266000000-0001" } },
+    { "id": "ramen", "label": "라면", "group": { "db": "processed-full", "rep": "라면", "sub": "유탕면", "weight": { "min": 100, "max": 140 } } },
+    { "id": "juk", "label": "즉석 죽", "group": { "db": "processed-full", "rep": "죽", "sub": "즉석조리식품" } },
+    { "id": "hoedeopbap", "label": "회덮밥", "ref": { "db": "dish", "code": "D301-051000000-0001" } },
+    { "id": "bibimbap", "label": "비빔밥", "ref": { "db": "dish", "code": "D101-018000000-0001" } }
+  ],
+  "scenes": [
+    {
+      "type": "cover",
+      "kicker": "하루 나트륨 따라가기",
+      "title": "세 끼 나트륨 더해 보기",
+      "subtitle": "어느 직장인의 하루를 따라가 봤어요"
+    },
+    {
+      "type": "stat",
+      "title": "하루 나트륨, 이보다 적게",
+      "figures": [
+        { "label": "성인 하루 기준", "value": { "kdri": "sodium" } },
+        { "label": "내 최근 2주 하루 평균", "value": { "my": "sodium" } }
+      ],
+      "note": "이보다 많이 먹는다면 줄이는 만큼 만성질환 위험을 낮출 수 있다는 기준이에요."
+    },
+    {
+      "type": "journey",
+      "id": "usual",
+      "title": "흔한 하루를 따라가면",
+      "basis": "어느 직장인의 하루 · 예시",
+      "limit": { "label": "하루 기준", "value": { "kdri": "sodium" } },
+      "stops": [
+        { "label": "아침", "time": "08:10", "name": "김밥 한 줄", "sub": "편의점", "value": { "food": "gimbap", "nutrient": "sodiumMg", "grams": 250 } },
+        { "label": "점심", "time": "12:30", "name": "김치찌개", "sub": "식당 한 그릇", "value": { "dish": "kimchijjigae", "nutrient": "sodiumMg" } },
+        { "label": "저녁", "time": "19:20", "name": "라면 한 봉", "sub": "집에서", "value": { "food": "ramen", "nutrient": "sodiumMg", "grams": 115 } }
+      ],
+      "note": "예시로 꾸민 하루예요. 김밥과 라면은 제품들의 가운데 값, 찌개는 식당 음식을 분석한 값이고 반찬과 간식은 넣지 않았어요."
+    },
+    {
+      "type": "journey",
+      "title": "메뉴를 바꾼 하루는",
+      "basis": "같은 사람의 다른 하루 · 예시",
+      "limit": { "label": "하루 기준", "value": { "kdri": "sodium" } },
+      "stops": [
+        { "label": "아침", "time": "08:10", "name": "즉석 죽 한 팩", "sub": "편의점", "value": { "food": "juk", "nutrient": "sodiumMg", "grams": 285 } },
+        { "label": "점심", "time": "12:30", "name": "회덮밥", "sub": "식당 한 그릇", "value": { "dish": "hoedeopbap", "nutrient": "sodiumMg" } },
+        { "label": "저녁", "time": "19:20", "name": "비빔밥", "sub": "집에서 한 그릇", "value": { "dish": "bibimbap", "nutrient": "sodiumMg" } }
+      ],
+      "versus": { "journey": "usual", "label": "처음 하루" },
+      "note": "종류마다 나트륨이 낮은 쪽을 고른 하루예요. 여기도 반찬과 간식은 넣지 않았으니 곁들이면 그만큼 더해져요."
+    },
+    {
+      "type": "list",
+      "title": "하루로 보는 요령",
+      "items": [
+        { "title": "한 끼보다 하루로 보기", "text": "아침과 점심에 얼마나 찼는지 알면 저녁을 고르기 쉬워요" },
+        { "title": "국물 있는 끼니는 겹치지 않게", "text": "찌개와 라면이 같은 날 겹치면 금세 넘어요" },
+        { "title": "많이 먹은 날은 다음 끼니를 가볍게", "text": "국물 없는 밥이나 덜 짠 메뉴로 골라요" },
+        { "title": "먹은 것을 적어 두기", "text": "기록하면 내 하루도 이렇게 더해 볼 수 있어요" }
+      ]
+    },
+    {
+      "type": "outro",
+      "title": "내 하루도 따라가 봐요",
+      "text": "먹은 것을 기록해 두면 통계에서 내 하루 나트륨이 보여요.",
+      "actions": ["log", "stats", "share"]
+    }
+  ]
+}
