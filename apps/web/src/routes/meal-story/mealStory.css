@@ -255,6 +255,30 @@
   .mss-line.is-highlight .mss-bar-fill { background: var(--foreground); }
   .mss-line.is-highlight .mss-line-label { font-weight: 800; }
 
+  /* 따라가기 — 끼니를 차례로 더한다. 막대는 여기까지 쌓인 값(먹색), 기준 자리에 금, 넘은 만큼만 '많음' 색(색은 상태에만 쓴다) */
+  /* 끼니 셋에 다 더한 말·견줄 하루·덧말까지 한 화면(360×640)에 가깝게 — 장면 사이 틈을 조금 좁힌다 */
+  .mss-journey { gap: 0.55rem; }
+  .mss-journey-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.1rem 0.75rem; margin-top: -0.35rem; }
+  .mss-journey-head .mss-sub { margin-top: 0; }
+  .mss-journey .mss-note { font-size: 0.82rem; line-height: 1.45; }
+  .mss-journey-limit { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; font-weight: 700; color: var(--meal-over); }
+  .mss-journey-limit i { display: block; width: 2px; height: 0.95rem; background: var(--meal-over); }
+  .mss-stops { display: flex; flex-direction: column; gap: 0.6rem; }
+  .mss-journey .mss-line-track { margin-top: 0.2rem; }
+  .mss-stop-when { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; font-weight: 700; color: var(--muted-foreground); }
+  .mss-stop-time { padding: 0 0.3rem; background: var(--foreground); color: var(--card); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+  .mss-stop-add { font-size: 0.95rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .mss-stop-name { font-size: 1.05rem; font-weight: 800; }
+  .mss-stop-track { position: relative; }
+  .mss-stop-track .mss-bar-fill { position: absolute; top: 0; left: 0; background: var(--foreground); }
+  .mss-stop-track .mss-stop-over { background: var(--meal-over); }
+  .mss-stop-mark { position: absolute; top: -0.2rem; bottom: -0.2rem; width: 2px; margin-left: -1px; background: var(--meal-over); }
+  .mss-stop-total { margin-top: 0.2rem; font-size: 0.8rem; font-weight: 700; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .mss-stop.is-over .mss-stop-total { color: var(--meal-over); }
+  .mss-journey-end { border-top: var(--meal-line-heavy) solid var(--foreground); padding-top: 0.45rem; font-size: 1.05rem; font-weight: 800; }
+  .mss-stop-versus { opacity: 0.72; }
+  .mss-stop-versus .mss-stop-add { font-size: 0.85rem; }
+
   /* 목록 */
   .mss-list { display: flex; flex-direction: column; border-top: var(--meal-line-heavy) solid var(--foreground); }
   .mss-list-item { display: flex; gap: 0.9rem; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }

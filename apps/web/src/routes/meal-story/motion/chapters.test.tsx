@@ -13,17 +13,20 @@ import {
   fractionText,
   headingBottom,
   headingSize,
+  journeySays,
   lineupBand,
   lineupLayout,
   lineupUnitScale,
+  objectParticle,
   ownStandardText,
   textWidth,
 } from './layout';
 import { Icon } from './paper/Icon';
 import { PROP_FOR } from './paper/icons';
 import { paperPalette } from './paper/palette';
+import { JOURNEY_MAP, journeyLayout, routeHeading } from './route/routeLayout';
 import { Chapter } from './StoryVideo';
-import { variantChalkStory, variantMine, variantMineChanged, variantMineFiber, variantMineSenior, variantStory } from './storyFixture';
+import { variantChalkStory, variantMine, variantMineChanged, variantMineFiber, variantMineSenior, variantRouteStory, variantStory } from './storyFixture';
 import { coverIcons, dishIcon, ingredientIcons } from './storyProps';
 import { TYPE } from './theme';
 import { buildTimeline, chapterFrames, isSaltSpoonScene } from './timeline';
@@ -414,6 +417,172 @@ describe('칠판 메뉴판 그림체(look: chalk)', () => {
     const timeline = buildTimeline(variantChalkStory);
     expect(timeline.chapters).toHaveLength(scenes.length);
     for (const c of timeline.chapters) expect(c.duration).toBeGreaterThan(60);
+  });
+});
+
+describe('노선도 그림체(look: route)', () => {
+  type JourneyScene = Extract<MealStorySceneType, { type: 'journey' }>;
+  const scenes = variantRouteStory.scenes;
+  const last = (scene: MealStorySceneType, viewer: Viewer = VIEWERS[0]!) => draw(scene, viewer, chapterFrames(variantRouteStory, scene) - 1, 'c0', variantRouteStory);
+  const [usual, dense, unknown, two] = scenes.filter((s): s is JourneyScene => s.type === 'journey') as [JourneyScene, JourneyScene, JourneyScene, JourneyScene];
+
+  it('노선도가 그리는 다섯 장면은 모두 노선도로 — 어느 프레임·어느 사람에게도 예외·NaN 없이', () => {
+    expect(scenes.map((s) => s.type)).toEqual(['cover', 'stat', 'stat', 'journey', 'journey', 'journey', 'journey', 'list', 'outro']);
+    for (const scene of scenes) {
+      const end = chapterFrames(variantRouteStory, scene);
+      for (const viewer of VIEWERS) {
+        for (const frame of [0, 9, 31, 78, 140, Math.round(end / 2), end - 13, end - 1]) {
+          const markup = draw(scene, viewer, frame, 'c0', variantRouteStory);
+          expect(markup, `${scene.type} · ${viewer.name} · ${frame}`).toContain('data-look="route"');
+          expect(markup, `${scene.type} · ${viewer.name} · ${frame}`).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+      // 따라가기는 열차가 달리는 내내(구간마다·기준 금을 지나는 순간) 그려 본다.
+      if (scene.type === 'journey') {
+        for (let frame = 0; frame < end; frame += 7) {
+          expect(draw(scene, VIEWERS[0]!, frame, 'c0', variantRouteStory), `${scene.title} · ${frame}`).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+    }
+  });
+
+  it('읽는 글은 각주 하한(30px)보다 작지 않다 — 정류장이 넷이고 제목·덧말이 한도까지 차도, 내 값 쪽지가 다 붙어도', () => {
+    for (const viewer of [VIEWERS[0]!, VIEWERS[5]!]) {
+      for (const scene of scenes) {
+        const small = textSizes(last(scene, viewer)).filter((t) => t.size < TYPE.foot - 0.01);
+        expect(small, `${scene.type} · ${viewer.name}`).toEqual([]);
+      }
+    }
+  });
+
+  it('따라가기의 한 줄 말 — 서버가 준 값(기준 대비 %·처음 넘는 곳·약 N배)을 옮길 뿐 비율을 지어내지 않는다. 글로 보기와 같은 말', () => {
+    expect(journeySays(usual)).toEqual({
+      stops: ['아침까지 하루 기준의 49%', '점심에 하루 기준을 넘었어요', '저녁까지 하루 기준의 209%'],
+      end: '모두 더하면 하루 기준의 약 2배',
+    });
+    const a = last(usual);
+    expect(a).toContain('아침까지 하루 기준의 49%');
+    expect(a).toContain('점심에 하루 기준을 넘었어요');
+    expect(a).toContain('모두 더하면 하루 기준의 약 2배');
+    // 마지막 정류장에서는 다 더한 말로 바로 간다 — 거기서 처음 넘을 때만 그 말을 먼저 한다.
+    expect(a).not.toContain('저녁까지 하루 기준의 209%');
+    const d = last(dense);
+    expect(d).toContain('저녁에 기준이름 여덟자를 넘었어요');
+    expect(d).toContain('모두 더하면 기준이름 여덟자의 171%');
+    // 서버가 배수를 비우면 %로, 끝까지 안 넘으면 '더해도'. 쌓인 값을 모르면 말하지 않는다.
+    expect(journeySays({ ...usual, multiple: null }).end).toBe('모두 더하면 하루 기준의 209%');
+    expect(journeySays({ ...usual, crossAt: null, multiple: null }).end).toBe('모두 더해도 하루 기준의 209%');
+    expect(journeySays(unknown)).toEqual({ stops: ['아침까지 넣은 당 기준의 19%', null, null], end: null });
+    expect(objectParticle('하루 기준')).toBe('을');
+    expect(objectParticle('넣은 당 한도')).toBe('를');
+    expect(objectParticle('KDRI')).toBe('을');
+  });
+
+  it('따라가기 — 끝에서는 서버가 더한 값 그대로(전광판), 기준 금은 하나, 정류장 카드마다 그 끼니의 값', () => {
+    const a = last(usual);
+    expect(a.match(/stroke-dasharray="6 16"/g)).toHaveLength(1);
+    for (const text of ['어느 직장인의 하루 · 예시', '08:10', '김밥 한 줄', '편의점 · 250g', '+1,119', '+1,964', '+1,720', '4,803', '2,300', '출발', '여기까지']) expect(a, text).toContain(text);
+    // 달리는 중에는 전광판의 값이 그 사이 어딘가 — 정류장에 서 있는 동안은 서버 값.
+    const atLunch = draw(usual, VIEWERS[0]!, 150, 'c0', variantRouteStory);
+    expect(atLunch).toContain('3,083');
+    // 소수점 값(g)도 끝에서는 서버 값 그대로.
+    expect(last(two)).toContain('141');
+    expect(last(two)).toContain('+9.4');
+    expect(last(two)).toContain('모두 더하면 넣은 당 기준의 약 3배');
+  });
+
+  it('값을 모르는 끼니가 끼면 — 그 카드와 전광판은 값 없음, 기준 금·다 더한 말은 없다(반쪽 합을 보이지 않는다)', () => {
+    const u = last(unknown);
+    expect(u.match(/값 없음/g)).toHaveLength(2);
+    expect(u).not.toContain('stroke-dasharray="6 16"');
+    expect(u).not.toContain('모두 더');
+    expect(u).toContain('+9.6');
+  });
+
+  it('견줄 하루 — 끝에서 그 하루의 이름표와 합계가 뜬다(이 하루보다 짧은 하루여도)', () => {
+    expect(last(dense)).toContain('견줄 하루의 이름');
+    expect(last(dense)).toContain('4,803');
+    expect(last(two)).toContain('어제');
+    expect(last(usual)).not.toContain('stroke-dasharray="10 12"');
+    expect(last(dense)).toContain('stroke-dasharray="10 12"');
+  });
+
+  it('큰 숫자 — 종이 오리기·칠판과 같은 글자: 서버가 준 소금 환산, 내 값에는 내 기준 대비 %·소금·판정 도장', () => {
+    const stat = scenes.find((s) => s.type === 'stat')!;
+    expect(isSaltSpoonScene(variantRouteStory, stat)).toBe(false);
+    const mine = last(stat, VIEWERS[2]!);
+    for (const text of ['소금 약 5.8g', '소금 약 7.8g', '기준의 136%', '많음', '65~74세 2,100mg · 75세 이상 1,700mg']) expect(mine, text).toContain(text);
+    expect(last(stat, VIEWERS[0]!)).toContain('로그인하면 내 값도 보여요');
+    expect(last(stat, VIEWERS[0]!)).not.toContain('많음');
+    expect(last(stat, VIEWERS[3]!)).toContain('기록이 더 필요해요');
+    expect(last(stat, { name: '65세 이상', mine: variantMineSenior, loggedIn: true })).toContain('내 기준 2,100mg의 105%');
+    expect(last(stat, VIEWERS[5]!)).toContain('직전 2주보다 12% 줄었어요');
+    const plain = scenes.filter((s) => s.type === 'stat')[1]!;
+    expect(last(plain).match(/값 없음/g)).toHaveLength(1);
+  });
+
+  it('표지 — 첫 따라가기의 끼니 이름을 역명판 아래 줄과 작은 노선에, 사진이 있으면 노선 대신 사진', () => {
+    const cover = scenes[0]!;
+    expect(last(cover)).toContain('<img');
+    const drawn = last({ ...cover, image: null } as MealStorySceneType);
+    expect(drawn).not.toContain('<img');
+    expect(drawn).toContain('◀ 아침');
+    expect(drawn).toContain('저녁 ▶');
+    // 따라가기가 없는 편은 꾸밈 노선만(끼니 이름 없이).
+    const bare: MealStoryType = { ...variantRouteStory, scenes: scenes.filter((s) => s.type !== 'journey') };
+    const plain = draw({ ...cover, image: null } as MealStorySceneType, VIEWERS[0]!, 120, 'c0', bare);
+    expect(plain).not.toContain('◀');
+    expect(plain).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it('따라가기는 다른 그림체의 원고에 섞여 와도 노선도로, 노선도가 못 그리는 장면(막대)은 종이 오리기로 그린다', () => {
+    expect(draw(usual, VIEWERS[0]!, 60, 'c0', variantStory)).toContain('data-look="route"');
+    expect(draw(usual, VIEWERS[0]!, 60, 'c0', variantChalkStory)).toContain('data-look="route"');
+    const bars = variantStory.scenes.find((s) => s.type === 'bars')!;
+    const markup = draw(bars, VIEWERS[0]!, 60, 'c0', variantRouteStory);
+    expect(markup).not.toContain('data-look="route"');
+    expect(markup).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it('시간표 — 장면마다 길이가 있고, 따라가기는 정류장이 많을수록·견줄 하루가 있을수록 길다', () => {
+    const timeline = buildTimeline(variantRouteStory);
+    expect(timeline.chapters).toHaveLength(scenes.length);
+    for (const c of timeline.chapters) expect(c.duration).toBeGreaterThan(60);
+    const bare = { ...usual, note: null };
+    expect(chapterFrames(variantRouteStory, { ...bare, versus: { label: '어제', total: 5000 } })).toBeGreaterThan(chapterFrames(variantRouteStory, bare));
+    expect(chapterFrames(variantRouteStory, bare)).toBeGreaterThan(chapterFrames(variantRouteStory, { ...bare, stops: bare.stops.slice(0, 2), crossAt: null, multiple: null }));
+  });
+
+  it('자리 — 카드는 서로 겹치지 않고 길의 자리 안에 든다(작은 끼니가 이어져 정류장이 붙어도, 세 줄 제목·긴 덧말·견줄 하루가 다 있어도)', () => {
+    for (const scene of [usual, dense, unknown, two]) {
+      const L = journeyLayout(scene, routeHeading(scene.title).bottom);
+      const boxes = [
+        ...L.cardY.map((y) => [y - L.card.h / 2, y + L.card.h / 2] as const),
+        ...(L.versusCardY === null ? [] : [[L.versusCardY - JOURNEY_MAP.versusH / 2, L.versusCardY + JOURNEY_MAP.versusH / 2] as const]),
+      ].sort((a, b) => a[0] - b[0]);
+      boxes.forEach(([from, to], i) => {
+        expect(from, scene.title).toBeGreaterThanOrEqual(L.top - 0.5);
+        expect(to, scene.title).toBeLessThanOrEqual(L.bottom + 0.5);
+        if (i > 0) expect(from, scene.title).toBeGreaterThanOrEqual(boxes[i - 1]![1] + JOURNEY_MAP.gap - 0.5);
+      });
+      // 길 아래 전광판, 그 아래 덧말 — 화면 안에서 끝난다.
+      expect(L.bottom).toBeLessThan(L.boardTop);
+      expect(L.boardTop + JOURNEY_MAP.boardH).toBeLessThanOrEqual(L.note.h ? L.note.top : 1880);
+      // 정류장은 차례대로 아래로.
+      L.stopsY.forEach((y, i) => expect(y).toBeGreaterThan(i === 0 ? L.trackTop : L.stopsY[i - 1]!));
+    }
+    // 길 위의 거리가 곧 쌓인 값 — 기준 금은 그 값만큼 내려간 자리.
+    const a = journeyLayout(usual, routeHeading(usual.title).bottom);
+    expect(((a.yLimit ?? 0) - a.trackTop) / ((a.stopsY[2] ?? 0) - a.trackTop)).toBeCloseTo(2300 / 4803, 5);
+    expect(((a.stopsY[0] ?? 0) - a.trackTop) / ((a.stopsY[2] ?? 0) - a.trackTop)).toBeCloseTo(1119 / 4803, 5);
+    // 견줄 하루가 더 길면 그 하루의 끝이 길의 아래 끝 — 같은 잣대라 이 하루는 중간에서 끝난다.
+    const d = journeyLayout(dense, routeHeading(dense.title).bottom);
+    expect(((d.stopsY[3] ?? 0) - d.trackTop) / ((d.versusY ?? 0) - d.trackTop)).toBeCloseTo(3934 / 4803, 5);
+    // 값을 모르면 정류장을 고르게 놓고 기준 금은 없다. 정류장이 붙으면 낮은 카드를 고른다.
+    const u = journeyLayout(unknown, routeHeading(unknown.title).bottom);
+    expect(u.yLimit).toBeNull();
+    expect(u.known).toBe(false);
+    expect(d.card.h).toBeLessThanOrEqual(a.card.h);
   });
 });
 

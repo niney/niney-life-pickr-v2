@@ -1,4 +1,5 @@
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
+import { journeySays } from './layout';
 import type { Span } from './saltPose';
 import { TEMPO } from './theme';
 
@@ -70,6 +71,19 @@ export const lineupTiming = (rows: number) => {
   return { growStart, grow: 30, last, bandAt: last + 4, noteAt: growStart(rows - 1) + 10, end: last + 26 };
 };
 
+/**
+ * 따라가기 — 열차가 정류장마다 달려가(run) 서면 그 끼니의 카드와 한 줄 말이 뜨고, 읽을 동안 머문다(pause). 끝에서 다 더한 말
+ * (마지막 정류장에서 처음 기준을 넘으면 그 말을 먼저 하고 한 번 더 머문 뒤). 견줄 하루가 있으면 그 하루의 끝이 드러난다.
+ */
+export const JOURNEY = { first: 34, run: 56, pause: 84, say: 14, versus: 40, versusGrow: 36 } as const;
+export const journeyTiming = (stops: number, crossLast: boolean, versus: boolean) => {
+  const depart = (i: number) => JOURNEY.first + i * (JOURNEY.run + JOURNEY.pause);
+  const arrive = (i: number) => depart(i) + JOURNEY.run;
+  const endAt = arrive(Math.max(0, stops - 1)) + (crossLast ? JOURNEY.pause : JOURNEY.say);
+  const versusAt = versus ? endAt + JOURNEY.versus : null;
+  return { depart, arrive, endAt, versusAt, end: versusAt === null ? endAt + 20 : versusAt + JOURNEY.versusGrow + 10 };
+};
+
 /** 목록 — 항목마다 크게 들어와(beat) 작아지며 쌓이고(move), 다 쌓이면 덧말. */
 export const LIST = { first: 50, beat: 60, move: 18 } as const;
 // 다 쌓인 목록을 한 번 훑어보는 시간(실제 프레임).
@@ -108,6 +122,7 @@ export type StoryShape = Pick<MealStoryType, 'topic'> & Partial<Pick<MealStoryTy
 
 export const isSaltSpoonScene = (story: StoryShape, scene: MealStorySceneType): boolean =>
   story.look !== 'chalk' &&
+  story.look !== 'route' &&
   story.topic?.nutrient === 'sodium' &&
   scene.type === 'stat' &&
   scene.figures.some((f) => !f.figure.my && f.figure.unit === 'mg' && f.figure.value !== null);
@@ -143,6 +158,12 @@ export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): num
       // 줄 이름은 훑어 읽는다(절반) — 덧말·잣대는 다 읽는다.
       const labels = readFrames(...scene.rows.map((r) => `${r.label}${r.sub ?? ''}`));
       return chapterLength(t.end, t.noteAt + 18, readFrames(scene.note, scene.basis) + Math.round((labels + foot) * 0.5));
+    }
+    case 'journey': {
+      const t = journeyTiming(scene.stops.length, scene.crossAt === scene.stops.length - 1, scene.versus !== null);
+      // 정류장 카드는 열차가 머무는 동안 읽는다(pause) — 끝에서는 다 더한 말과 덧말, 견줄 하루의 이름표를 읽는다.
+      const read = readFrames(journeySays(scene).end, scene.note, scene.versus?.label) + (scene.versus ? 24 : 0);
+      return chapterLength(t.end, (t.versusAt ?? t.endAt) + 10, read);
     }
     case 'list': {
       const end = LIST.first + scene.items.length * LIST.beat;

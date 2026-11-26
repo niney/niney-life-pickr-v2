@@ -65,16 +65,17 @@ export const EquivalentText = ({ label, value, unit }: { label: string; value: n
   </>
 );
 
+/** 움직이지 않는 값 — 숫자와 단위(서버가 더한 값처럼 figure 가 아닌 숫자). */
+export const PlainAmount = ({ value, unit }: { value: number; unit: string }) => (
+  <span className="tabular-nums">
+    {formatStoryAmount(value, unit)}
+    {unit}
+  </span>
+);
+
 /** 움직이지 않는 짧은 값(막대 옆 값 등). */
 export const AmountText = ({ figure }: { figure: MealStoryFigureType }) =>
-  figure.value === null ? (
-    <span>값 없음</span>
-  ) : (
-    <span className="tabular-nums">
-      {formatStoryAmount(figure.value, figure.unit)}
-      {figure.unit}
-    </span>
-  );
+  figure.value === null ? <span>값 없음</span> : <PlainAmount value={figure.value} unit={figure.unit} />;
 
 /** 내 최근 2주 하루 평균 — 로그인했을 때만 통계 영양소에서. 두 끼 이상 적은 날이 없으면 기록을 권한다. */
 const MyFigure = ({

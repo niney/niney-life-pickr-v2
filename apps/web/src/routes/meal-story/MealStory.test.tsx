@@ -552,6 +552,80 @@ describe('건강식단 스토리 — 주소', () => {
     expect(screen.getByText('쌀국수').closest('li')).not.toHaveClass('is-highlight');
   });
 
+  it('따라가기 장면 — 끼니마다 그 값과 여기까지 쌓인 값·한 줄 말(서버가 준 % 그대로), 기준을 넘은 끼니 표시, 다 더한 말, 견줄 하루', async () => {
+    const journey: Extract<MealStoryType['scenes'][number], { type: 'journey' }> = {
+      type: 'journey',
+      title: '흔한 하루를 따라가면',
+      basis: '어느 직장인의 하루 · 예시',
+      limit: { label: '하루 기준', figure: fig({ value: 2300 }) },
+      stops: [
+        { label: '아침', time: '08:10', name: '김밥 한 줄', sub: '편의점 · 250g', figure: fig({ value: 1119 }), total: 1119, percent: 49 },
+        { label: '점심', time: null, name: '김치찌개', sub: null, figure: fig({ value: 1964 }), total: 3083, percent: 134 },
+        { label: '저녁', time: '19:20', name: '라면 한 봉', sub: null, figure: fig({ value: 1720 }), total: 4803, percent: 209 },
+      ],
+      crossAt: 1,
+      multiple: 2,
+      versus: { label: '어제', total: 2177 },
+      note: '예시로 꾸민 하루예요.',
+    };
+    const withJourney: MealStoryType = { ...story, look: 'route', scenes: [story.scenes[0]!, journey, story.scenes[3]!] };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(withJourney)));
+    const view = renderAt(`/meal/stories/${story.slug}?s=2`);
+    expect(await screen.findByRole('heading', { name: '흔한 하루를 따라가면' })).toBeInTheDocument();
+    expect(screen.getByText('어느 직장인의 하루 · 예시')).toBeInTheDocument();
+    expect(screen.getByText('08:10')).toBeInTheDocument();
+    expect(screen.getByText('편의점 · 250g')).toBeInTheDocument();
+    // 한 줄 말 — 서버가 준 기준 대비 %·처음 넘는 곳·약 N배를 옮긴 것(영상과 같은 말).
+    expect(screen.getByText(/아침까지 하루 기준의 49%/)).toBeInTheDocument();
+    expect(screen.getByText(/점심에 하루 기준을 넘었어요/)).toBeInTheDocument();
+    expect(screen.getByText(/저녁까지 하루 기준의 209%/)).toBeInTheDocument();
+    expect(screen.getByText('모두 더하면 하루 기준의 약 2배')).toBeInTheDocument();
+    // 그 끼니의 값(+)과 여기까지 쌓인 값 — 첫 끼니는 둘이 같다.
+    expect(screen.getAllByText('1,119mg')).toHaveLength(2);
+    expect(screen.getByText('3,083mg')).toBeInTheDocument();
+    expect(screen.getByText('4,803mg')).toBeInTheDocument();
+    // 기준을 넘은 끼니부터 표시가 붙고, 넘은 만큼의 막대가 따로 그려진다.
+    expect(screen.getByText('김밥 한 줄').closest('li')).not.toHaveClass('is-over');
+    expect(screen.getByText('김치찌개').closest('li')).toHaveClass('is-over');
+    expect(screen.getByText('라면 한 봉').closest('li')).toHaveClass('is-over');
+    expect(view.container.querySelectorAll('.mss-stop-over')).toHaveLength(2);
+    // 견줄 하루와 덧말.
+    expect(screen.getByText('어제')).toBeInTheDocument();
+    expect(screen.getByText('2,177mg')).toBeInTheDocument();
+    expect(screen.getByText('예시로 꾸민 하루예요.')).toBeInTheDocument();
+  });
+
+  it('따라가기 장면 — 값을 모르는 끼니부터는 쌓인 값·막대·다 더한 말을 보이지 않는다(반쪽 합을 보이지 않는다)', async () => {
+    const withUnknown: MealStoryType = {
+      ...story,
+      look: 'route',
+      scenes: [
+        story.scenes[0]!,
+        {
+          type: 'journey',
+          title: '값을 모를 때',
+          basis: '어느 하루 · 예시',
+          limit: { label: '하루 기준', figure: fig({ value: 2300 }) },
+          stops: [
+            { label: '아침', time: null, name: '김밥 한 줄', sub: null, figure: fig({ value: 1119 }), total: 1119, percent: 49 },
+            { label: '점심', time: null, name: '모르는 끼니', sub: null, figure: fig(), total: null, percent: null },
+          ],
+          crossAt: null,
+          multiple: null,
+          versus: null,
+          note: null,
+        },
+        story.scenes[3]!,
+      ],
+    };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(withUnknown)));
+    const view = renderAt(`/meal/stories/${story.slug}?s=2`);
+    expect(await screen.findByRole('heading', { name: '값을 모를 때' })).toBeInTheDocument();
+    expect(screen.getAllByText('값 없음')).toHaveLength(1);
+    expect(view.container.querySelectorAll('.mss-stop-track')).toHaveLength(1);
+    expect(screen.queryByText(/모두 더/)).not.toBeInTheDocument();
+  });
+
   it('막대 장면 — 값마다 서버가 단 덧말(표시한 제품 수)은 막대 아래에 한 번만', async () => {
     const detail = '통밀 스파게티의 식이섬유 값은 표시한 제품 4개의 중앙값이에요';
     const withDetail: MealStoryType = {

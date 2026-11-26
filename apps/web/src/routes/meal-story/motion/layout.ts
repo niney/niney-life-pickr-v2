@@ -1,3 +1,4 @@
+import type { MealStorySceneType } from '@repo/api-contract';
 import { TYPE } from './theme';
 
 // 장면들이 함께 쓰는 자리·글 배치 계산(컴포넌트 없음 — 테스트하기 쉽고, 빠른 새로고침이 컴포넌트 파일만 다시 그리게).
@@ -122,6 +123,34 @@ export const ownStandardText = (percent: number, own: number | null, amount: str
  */
 export const fractionText = (fraction: { denominator: number; multiple: boolean }): string =>
   fraction.multiple ? `약 ${fraction.denominator}배` : `약 ${fraction.denominator}분의 1`;
+
+/** 목적격 조사 — 끝 글자에 받침이 있으면 '을', 없으면 '를'(한글이 아니면 '을'). */
+export const objectParticle = (word: string): string => {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  return code >= 0 && code <= 11171 && code % 28 === 0 ? '를' : '을';
+};
+
+/**
+ * 따라가기 장면의 한 줄 말 — 서버가 준 값(기준 대비 %·처음 넘는 곳·약 N배)을 말로 옮길 뿐 비율을 지어내지 않는다. 글로 보기와 영상이
+ * 같이 쓴다. stops = 정류장마다('아침까지 하루 기준의 49%', 처음 넘는 곳은 '점심에 하루 기준을 넘었어요' — 쌓인 값을 모르면 null),
+ * end = 끝까지 더한 말('모두 더하면 하루 기준의 약 2배' · 정수배가 아니면 %로 · 끝까지 안 넘으면 '모두 더해도 …').
+ */
+export const journeySays = (scene: Extract<MealStorySceneType, { type: 'journey' }>): { stops: (string | null)[]; end: string | null } => {
+  const limit = scene.limit.label;
+  const stops = scene.stops.map((st, i) =>
+    st.percent === null ? null : i === scene.crossAt ? `${st.label}에 ${limit}${objectParticle(limit)} 넘었어요` : `${st.label}까지 ${limit}의 ${st.percent}%`,
+  );
+  const last = scene.stops[scene.stops.length - 1];
+  const end =
+    !last || last.percent === null
+      ? null
+      : scene.crossAt === null
+        ? `모두 더해도 ${limit}의 ${last.percent}%`
+        : scene.multiple !== null
+          ? `모두 더하면 ${limit}의 약 ${scene.multiple}배`
+          : `모두 더하면 ${limit}의 ${last.percent}%`;
+  return { stops, end };
+};
 
 /** 무대 안에서 글·쪽지를 놓을 수 있는 아래 끝(y) — 무대 바닥(1870)에서 조금 안쪽. */
 export const STAGE_BOTTOM = 1836;

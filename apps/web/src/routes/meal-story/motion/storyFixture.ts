@@ -179,6 +179,86 @@ export const variantChalkStory: MealStoryType = {
   scenes: variantStory.scenes.filter((s) => s.type !== 'ingredients' && s.type !== 'step' && s.type !== 'nutrition'),
 };
 
+const routeScene = (type: MealStoryType['scenes'][number]['type'], nth = 0) => variantStory.scenes.filter((s) => s.type === type)[nth]!;
+
+/**
+ * 노선도 그림체 점검 — 노선도가 그리는 다섯 장면. 따라가기는 넷: 흔한 모양(셋, 가운데에서 기준을 넘고 '약 2배'), 가장 빽빽한 경우
+ * (정류장 넷 + 견줄 하루 + 세 줄 제목 + 긴 덧말, 작은 끼니가 이어져 정류장이 붙고 마지막에서 처음 넘는다), 값을 모르는 끼니가 낀 경우,
+ * 둘뿐이고 첫 정류장에서 넘으며 견줄 하루가 더 짧은 경우(소수점 값).
+ */
+export const variantRouteStory: MealStoryType = {
+  ...variantStory,
+  slug: 'variants-route',
+  look: 'route',
+  scenes: [
+    routeScene('cover'),
+    routeScene('stat', 0),
+    routeScene('stat', 1),
+    {
+      type: 'journey',
+      title: '흔한 하루를 따라가면',
+      basis: '어느 직장인의 하루 · 예시',
+      limit: { label: '하루 기준', figure: fig({ value: 2300 }) },
+      stops: [
+        { label: '아침', time: '08:10', name: '김밥 한 줄', sub: '편의점 · 250g', figure: fig({ value: 1119 }), total: 1119, percent: 49 },
+        { label: '점심', time: '12:30', name: '김치찌개', sub: '식당 한 그릇 · 400g', figure: fig({ value: 1964 }), total: 3083, percent: 134 },
+        { label: '저녁', time: '19:20', name: '라면 한 봉', sub: '집에서 · 115g', figure: fig({ value: 1720 }), total: 4803, percent: 209 },
+      ],
+      crossAt: 1,
+      multiple: 2,
+      versus: null,
+      note: '예시로 꾸민 하루예요.',
+    },
+    {
+      type: 'journey',
+      title: '따라가기 제목이 한도까지 길어 세 줄이 되는 빽빽한 경우',
+      basis: '잣대가 한도까지 긴 어느 하루의 예시 글',
+      limit: { label: '기준이름 여덟자', figure: fig({ value: 2300 }) },
+      stops: [
+        { label: '이른 아침에', time: '07:30', name: '이름이 한도까지 긴 끼니', sub: '옆 글도 한도까지 길다 · 1,000ml', figure: fig({ value: 150 }), total: 150, percent: 7 },
+        { label: '간식', time: null, name: '우유', sub: null, figure: fig({ value: 100 }), total: 250, percent: 11 },
+        { label: '점심', time: '12:30', name: '국수', sub: '식당 한 그릇 · 900g', figure: fig({ value: 1964 }), total: 2214, percent: 96 },
+        { label: '저녁', time: '19:20', name: '라면 한 봉', sub: '집에서 · 115g', figure: fig({ value: 1720 }), total: 3934, percent: 171 },
+      ],
+      crossAt: 3,
+      multiple: null,
+      versus: { label: '견줄 하루의 이름', total: 4803 },
+      note: LONG_NOTE,
+    },
+    {
+      type: 'journey',
+      title: '값을 모르는 끼니가 있을 때',
+      basis: '어느 하루 · 예시',
+      limit: { label: '넣은 당 기준', figure: fig({ value: 50, unit: 'g' }) },
+      stops: [
+        { label: '아침', time: '08:00', name: '라떼 한 컵', sub: '250ml', figure: fig({ value: 9.6, unit: 'g' }), total: 9.6, percent: 19 },
+        { label: '점심', time: null, name: '값을 모르는 음료', sub: null, figure: fig({ unit: 'g' }), total: null, percent: null },
+        { label: '저녁', time: null, name: '콜라 한 캔', sub: '355ml', figure: fig({ value: 36, unit: 'g' }), total: null, percent: null },
+      ],
+      crossAt: null,
+      multiple: null,
+      versus: null,
+      note: null,
+    },
+    {
+      type: 'journey',
+      title: '두 끼뿐일 때',
+      basis: '어느 하루 · 예시',
+      limit: { label: '넣은 당 기준', figure: fig({ value: 50, unit: 'g' }) },
+      stops: [
+        { label: '점심', time: '12:10', name: '콜라 큰 병', sub: '1,250ml', figure: fig({ value: 132, unit: 'g' }), total: 132, percent: 264 },
+        { label: '저녁', time: null, name: '요거트', sub: '100g', figure: fig({ value: 9.4, unit: 'g' }), total: 141, percent: 282 },
+      ],
+      crossAt: 0,
+      multiple: 3,
+      versus: { label: '어제', total: 30 },
+      note: '덧말이 한 줄일 때.',
+    },
+    routeScene('list'),
+    routeScene('outro'),
+  ],
+};
+
 /** 로그인한 사람의 값(예시) — 나트륨은 기준을 넘고, 식이섬유는 기록이 모자란 경우. */
 export const variantMine: MotionMine = {
   sodium: { value: 3120, unit: 'mg', percent: 136, standard: 2300, statusLabel: '많음', over: true, change: null },

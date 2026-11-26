@@ -4,11 +4,11 @@ import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { useAuthStore } from '@repo/shared';
 import { cn } from '~/lib/utils';
 import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
-import { AmountText, EquivalentText, FigureValue } from './MealStoryFigure';
-import { fractionText } from './motion/layout';
+import { AmountText, EquivalentText, FigureValue, PlainAmount } from './MealStoryFigure';
+import { fractionText, journeySays } from './motion/layout';
 import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
 
-// 장면 틀 9종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
+// 장면 틀 10종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
 // 그린다(숫자는 서버 계산). 떠오르는 차례는 --i(.msp-rise), 막대·숫자는 mealStory.css 의 애니메이션.
 
 type Scene<T extends MealStorySceneType['type']> = Extract<MealStorySceneType, { type: T }>;
@@ -151,6 +151,93 @@ const Lineup = ({ scene }: { scene: Scene<'lineup'> }) => {
       ) : null}
       {scene.note ? (
         <p className="mss-note msp-rise" style={order(scene.rows.length + 2)}>
+          {scene.note}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+// 따라가기 — 끼니(정류장)를 차례로 더해 간다. 정류장마다 그 끼니의 값, 여기까지 쌓인 값의 막대(기준 자리에 금 — 넘은 만큼은
+// '많음' 색)와 한 줄 말. 쌓인 값·기준 대비 %·처음 넘는 곳·약 N배는 서버가 준 값이고, 말은 영상과 같은 규칙(journeySays)이다.
+const Journey = ({ scene }: { scene: Scene<'journey'> }) => {
+  const says = journeySays(scene);
+  const unit = scene.limit.figure.unit;
+  const limit = scene.limit.figure.my ? null : scene.limit.figure.value;
+  const end = scene.stops[scene.stops.length - 1]?.total ?? null;
+  // 막대의 잣대 — 이 하루의 끝·견줄 하루의 끝·기준 가운데 가장 큰 값이 막대 끝.
+  const max = Math.max(1, end ?? 0, scene.versus?.total ?? 0, limit ?? 0);
+  const pct = (value: number): string => `${Math.min(100, (value / max) * 100)}%`;
+  const track = (total: number, i: number) => (
+    <div className="mss-bar-track mss-line-track mss-stop-track" aria-hidden>
+      <span className="mss-bar-fill" style={{ width: pct(limit === null ? total : Math.min(total, limit)), '--i': i } as CSSProperties} />
+      {limit !== null && total > limit ? (
+        <span className="mss-bar-fill mss-stop-over" style={{ left: pct(limit), width: pct(total - limit), '--i': i } as CSSProperties} />
+      ) : null}
+      {limit !== null ? <i className="mss-stop-mark" style={{ left: pct(limit) }} /> : null}
+    </div>
+  );
+  return (
+    <div className="mss mss-journey">
+      <h2 className="mss-title msp-rise">{scene.title}</h2>
+      {/* 누구의 하루인지(예시)와 기준 — 한 줄에, 좁으면 두 줄로 */}
+      <div className="mss-journey-head msp-rise" style={order(1)}>
+        <p className="mss-sub">{scene.basis}</p>
+        {limit !== null ? (
+          <p className="mss-journey-limit">
+            <i aria-hidden />
+            {scene.limit.label} <PlainAmount value={limit} unit={unit} />
+          </p>
+        ) : null}
+      </div>
+      <ol className="mss-stops">
+        {scene.stops.map((st, i) => (
+          <li key={i} className={cn('mss-stop msp-rise', limit !== null && st.total !== null && st.total > limit && 'is-over')} style={order(i + 2)}>
+            <div className="mss-line-head">
+              <span className="mss-stop-when">
+                {st.time ? <span className="mss-stop-time">{st.time}</span> : null}
+                {st.label}
+              </span>
+              <span className="mss-stop-add">
+                {st.figure.value === null ? null : '+'}
+                <AmountText figure={st.figure} />
+              </span>
+            </div>
+            <p className="mss-stop-name">
+              {st.name}
+              {st.sub ? <span className="mss-line-sub">{st.sub}</span> : null}
+            </p>
+            {st.total !== null ? (
+              <>
+                {track(st.total, i)}
+                <p className="mss-stop-total">
+                  {says.stops[i] ? `${says.stops[i]} · ` : null}
+                  <PlainAmount value={st.total} unit={unit} />
+                </p>
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      {says.end ? (
+        <p className="mss-journey-end msp-rise" style={order(scene.stops.length + 2)}>
+          {says.end}
+        </p>
+      ) : null}
+      {/* 견줄 하루 — 같은 잣대의 막대 하나로 */}
+      {scene.versus ? (
+        <div className="mss-stop mss-stop-versus msp-rise" style={order(scene.stops.length + 3)}>
+          <div className="mss-line-head">
+            <span className="mss-stop-when">{scene.versus.label}</span>
+            <span className="mss-stop-add">
+              <PlainAmount value={scene.versus.total} unit={unit} />
+            </span>
+          </div>
+          {track(scene.versus.total, scene.stops.length)}
+        </div>
+      ) : null}
+      {scene.note ? (
+        <p className="mss-note msp-rise" style={order(scene.stops.length + 3)}>
           {scene.note}
         </p>
       ) : null}
@@ -306,6 +393,8 @@ export const MealStorySceneView = ({ scene, story }: { scene: MealStorySceneType
       return <Bars scene={scene} />;
     case 'lineup':
       return <Lineup scene={scene} />;
+    case 'journey':
+      return <Journey scene={scene} />;
     case 'list':
       return <List scene={scene} />;
     case 'ingredients':
