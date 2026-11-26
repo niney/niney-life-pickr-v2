@@ -35,12 +35,15 @@ export const MEAL_STORY_RECIPE_NUTRIENTS: readonly MealStoryNutrientType[] = [
 ];
 
 /**
- * 그림체마다 영상이 그릴 수 있는 장면 — null 이면 모두. 칠판 메뉴판은 레시피 장면(재료·만드는 법·영양정보)이 없다.
- * 웹 motion/chalk/chalkLayout.ts 의 목록(chalkDraws)과 같아야 한다(웹은 못 그리는 장면을 종이 오리기로 대신 그린다 — 섞여 보인다).
+ * 그림체마다 영상이 그릴 수 있는 장면. 칠판 메뉴판·노선도는 레시피 장면(재료·만드는 법·영양정보)이 없고, 따라가기(journey)는
+ * 노선도만 그린다(길 위에 정류장을 놓는 장면이라 다른 그림체에는 그 틀이 없다).
+ * 웹 motion/chalk/chalkLayout.ts(chalkDraws)·motion/route/routeLayout.ts(routeDraws)의 목록과 같아야 한다 — 웹은 못 그리는 장면을
+ * 다른 그림체로 대신 그려 섞여 보인다(따라가기는 어느 그림체에서나 노선도로, 그 밖은 종이 오리기로).
  */
-export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly MealStorySceneType['type'][] | null>> = {
-  paper: null,
+export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly MealStorySceneType['type'][]>> = {
+  paper: ['cover', 'stat', 'bars', 'lineup', 'list', 'ingredients', 'step', 'nutrition', 'outro'],
   chalk: ['cover', 'stat', 'bars', 'lineup', 'list', 'outro'],
+  route: ['cover', 'stat', 'journey', 'list', 'outro'],
 };
 
 // 그림 표지의 그림을 바꾸면(tools/meal-motion 의 Poster) 이 숫자를 올린다 — 모든 편의 그림 표지를 다시 만들게 된다.
@@ -55,7 +58,11 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   const icons = story.scenes.flatMap((s) =>
     s.type === 'ingredients' || s.type === 'list' ? s.items.map((i) => i.icon) : s.type === 'lineup' ? s.rows.map((r) => r.icon) : s.type === 'step' ? [s.icon] : [],
   );
-  const drawn = [POSTER_VERSION, story.look, story.topic?.nutrient ?? null, cover?.type === 'cover' ? [cover.kicker, cover.title] : null, icons];
+  const drawn: unknown[] = [POSTER_VERSION, story.look, story.topic?.nutrient ?? null, cover?.type === 'cover' ? [cover.kicker, cover.title] : null, icons];
+  // 노선도의 그림 표지는 첫 따라가기 장면의 길(정류장 이름·쌓인 값·기준)을 작게 그린다 — 그 값이 바뀌면 다시 만든다.
+  // 따라가기가 없는 편은 아무것도 더하지 않는다(앞서 만든 그림 표지의 이름이 바뀌지 않게).
+  const journey = story.scenes.find((s) => s.type === 'journey');
+  if (journey?.type === 'journey') drawn.push([journey.limit.figure.value, journey.stops.map((st) => [st.label, st.total])]);
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 

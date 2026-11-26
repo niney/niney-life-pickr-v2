@@ -43,6 +43,10 @@ const figureLines = (story: MealStoryType): string[] => {
       });
     }
     if (s.type === 'lineup') s.rows.forEach((r) => out.push(`${w} · ${r.label}${r.sub ? `(${r.sub})` : ''}: ${fig(r.figure)}`));
+    if (s.type === 'journey') {
+      out.push(`${w} · ${s.limit.label}(기준): ${fig(s.limit.figure)}`);
+      s.stops.forEach((st) => out.push(`${w} · ${st.label} ${st.name}${st.sub ? `(${st.sub})` : ''}: ${fig(st.figure)}`));
+    }
     if (s.type === 'nutrition') s.rows.forEach((r) => out.push(`${w} · ${r.label}: ${fig(r.figure)}`));
   });
   return out;

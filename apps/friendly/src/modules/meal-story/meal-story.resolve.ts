@@ -302,6 +302,9 @@ export const resolveMealStory = (
     return url;
   };
 
+  // 따라가기 장면의 합계(이름 → 끝까지 쌓인 값) — 뒤의 따라가기 장면이 견준다(versus). 장면은 앞에서부터 차례로 푼다.
+  const journeyTotals = new Map<string, number | null>();
+
   const scene = (s: MealStoryScriptSceneType, i: number): MealStorySceneType => {
     const where = `장면 ${i + 1}(${s.type})`;
     switch (s.type) {
@@ -357,6 +360,64 @@ export const resolveMealStory = (
           })),
           note: s.note ?? null,
         };
+      case 'journey': {
+        // 따라가기 — 정류장마다 값을 내고 차례로 더한다. 더하는 것은 화면에 보이는 값(단위대로 반올림한 것)이라 그림의 숫자가
+        // 그대로 맞아떨어진다. 값을 하나라도 모르면 그 뒤의 쌓인 값은 비운다(반쪽 합은 틀린 값이다).
+        if ('my' in s.limit.value) issues.push(`${where} 기준: 내 기록(my)은 기준으로 쓸 수 없다`);
+        const limit = valueFigure(s.limit.value, `${where} 기준`);
+        const limitValue = limit.my ? null : limit.value;
+        let sum: number | null = 0;
+        const stops = s.stops.map((st, k) => {
+          const w = `${where} 정류장 ${k + 1}`;
+          if ('my' in st.value || 'kdri' in st.value) issues.push(`${w}: 더하는 값은 식품·음식·레시피·고정값으로 가리킨다(섭취기준·내 기록은 안 된다)`);
+          const f = valueFigure(st.value, w);
+          const addable = f.value !== null && !f.my && f.unit === limit.unit;
+          if (f.value !== null && !f.my && f.unit !== limit.unit) issues.push(`${w}: 단위(${f.unit})가 기준(${limit.unit})과 다르다`);
+          sum = sum === null || !addable ? null : Math.round((sum + (f.value ?? 0)) * 10) / 10;
+          const total = sum === null ? null : roundForUnit(sum, limit.unit);
+          // 옆 글 뒤에 양을 붙인다 — 원고가 따로 적으면 가리킴의 그램과 어긋날 수 있다(식품은 그 그램, 한 그릇은 표준데이터의 무게).
+          const food = 'food' in st.value ? foods.get(st.value.food) : 'dish' in st.value ? foods.get(st.value.dish) : undefined;
+          const amount =
+            'food' in st.value
+              ? `${st.value.grams.toLocaleString('ko-KR')}${food?.ml ? 'ml' : 'g'}`
+              : 'dish' in st.value && food?.servingG
+                ? `${food.servingG.toLocaleString('ko-KR')}g`
+                : null;
+          return {
+            label: st.label,
+            time: st.time ?? null,
+            name: st.name,
+            sub: [st.sub, amount].filter((x): x is string => !!x).join(' · ') || null,
+            figure: f,
+            total,
+            percent: total !== null && limitValue !== null && limitValue > 0 ? Math.round((total / limitValue) * 100) : null,
+          };
+        });
+        const end = stops[stops.length - 1]?.total ?? null;
+        const crossed = limitValue === null ? -1 : stops.findIndex((st) => st.total !== null && st.total > limitValue);
+        let versus: { label: string; total: number } | null = null;
+        if (s.versus) {
+          const other = journeyTotals.get(s.versus.journey);
+          if (other === undefined) issues.push(`${where}: 견줄 따라가기 장면 '${s.versus.journey}' 가 이 장면보다 앞에 없다`);
+          else if (other !== null) versus = { label: s.versus.label, total: other };
+        }
+        if (s.id) {
+          if (journeyTotals.has(s.id)) issues.push(`${where}: 따라가기 장면의 이름 '${s.id}' 가 겹친다`);
+          journeyTotals.set(s.id, end);
+        }
+        return {
+          type: 'journey',
+          title: s.title,
+          basis: s.basis,
+          limit: { label: s.limit.label, figure: limit },
+          stops,
+          crossAt: crossed < 0 ? null : crossed,
+          // 끝까지 쌓인 값이 기준을 넘었고 정수배로 말해도 될 때만(막대의 '약 N배'와 같은 어림).
+          multiple: end !== null && limitValue !== null && end > limitValue ? fractionOf(limitValue, end) : null,
+          versus,
+          note: s.note ?? null,
+        };
+      }
       case 'list':
         return {
           type: 'list',

@@ -432,6 +432,169 @@ describe('resolveMealStory', () => {
   });
 });
 
+describe('따라가기(journey)', () => {
+  const limit = { label: '하루 기준', value: { value: 1000, unit: 'mg', source: 'my-book' } } as const;
+  const sodium = (grams: number) => ({ food: 'sauce', nutrient: 'sodiumMg', grams }) as const;
+  /** 따라가기 장면만 든 원고(레시피 없음, 노선도). */
+  const days = (journeys: MealStoryScriptType['scenes'], over: Partial<MealStoryScriptType> = {}) =>
+    base({
+      look: 'route',
+      recipe: undefined,
+      scenes: [{ type: 'cover', kicker: '시험', title: '시험 표지' }, ...journeys, { type: 'outro', title: '끝', actions: ['share'] }],
+      ...over,
+    });
+  const usual: MealStoryScriptType['scenes'][number] = {
+    type: 'journey',
+    id: 'usual',
+    title: '흔한 하루',
+    basis: '어느 하루 · 예시',
+    limit,
+    stops: [
+      { label: '아침', time: '08:10', name: '소스 조금', sub: '집에서', value: sodium(80) },
+      { label: '점심', name: '소스 많이', value: sodium(150) },
+      { label: '저녁', name: '소스 더', value: sodium(100) },
+    ],
+  };
+  const journeys = (scenes: MealStorySceneType[]) => scenes.filter((s): s is Extract<MealStorySceneType, { type: 'journey' }> => s.type === 'journey');
+
+  it('정류장마다 값을 내고 차례로 더한다 — 쌓인 값·기준 대비 %·처음 넘는 곳·약 N배는 서버가 낸다. 옆 글 뒤에 가리킴의 양을 붙인다', () => {
+    const { story, issues } = resolveMealStory(days([usual]), foods, imageUrl);
+    expect(issues).toEqual([]);
+    const [day] = journeys(story.scenes);
+    expect(day!.limit).toMatchObject({ label: '하루 기준', figure: { value: 1000, unit: 'mg' } });
+    // 소스 100g 에 나트륨 600mg — 80g 480 · 150g 900 · 100g 600.
+    expect(day!.stops.map((s) => [s.figure.value, s.total, s.percent])).toEqual([
+      [480, 480, 48],
+      [900, 1380, 138],
+      [600, 1980, 198],
+    ]);
+    expect(day!.stops.map((s) => [s.label, s.time, s.sub])).toEqual([
+      ['아침', '08:10', '집에서 · 80g'],
+      ['점심', null, '150g'],
+      ['저녁', null, '100g'],
+    ]);
+    // 1,380 에서 처음 넘고(점심), 끝은 기준의 1.98배 → '약 2배'. 견줄 하루는 없다.
+    expect(day).toMatchObject({ crossAt: 1, multiple: 2, versus: null, basis: '어느 하루 · 예시' });
+    // 2.4배처럼 정수배로 말할 수 없으면 비운다(막대의 어림과 같은 규칙).
+    const odd = resolveMealStory(days([{ ...usual, stops: [usual.stops[0]!, { label: '점심', name: '소스', value: sodium(320) }] }]), foods, imageUrl);
+    expect(journeys(odd.story.scenes)[0]).toMatchObject({ crossAt: 1, multiple: null });
+    expect(journeys(odd.story.scenes)[0]!.stops[1]).toMatchObject({ total: 2400, percent: 240 });
+  });
+
+  it('끝까지 기준 안이면 넘는 곳도 배수도 없다 — 앞선 따라가기 장면의 합계와 견준다(이름으로 가리킨다)', () => {
+    const changed: MealStoryScriptType['scenes'][number] = {
+      type: 'journey',
+      title: '바꾼 하루',
+      basis: '다른 하루 · 예시',
+      limit,
+      stops: [
+        { label: '아침', name: '국수', value: { food: 'noodle', nutrient: 'sodiumMg', grams: 200 } },
+        { label: '점심', name: '소스', value: sodium(50) },
+      ],
+      versus: { journey: 'usual', label: '처음 하루' },
+    };
+    const { story, issues } = resolveMealStory(days([usual, changed]), foods, imageUrl);
+    expect(issues).toEqual([]);
+    const second = journeys(story.scenes)[1]!;
+    expect(second.stops.map((s) => [s.total, s.percent])).toEqual([
+      [10, 1],
+      [310, 31],
+    ]);
+    expect(second).toMatchObject({ crossAt: null, multiple: null, versus: { label: '처음 하루', total: 1980 } });
+    // 견줄 장면이 뒤에 있거나 없으면 가리킴 오류, 이름이 겹쳐도 오류.
+    expect(resolveMealStory(days([changed, usual]), foods, imageUrl).issues).toEqual([expect.stringContaining("견줄 따라가기 장면 'usual' 가 이 장면보다 앞에 없다")]);
+    expect(resolveMealStory(days([usual, usual]), foods, imageUrl).issues).toEqual([expect.stringContaining("따라가기 장면의 이름 'usual' 가 겹친다")]);
+  });
+
+  it('값을 모르거나 단위가 다른 정류장부터는 쌓인 값을 비운다(반쪽 합을 내지 않는다) — 섭취기준·내 기록은 더할 값이 아니다', () => {
+    const broken = resolveMealStory(
+      days([
+        {
+          ...usual,
+          stops: [
+            { label: '아침', name: '소스', value: sodium(80) },
+            { label: '점심', name: '허브', value: { food: 'herb', nutrient: 'sodiumMg', grams: 10 } },
+            { label: '저녁', name: '소스', value: sodium(100) },
+          ],
+        },
+      ]),
+      foods,
+      imageUrl,
+    );
+    const day = journeys(broken.story.scenes)[0]!;
+    expect(day.stops.map((s) => [s.figure.value, s.total, s.percent])).toEqual([
+      [480, 480, 48],
+      [null, null, null],
+      [600, null, null],
+    ]);
+    expect(day).toMatchObject({ crossAt: null, multiple: null });
+    expect(broken.issues).toEqual([expect.stringContaining('정류장 2: 허브 의 나트륨 값이 없다')]);
+
+    const mixed = resolveMealStory(
+      days([
+        {
+          ...usual,
+          stops: [
+            { label: '아침', name: '열량', value: { food: 'sauce', nutrient: 'kcal', grams: 100 } },
+            { label: '점심', name: '내 평균', value: { my: 'sodium' } },
+            { label: '저녁', name: '기준', value: { kdri: 'sodium' } },
+          ],
+        },
+      ]),
+      foods,
+      imageUrl,
+    );
+    expect(mixed.issues).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('정류장 1: 단위(kcal)가 기준(mg)과 다르다'),
+        expect.stringContaining('정류장 2: 더하는 값은 식품·음식·레시피·고정값으로 가리킨다'),
+        expect.stringContaining('정류장 3: 더하는 값은'),
+      ]),
+    );
+    expect(journeys(mixed.story.scenes)[0]!.stops.map((s) => s.total)).toEqual([null, null, null]);
+    // 기준을 내 기록으로 삼을 수도 없다(서버가 값을 모른다).
+    const myLimit = resolveMealStory(days([{ ...usual, limit: { label: '내 평균', value: { my: 'sodium' } } }]), foods, imageUrl);
+    expect(myLimit.issues).toEqual(expect.arrayContaining([expect.stringContaining('기준: 내 기록(my)은 기준으로 쓸 수 없다')]));
+  });
+
+  it('점검 — 노선도(route)만 그린다, 채우기 주제에는 못 쓴다, 예시임을 밝히지 않으면 경고. 더한 차례를 사람 확인 목록에 찍는다', () => {
+    const check = (script: MealStoryScriptType) => checkMealStory({ ...resolveMealStory(script, foods, imageUrl), script, dir: '/x' });
+    const ok = check(days([usual]));
+    expect(ok.errors).toEqual([]);
+    expect(ok.warnings).toEqual([]);
+    expect(ok.review).toEqual(
+      expect.arrayContaining([
+        "장면 2 '흔한 하루': 하루 기준 1,000mg — 아침 +480mg → 480mg(48%) · 점심 +900mg → 1,380mg(138%) · 저녁 +600mg → 1,980mg(198%) — 점심에 처음 넘는다 · 끝은 '약 2배'",
+      ]),
+    );
+    // 종이 오리기·칠판에는 따라가기 틀이 없고, 노선도에는 레시피 장면·막대·줄 세우기가 없다.
+    for (const look of ['paper', 'chalk'] as const) {
+      expect(check(days([usual], { look })).errors).toEqual([expect.stringContaining(`장면 2(journey): 그림체 '${look}' 는 이 장면을 그리지 못한다`)]);
+    }
+    expect(check(base({ look: 'route' })).errors).toEqual(
+      expect.arrayContaining([expect.stringContaining("장면 3(bars): 그림체 'route'"), expect.stringContaining('장면 4(step)'), expect.stringContaining('장면 5(nutrition)')]),
+    );
+    expect(check(days([usual], { topic: { nutrient: 'fiber', direction: 'increase' } })).errors).toEqual([expect.stringContaining('채우기(increase) 주제에는 쓰지 않는다')]);
+    expect(check(days([usual], { topic: { nutrient: 'sodium', direction: 'reduce' } })).errors).toEqual([]);
+    expect(check(days([{ ...usual, basis: '어느 직장인의 하루' }])).warnings).toEqual([expect.stringContaining("잣대에 '예시'라고 밝힌다")]);
+    // 영상 틀의 한도 — 정류장 이름이 길면 글씨가 작아진다. 글에 박힌 영양 값은 여기서도 막는다.
+    const long = check(days([{ ...usual, stops: [{ label: '아침', name: '이름이 꽤 긴 정류장 이름', value: sodium(80) }, usual.stops[1]!] }]));
+    expect(long.warnings).toEqual([expect.stringContaining('장면 2 정류장 1 이름')]);
+    expect(check(days([{ ...usual, stops: [{ label: '아침', name: '소스 480mg', value: sodium(80) }, usual.stops[1]!] }])).errors).toEqual([
+      expect.stringContaining('장면 2 정류장 1 이름'),
+    ]);
+  });
+
+  it('그림 표지의 이름 — 따라가기의 길(정류장·쌓인 값·기준)이 바뀌면 달라지고, 따라가기가 없는 편의 이름은 그대로다', () => {
+    const name = (script: MealStoryScriptType) => mealStoryPosterName(resolveMealStory(script, foods, imageUrl).story);
+    const a = name(days([usual]));
+    expect(name(days([usual]))).toBe(a);
+    expect(name(days([{ ...usual, stops: [usual.stops[0]!, { label: '점심', name: '소스', value: sodium(200) }] }]))).not.toBe(a);
+    // 덧말처럼 그림에 없는 것은 이름을 바꾸지 않는다.
+    expect(name(days([{ ...usual, note: '덧말' }]))).toBe(a);
+  });
+});
+
 describe('buildMealStoryFoods', () => {
   it('묶음은 제품 중앙값(같은 제품 두 번은 한 번) — 값을 적은 제품이 묶음보다 적으면 그 수를, 최소 수보다 적으면 값을 비운다', () => {
     const row = (name: string, per100: MealStoryPer100Type, category = '면류'): FoodRow => ({

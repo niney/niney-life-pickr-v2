@@ -69,6 +69,18 @@ const textFields = (s: LoadedMealStory): TextField[] => {
           add(`줄 ${k + 1} 양`, r.sub, true);
         });
         break;
+      case 'journey':
+        add('제목', sc.title);
+        add('잣대', sc.basis);
+        add('덧말', sc.note);
+        add('기준 이름', sc.limit.label, true);
+        add('견줄 하루 이름', sc.versus?.label);
+        sc.stops.forEach((st, k) => {
+          add(`정류장 ${k + 1} 때`, st.label);
+          add(`정류장 ${k + 1} 이름`, st.name, true);
+          add(`정류장 ${k + 1} 옆 글`, st.sub, true);
+        });
+        break;
       case 'list':
         add('제목', sc.title);
         add('덧말', sc.note);
@@ -120,6 +132,8 @@ const MOTION_LIMIT = {
   ingredients: 9,
   /** 줄 세우기의 이름 + 옆 글 — 막대 위 한 줄에 값 쪽지 왼쪽까지(웹 motion/layout.ts 의 lineupLayout). */
   lineupLabelUnits: 15,
+  /** 따라가기 정류장 카드의 이름 — 큰 글씨 한 줄(웹 motion/route/routeLayout.ts 의 JOURNEY.nameSize·카드 너비). */
+  journeyNameUnits: 9,
 } as const;
 
 const textUnits = (text: string): number =>
@@ -131,8 +145,15 @@ export const motionLimitWarnings = (s: LoadedMealStory): string[] => {
   s.script.scenes.forEach((sc, i) => {
     const w = `장면 ${i + 1}`;
     // 표지·마무리는 큰 카드라 세 줄도 괜찮다 — 머리 제목 띠를 쓰는 장면만.
-    if ((sc.type === 'stat' || sc.type === 'bars' || sc.type === 'lineup' || sc.type === 'list' || sc.type === 'nutrition') && textUnits(sc.title) > MOTION_LIMIT.headingUnits) {
+    if ((sc.type === 'stat' || sc.type === 'bars' || sc.type === 'lineup' || sc.type === 'journey' || sc.type === 'list' || sc.type === 'nutrition') && textUnits(sc.title) > MOTION_LIMIT.headingUnits) {
       out.push(`${w} 제목: '${sc.title}' — 영상에서 세 줄이 되어 글씨가 작아진다(두 줄은 한글 약 16자까지)`);
+    }
+    if (sc.type === 'journey') {
+      sc.stops.forEach((st, k) => {
+        if (textUnits(st.name) > MOTION_LIMIT.journeyNameUnits) {
+          out.push(`${w} 정류장 ${k + 1} 이름: '${st.name}' — 영상에서 이름 글씨가 작아진다(한글 약 ${MOTION_LIMIT.journeyNameUnits}자까지)`);
+        }
+      });
     }
     if (sc.type === 'bars') {
       sc.bars.forEach((b, k) => {
@@ -209,13 +230,19 @@ export const checkMealStory = (
   }
 
   const scenes = s.script.scenes;
-  // 그림체가 못 그리는 장면 — 칠판 메뉴판에는 레시피 장면이 없다(웹은 그 장면만 종이 오리기로 그려 섞여 보인다).
-  const drawable = MEAL_STORY_LOOK_SCENES[s.script.look ?? 'paper'];
-  if (drawable) {
-    scenes.forEach((sc, i) => {
-      if (!drawable.includes(sc.type)) errors.push(`장면 ${i + 1}(${sc.type}): 그림체 '${s.script.look}' 는 이 장면을 그리지 못한다(${drawable.join('·')} 만)`);
-    });
-  }
+  // 그림체가 못 그리는 장면 — 칠판 메뉴판·노선도에는 레시피 장면이 없고, 따라가기는 노선도에만 있다(웹은 그 장면만 다른
+  // 그림체로 그려 섞여 보인다).
+  const look = s.script.look ?? 'paper';
+  const drawable = MEAL_STORY_LOOK_SCENES[look];
+  scenes.forEach((sc, i) => {
+    if (!drawable.includes(sc.type)) errors.push(`장면 ${i + 1}(${sc.type}): 그림체 '${look}' 는 이 장면을 그리지 못한다(${drawable.join('·')} 만)`);
+  });
+  // 따라가기 — 쌓인 값이 기준을 넘는 순간을 빨갛게 그리는 장면이라 줄이기 주제에만 맞고, 지어낸 하루라 예시임을 밝혀야 한다.
+  scenes.forEach((sc, i) => {
+    if (sc.type !== 'journey') return;
+    if (s.script.topic?.direction === 'increase') errors.push(`장면 ${i + 1}(journey): 따라가기는 기준을 넘는 순간을 빨갛게 그린다 — 채우기(increase) 주제에는 쓰지 않는다`);
+    if (!sc.basis.includes('예시')) warnings.push(`장면 ${i + 1} 잣대: '${sc.basis}' — 따라가기는 지어낸 하루다. 잣대에 '예시'라고 밝힌다`);
+  });
   if (scenes[0]?.type !== 'cover') warnings.push('첫 장면은 표지(cover)가 좋다');
   if (scenes[scenes.length - 1]?.type !== 'outro') warnings.push('마지막 장면은 마무리(outro)가 좋다');
   if (scenes.length > 13) warnings.push(`장면이 ${scenes.length}장 — 13장 안쪽을 권한다(영상 약 80초)`);
@@ -292,6 +319,18 @@ export const checkMealStory = (
     const ratio = (low.figure.value ?? 0) > 0 ? (high.figure.value ?? 0) / (low.figure.value ?? 1) : null;
     review.push(
       `장면 ${i + 1} '${sc.title}': 가장 작은 값 ${low.label} ${low.figure.value}${low.figure.unit} · 가장 큰 값 ${high.label} ${high.figure.value}${high.figure.unit}${ratio === null ? '' : ` (약 ${ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10}배)`} — 제목·덧말의 말과 맞는지 본다`,
+    );
+  }
+
+  // 사람 확인 목록 — 따라가기는 서버가 더한 값·기준 대비 %·처음 넘는 곳·'약 N배'를 화면이 말로 옮긴다. 더한 차례를 찍어 맞춰 보게 한다.
+  for (const [i, sc] of s.story.scenes.entries()) {
+    if (sc.type !== 'journey') continue;
+    const unit = sc.limit.figure.unit;
+    const amount = (v: number | null): string => (v === null ? '값 없음' : `${v.toLocaleString('ko-KR')}${unit}`);
+    const path = sc.stops.map((st) => `${st.label} +${amount(st.figure.value)} → ${amount(st.total)}${st.percent === null ? '' : `(${st.percent}%)`}`).join(' · ');
+    const cross = sc.crossAt === null ? '끝까지 기준 안' : `${sc.stops[sc.crossAt]?.label}에 처음 넘는다`;
+    review.push(
+      `장면 ${i + 1} '${sc.title}': ${sc.limit.label} ${amount(sc.limit.figure.value)} — ${path} — ${cross}${sc.multiple === null ? '' : ` · 끝은 '약 ${sc.multiple}배'`}${sc.versus ? ` · 견주는 하루 '${sc.versus.label}' ${amount(sc.versus.total)}` : ''}`,
     );
   }
 

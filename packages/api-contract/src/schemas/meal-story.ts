@@ -243,6 +243,41 @@ export const MealStoryScene = z.discriminatedUnion('type', [
     ),
     note: z.string().nullable(),
   }),
+  // 따라가기(2026-11-26) — 끼니(정류장)를 차례로 더해 가며 기준을 어디서 넘는지 보인다. 막대·줄 세우기는 견주고, 이것은 쌓는다.
+  // 지어낸 하루를 따라가는 장면이라 잣대(basis)가 예시임을 밝힌다. 영상은 노선도 그림체(look route)만 그린다.
+  z.object({
+    type: z.literal('journey'),
+    title: z.string(),
+    // 누구의 어떤 하루인지('어느 직장인의 하루 · 예시') — 제목 아래 한 줄.
+    basis: z.string(),
+    // 넘지 않으려는 기준(하루 기준) — 길 위에 금을 긋는다. label 은 한 줄 말에도 쓴다('점심에 하루 기준을 넘었어요').
+    limit: z.object({ label: z.string(), figure: MealStoryFigure }),
+    stops: z.array(
+      z.object({
+        // 언제('아침') — 한 줄 말에도 쓴다.
+        label: z.string(),
+        // 시각('08:10'). 없으면 null.
+        time: z.string().nullable(),
+        // 무엇을('김밥 한 줄').
+        name: z.string(),
+        // 옆 글('편의점 · 250g'). 없으면 null.
+        sub: z.string().nullable(),
+        // 이 정류장에서 더해지는 값.
+        figure: MealStoryFigure,
+        // 여기까지 쌓인 값 — 서버가 화면에 보이는 값(반올림한 것)들을 더한다. 여기까지 하나라도 값을 모르면 null.
+        total: z.number().nullable(),
+        // 쌓인 값이 기준의 몇 %인지(반올림) — 쌓인 값이나 기준을 모르면 null.
+        percent: z.number().int().nullable(),
+      }),
+    ),
+    // 쌓인 값이 기준을 처음 넘는 정류장의 차례(0부터). 끝까지 안 넘거나 값을 모르면 null.
+    crossAt: z.number().int().nullable(),
+    // 끝까지 쌓인 값이 기준의 '약 N배'로 말해도 될 때(N ≥ 2, 서버 어림 — 실제 비와 15% 넘게 벗어나면 null).
+    multiple: z.number().int().nullable(),
+    // 견줄 다른 하루(이 편의 앞선 따라가기 장면)의 합계 — 같은 길이 잣대로 그리고 그 끝을 흐리게 보인다. 없으면 null.
+    versus: z.object({ label: z.string(), total: z.number() }).nullable(),
+    note: z.string().nullable(),
+  }),
   z.object({
     type: z.literal('list'),
     title: z.string(),
@@ -289,9 +324,10 @@ export const MealStorySourceRef = z.object({
 
 /**
  * 영상의 그림체(2026-11-13) — paper = 종이 오리기(기본), chalk = 칠판 메뉴판(식당 칠판에 분필로 쓴 메뉴판 — 메뉴를 줄 세워
- * 고르는 편). 영상으로 보기만 달라지고 글로 보기·목록은 같다. chalk 는 레시피 장면(재료·만드는 법·영양정보)을 그리지 않는다.
+ * 고르는 편), route = 노선도(2026-11-26 — 밝은 바탕의 노선·역명판, 끼니를 따라가며 더하는 편). 영상으로 보기만 달라지고
+ * 글로 보기·목록은 같다. chalk·route 는 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만 그린다.
  */
-export const MealStoryLook = z.enum(['paper', 'chalk']);
+export const MealStoryLook = z.enum(['paper', 'chalk', 'route']);
 export type MealStoryLookType = z.infer<typeof MealStoryLook>;
 
 export const MealStory = z.object({

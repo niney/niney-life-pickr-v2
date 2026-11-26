@@ -123,6 +123,44 @@ export const MealStoryScriptScene = z.discriminatedUnion('type', [
       note: text(60).optional(),
     })
     .strict(),
+  // 따라가기 — 끼니(정류장) 둘~넷을 차례로 더해 가며 기준(limit)을 어디서 넘는지 보인다. 원고는 정류장마다 값을 가리키기만 하고,
+  // 쌓인 값·기준 대비 %·처음 넘는 곳·'약 N배'는 서버가 낸다(resolve). 영상은 노선도(look route)만 그린다.
+  z
+    .object({
+      type: z.literal('journey'),
+      // 다른 따라가기 장면이 견줄 때 부르는 이름(그 장면의 versus.journey).
+      id: Id.optional(),
+      title: text(32),
+      // 누구의 어떤 하루인지 — 지어낸 예시임을 밝힌다('어느 직장인의 하루 · 예시').
+      basis: text(24),
+      // 넘지 않으려는 기준 — 이름은 한 줄 말에 들어간다('점심에 하루 기준을 넘었어요'). 값은 섭취기준(kdri)이나 출처 있는 고정값.
+      // 이름은 여덟 자까지 — 영상에서 길 왼쪽의 좁은 자리에 두 줄로 들어간다.
+      limit: z.object({ label: text(8), value: MealStoryValueRef }).strict(),
+      stops: z
+        .array(
+          z
+            .object({
+              // 언제('아침' — '아침까지 하루 기준의 49%').
+              label: text(6),
+              time: z
+                .string()
+                .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM')
+                .optional(),
+              // 무엇을('김밥 한 줄').
+              name: text(14),
+              // 옆 글('편의점 한 줄') — 양은 서버가 가리킴에서 붙인다(식품 250g · 한 그릇 400g).
+              sub: text(12).optional(),
+              value: MealStoryValueRef,
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(4),
+      // 견줄 다른 하루 — 이 장면보다 앞에 있는 따라가기 장면의 id. 같은 길이 잣대로 그리고 그 하루의 끝을 흐리게 보인다.
+      versus: z.object({ journey: Id, label: text(10) }).strict().optional(),
+      note: text(90).optional(),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('list'),
@@ -269,7 +307,8 @@ export const MealStoryScript = z
     title: text(32),
     summary: text(90),
     topic: MealStoryTopic.strict().optional(),
-    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)는 레시피 장면을 못 그린다(점검이 막는다).
+    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)는 레시피 장면을 못 그리고, 따라가기 장면은
+    // route 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES).
     look: MealStoryLook.optional(),
     publishedAt: DateString,
     reviewedAt: DateString.nullable(),
