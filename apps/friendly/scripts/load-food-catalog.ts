@@ -45,7 +45,7 @@ import {
   fetchAllMfdsRecipes,
 } from '../src/modules/food/food-api.adapter.js';
 import { FoodClassifyService } from '../src/modules/food/food-classify.service.js';
-import { curatedSeeds } from '../src/modules/food/food-curated-seeds.js';
+import { curatedOverrideNames, curatedSeeds } from '../src/modules/food/food-curated-seeds.js';
 import { normalizeMfdsRawRows, rawFileRowsToRecords } from '../src/modules/food/food-raw-import.js';
 import { looseNutrientHeader, type NutrientsPer100g } from '../src/modules/food/food-nutrients.js';
 import { pickRdaSheet, rdaCompositionFromTable, rdaLookup } from '../src/modules/food/food-rda-import.js';
@@ -236,8 +236,18 @@ const runRaw = async (): Promise<void> => {
 
 const runCurated = async (): Promise<void> => {
   const seeds = curatedSeeds();
-  console.log(`\n[curated] 내장 표 ${seeds.length}건`);
-  await upsert('curated', seeds);
+  // 공공 데이터의 대표값이 어긋난 이름(우유 — 가공유가 섞인 값)은 내장 값으로 덮는다. 나머지는 다른 출처처럼 빈 칸만.
+  const overrides = curatedOverrideNames();
+  const fix = seeds.filter((s) => overrides.has(s.name));
+  console.log(`\n[curated] 내장 표 ${seeds.length}건${fix.length > 0 ? ` (값 바로잡기 ${fix.length}건: ${fix.map((s) => s.name).join('·')})` : ''}`);
+  await upsert('curated', seeds.filter((s) => !overrides.has(s.name)));
+  if (fix.length === 0) return;
+  if (DRY_RUN) {
+    console.log(`  (--dry-run) 바로잡을 시드:`, fix);
+    return;
+  }
+  const r = await upsertFoodSeeds(prisma, fix, { refreshNutrition: true });
+  console.log(`  [curated 바로잡기] 신규 ${r.inserted} / 갱신 ${r.updated} / 건너뜀 ${r.skipped}`);
 };
 
 const runRecipe = async (): Promise<void> => {

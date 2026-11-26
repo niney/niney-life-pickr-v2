@@ -8,16 +8,47 @@
 // servingG 는 병·잔 기준 용량(ml)이다. 판정 규칙상 servingG > 100 이어야 '1인분' 등급이 되므로
 // 캔·잔 단위가 있는 것만 채우고, 나머지는 100ml당으로만 보인다.
 
+//
+// 유제품(2026-11-27)은 사정이 다르다 — 공공 데이터에 있기는 한데 값이 어긋난다. 음식 DB 의 '우유'는 가공유(딸기·초코…)가
+// 섞인 대표값이라 1인분 100g·칼슘 71mg 이고(흰 우유 한 컵은 200ml·칼슘 236mg), '요구르트(호상·액상)'·'치즈'는 칼슘 열이
+// 비어 있어 유제품을 기록해도 칼슘이 거의 안 올랐다(식단 통계가 '유제품 0번 → 칼슘 부족'이라고 말하는데 먹어도 그대로).
+// 값은 국가표준식품성분표 10개정판(DB 10.4, 농촌진흥청)의 '우유'·'요구르트, 호상, 플레인'·'요구르트, 액상'·'치즈, 체다',
+// 우유의 콜레스테롤만 같은 원본의 원재료 표준데이터(15100065). 우유는 값을 바로잡고(override), 요구르트(호상·액상)·치즈는
+// 열량·1인분은 그대로 두고 빈 무기질·비타민 칸만 채운다(치즈 1인분은 외식 메뉴 열량 추정이 쓰고 있어 건드리지 않는다).
+
+import type { FoodDishTypeType, FoodMainIngredientType } from '@repo/api-contract';
 import type { FoodSeed } from './food-import.service.js';
+import type { NutrientsPer100g } from './food-nutrients.js';
 
 interface Curated {
   name: string;
   aliases: string[];
-  per100: number;
+  /** 100g(100ml)당 열량. 없으면 열량·1인분은 건드리지 않고 nutrients 의 빈 칸만 보탠다. */
+  per100?: number;
   /** 병·잔 용량(ml). 없으면 100ml당만. */
   serving?: number;
   category: string;
+  /** 100g(100ml)당 영양소 — serving 이 있으면 1인분 탄단지·나트륨·당류도 여기서 환산한다. */
+  nutrients?: NutrientsPer100g;
+  dishType?: FoodDishTypeType;
+  mainIngredient?: FoodMainIngredientType;
+  /** 공공 데이터가 먼저 넣어 둔 값을 이 값으로 바로잡는다 — 적재가 이 이름만 덮어쓴다(curatedOverrideNames). */
+  override?: boolean;
 }
+
+// 유제품의 무기질·비타민(100g당) — 열량·탄단지 없이 빈 칸 채우기에도 쓴다.
+const PLAIN_YOGURT_MICROS: NutrientsPer100g = {
+  fiberG: 1, calciumMg: 136, ironMg: 0.03, magnesiumMg: 13, phosphorusMg: 105, potassiumMg: 176, zincMg: 0.5,
+  vitaminAUg: 59, vitaminDUg: 0, thiaminMg: 0.021, riboflavinMg: 0.145, niacinMg: 0.148, vitaminCMg: 2.56, folateUg: 11,
+};
+const DRINK_YOGURT_MICROS: NutrientsPer100g = {
+  fiberG: 0.6, calciumMg: 45, ironMg: 0.02, magnesiumMg: 4, phosphorusMg: 33, potassiumMg: 60, zincMg: 0.11,
+  vitaminAUg: 0, vitaminDUg: 0, thiaminMg: 0.015, riboflavinMg: 0.064, niacinMg: 0.02, vitaminCMg: 0.46, folateUg: 26,
+};
+const CHEDDAR_MICROS: NutrientsPer100g = {
+  fiberG: 0, calciumMg: 626, ironMg: 0.09, magnesiumMg: 22, phosphorusMg: 857, potassiumMg: 62, zincMg: 2.37,
+  vitaminAUg: 80, vitaminDUg: 0, thiaminMg: 0.059, riboflavinMg: 0.17, niacinMg: 0.079, vitaminCMg: 0.07, folateUg: 41,
+};
 
 const CURATED: Curated[] = [
   // ── 주류(100ml당) ──
@@ -55,29 +86,65 @@ const CURATED: Curated[] = [
   { name: '카페라떼', per100: 45, serving: 350, category: '음료', aliases: ['라떼', '아이스라떼', '카페라테', '라테', '아이스카페라떼'] },
   // ── 밥·기본(100g당) ──
   { name: '공기밥', per100: 166, serving: 210, category: '밥', aliases: ['공깃밥', '밥', '밥추가', '공기밥추가', '공깃밥추가', '흰밥', '흰쌀밥', '백미밥', '쌀밥한공기', '밥한공기', '즉석밥', '햇반'] },
+  // ── 유제품(100g당, 국가표준식품성분표 10개정판) ──
+  {
+    name: '우유', per100: 67, serving: 200, category: '유제품', dishType: 'dairy', mainIngredient: 'dairy', override: true,
+    aliases: ['흰우유', '우유한컵', '우유한잔'],
+    nutrients: {
+      proteinG: 3.09, fatG: 3.85, carbG: 4.86, sugarG: 4.81, sodiumMg: 40, saturatedFatG: 2.17, cholesterolMg: 10.13,
+      fiberG: 0, calciumMg: 118, ironMg: 0.03, magnesiumMg: 10, phosphorusMg: 104, potassiumMg: 162, zincMg: 0.35,
+      vitaminAUg: 55, vitaminDUg: 0, thiaminMg: 0.021, riboflavinMg: 0.145, niacinMg: 0.301, vitaminCMg: 0.79, folateUg: 5,
+    },
+  },
+  {
+    // 떠먹는 플레인 요거트 한 컵(약 100g).
+    name: '요거트', per100: 86, serving: 100, category: '유제품', dishType: 'dairy', mainIngredient: 'dairy',
+    aliases: ['플레인요거트', '떠먹는요거트', '떠먹는요구르트', '요플레'],
+    nutrients: { proteinG: 4.53, fatG: 3.21, carbG: 9.69, sugarG: 8.51, sodiumMg: 56, saturatedFatG: 1.99, ...PLAIN_YOGURT_MICROS },
+  },
+  {
+    // 마시는 요구르트 한 병(150ml). 외식 어휘의 '요구르트' 행이 값 없이 먼저 있으면 그 빈 칸을 채운다.
+    name: '요구르트', per100: 65, serving: 150, category: '유제품', dishType: 'dairy', mainIngredient: 'dairy',
+    aliases: ['마시는요구르트', '야쿠르트'],
+    nutrients: { proteinG: 1.29, fatG: 0.02, carbG: 15.23, sugarG: 12.49, sodiumMg: 17, saturatedFatG: 0.02, ...DRINK_YOGURT_MICROS },
+  },
+  // 아래 셋은 음식 DB 행에 열량·1인분이 이미 있다 — 빈 무기질·비타민 칸만 채운다(per100 없음).
+  { name: '요구르트(호상)', category: '유제품', aliases: [], nutrients: PLAIN_YOGURT_MICROS },
+  { name: '요구르트(액상)', category: '유제품', aliases: [], nutrients: DRINK_YOGURT_MICROS },
+  { name: '치즈', category: '유제품', aliases: [], nutrients: CHEDDAR_MICROS },
 ];
+
+const round1 = (v: number): number => Math.round(v * 10) / 10;
+// 1인분 값 — 100g당 값이 있는 것만(없으면 모름).
+const perServing = (per100: number | undefined, serving: number): number | null =>
+  per100 === undefined ? null : round1((per100 * serving) / 100);
+
+/** 적재가 기존 값을 덮어써야 하는 이름(override) — 나머지는 다른 출처처럼 빈 칸만 채운다. */
+export const curatedOverrideNames = (): Set<string> => new Set(CURATED.filter((c) => c.override).map((c) => c.name));
 
 export const curatedSeeds = (): FoodSeed[] =>
   CURATED.map((c) => ({
     name: c.name,
     repName: c.name,
     aliases: c.aliases,
-    dishType: null,
-    mainIngredient: null,
+    dishType: c.dishType ?? null,
+    mainIngredient: c.mainIngredient ?? null,
     cuisine: null,
     ingredients: null,
     servingG: c.serving ?? null,
-    nutrition: c.serving
-      ? {
-          kcal: Math.round((c.per100 * c.serving) / 100),
-          carbG: null,
-          proteinG: null,
-          fatG: null,
-          sodiumMg: null,
-          sugarG: null,
-        }
-      : null,
-    kcalPer100g: c.per100,
+    nutrition:
+      c.serving && c.per100 !== undefined
+        ? {
+            kcal: Math.round((c.per100 * c.serving) / 100),
+            carbG: perServing(c.nutrients?.carbG, c.serving),
+            proteinG: perServing(c.nutrients?.proteinG, c.serving),
+            fatG: perServing(c.nutrients?.fatG, c.serving),
+            sodiumMg: perServing(c.nutrients?.sodiumMg, c.serving),
+            sugarG: perServing(c.nutrients?.sugarG, c.serving),
+          }
+        : null,
+    kcalPer100g: c.per100 ?? null,
+    nutrientsPer100g: c.nutrients ?? null,
     source: 'curated',
     sourceId: `curated:${c.name}`,
     sourceCategory: c.category,

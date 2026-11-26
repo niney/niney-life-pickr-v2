@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeTerm } from '../../lib/text.js';
-import { curatedSeeds } from './food-curated-seeds.js';
+import { curatedOverrideNames, curatedSeeds } from './food-curated-seeds.js';
 import { normalizeMfdsRawRows, rawFileRowsToRecords } from './food-raw-import.js';
 
 const HEADER = [`${String.fromCharCode(0xfeff)}식품코드`, '식품명', '식품대분류명', '대표식품명', '에너지(kcal)'];
@@ -146,6 +146,28 @@ describe('curatedSeeds', () => {
     expect(soju).toMatchObject({ servingG: 360, kcalPer100g: 113, source: 'curated' });
     expect(soju.nutrition?.kcal).toBe(407);
     expect(soju.aliases).toContain('참이슬');
+  });
+
+  it('우유는 흰 우유 한 컵(200ml) 값으로 바로잡고, 요구르트·치즈는 열량 없이 빈 무기질 칸만 채운다', () => {
+    const seeds = curatedSeeds();
+    const milk = seeds.find((s) => s.name === '우유')!;
+    expect(milk).toMatchObject({ servingG: 200, kcalPer100g: 67, dishType: 'dairy', mainIngredient: 'dairy' });
+    // 1인분 값은 100g당 값을 한 컵으로 환산한다 — 칼슘은 100g당 118mg 그대로 둔다(영양소 점검이 먹은 양으로 곱한다).
+    expect(milk.nutrition).toEqual({ kcal: 134, carbG: 9.7, proteinG: 6.2, fatG: 7.7, sodiumMg: 80, sugarG: 9.6 });
+    expect(milk.nutrientsPer100g?.calciumMg).toBe(118);
+    expect([...curatedOverrideNames()]).toEqual(['우유']);
+
+    for (const name of ['요구르트(호상)', '요구르트(액상)', '치즈']) {
+      const s = seeds.find((x) => x.name === name)!;
+      expect(s.nutrition, name).toBeNull();
+      expect(s.kcalPer100g, name).toBeNull();
+      expect(s.servingG, name).toBeNull();
+      expect(s.nutrientsPer100g?.calciumMg, name).toBeGreaterThan(0);
+      // 열량이 다른 행에 붙으니 탄단지(열량 구성)는 싣지 않는다.
+      expect(s.nutrientsPer100g?.carbG, name).toBeUndefined();
+    }
+    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품은 그 분류가 아니다.
+    expect(new Set(seeds.filter((s) => s.nutrientsPer100g).map((s) => s.sourceCategory))).toEqual(new Set(['유제품']));
   });
 });
 
