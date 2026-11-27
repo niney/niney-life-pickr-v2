@@ -48,6 +48,7 @@
     "probe:meal-recommend-variants": "tsx --env-file=.env scripts/probe-meal-recommend-variants.ts",
     "probe:meal-settings": "tsx --env-file=.env scripts/probe-meal-settings.ts",
     "probe:meal-models": "tsx --env-file=.env scripts/probe-meal-models.ts",
+    "probe:meal-pipelines": "tsx --env-file=.env scripts/probe-meal-pipelines.ts",
     "probe:meal-nutrition": "tsx --env-file=.env scripts/probe-meal-nutrition.ts",
     "probe:nutrition-coverage": "tsx --env-file=.env scripts/probe-nutrition-coverage.ts",
     "link:food-nutrients": "tsx --env-file=.env scripts/link-food-nutrients.ts",
