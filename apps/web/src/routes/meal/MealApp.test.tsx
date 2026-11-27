@@ -468,7 +468,10 @@ describe('MealHomePage — 식단 홈', () => {
     const previous = (rows: unknown[], status = 'ok') => ({ status, rows });
     const asked: string[] = [];
     // 직전 2주 응답만 갈아 끼운다 — 최근 30일 식단 조회(끝이 오늘)는 기본 응답 그대로.
-    const withPrevious = (respond: () => unknown, dietResponse: () => unknown = () => diet()) =>
+    const withPrevious = (
+      respond: () => Record<string, unknown>,
+      dietResponse: () => Record<string, unknown> = () => diet(),
+    ) =>
       http.get(STATS_NUTRIENTS_URL, ({ request }) => {
         if (isDietQuery(request)) return HttpResponse.json(dietResponse());
         asked.push(new URL(request.url).search);
