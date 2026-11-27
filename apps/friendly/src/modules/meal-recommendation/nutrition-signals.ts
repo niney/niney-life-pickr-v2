@@ -99,9 +99,10 @@ export const isSoupLike = (c: { dishType: string | null; nameNorm: string }): bo
 
 /**
  * 나트륨이 많은 사람에게 짠 후보 — 1인분 나트륨 1,500mg 이상이거나 국물 요리. 이런 후보는 부족 영양소를 채운다는 근거로 쓰지
- * 않는다(가점·보충 태그·이유의 영양 주장). 영양 탭의 한 끼 제안도 같은 사람에게 국물 요리를 뺀다.
+ * 않는다(가점·보충 태그·이유의 영양 주장). 영양 탭의 한 끼 제안도 같은 사람에게 국물 요리를 뺀다. 추천 세트에는 하나까지만
+ * 들어간다(meal-recommendation.service applySetRules·폴백).
  */
-const isSaltyFor = (
+export const isSaltyFor = (
   c: { dishType?: string | null; nameNorm?: string; sodiumMg?: number | null },
   s: NutritionSignals,
 ): boolean =>

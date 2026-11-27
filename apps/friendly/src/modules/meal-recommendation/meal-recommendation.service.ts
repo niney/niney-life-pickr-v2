@@ -58,7 +58,7 @@ import {
 } from './meal-recommendation.prompts.js';
 import {
   NUTRITION_SIGNAL_DAYS,
-  isSoupLike,
+  isSaltyFor,
   nutritionSignalsFrom,
   nutritionSignalsKey,
   recommendationSides,
@@ -465,8 +465,14 @@ export class MealRecommendationService {
         });
         const parsed = parseRecommendationOutput(res.text);
         if (parsed) {
-          items = mapLlmItems(parsed.items, scored, nutrition);
-          summary = summaryWithoutUnsupportedClaims(parsed.summary.trim(), items, scored, nutrition);
+          const picked = mapLlmItems(parsed.items, scored, nutrition);
+          items = applySetRules(picked, scored, nutrition);
+          // 뺀 것이 있으면 총평도 버린다(아래 기본 문장으로) — 총평은 고른 세트 전체를 두고 쓴 말이라, 칠리새우를 뺐는데
+          // "생선·새우 요리를 섞어"가 남았다(실측). 이름이 그대로 나오지 않아 문장만 골라 지울 수 없다.
+          summary =
+            items.length < picked.length
+              ? ''
+              : summaryWithoutUnsupportedClaims(parsed.summary.trim(), items, scored, nutrition);
           if (items.length > 0) status = 'done';
           if (items.length > 0 && !summary) summary = '최근 식단과 겹치지 않는 쪽으로 골랐어요.';
         }
@@ -501,9 +507,7 @@ export class MealRecommendationService {
       const taken = new Set(items.map((i) => normalizeTerm(i.name)));
       const chosen = scored.filter((c) => taken.has(c.nameNorm));
       // 나트륨이 많은 사람에겐 대안이 있으면 국물·짠 음식(1인분 1,500mg 이상)을 고르지 않는다.
-      const avoid = nutrition?.sodiumHigh
-        ? (c: ScoredCandidate): boolean => isSoupLike(c) || (c.sodiumMg ?? 0) >= 1500
-        : undefined;
+      const avoid = nutrition?.sodiumHigh ? (c: ScoredCandidate): boolean => isSaltyFor(c, nutrition) : undefined;
       for (const c of pickFallback(scored, profile.recentFoods, PICK_MIN - items.length, chosen, avoid)) {
         items.push(toItem(c, fallbackReason(c)));
       }
@@ -911,10 +915,42 @@ const toItem = (c: ScoredCandidate, reason: string): MealRecommendationItemType 
   nutritionFrom: c.nutritionFrom ?? null,
 });
 
+const FRIED_DISH_TYPE = 'fried';
+
+/**
+ * 세트 규칙 — 모델이 고른 순서는 그대로 두고, 규칙을 넘긴 뒤쪽 항목만 뺀다. 프롬프트에도 있는 말이지만("같은 조리형태로 몰지
+ * 말 것", "국물·짠 음식은 많아야 하나") 모델은 가끔 어긴다 — 튀김을 자주 먹는 사람의 점심 세 번 중 두 번이 치킨·탕수육을 함께
+ * 냈다(2026-11-27 처리 방식 프로빙: 24세트 중 2 → 0. 다른 모델에게 검수시켜도 0 이지만 호출이 하나 늘고 멀쩡한 세트 11개를
+ * 바꿨다 — docs/PLAN-meal-web-redesign.md).
+ *  · 튀김은 한 세트에 하나.
+ *  · 나트륨이 많은 사람에게 국물·짠 음식(isSaltyFor)은 하나.
+ * 셋에 못 미치게 되면 호출부의 폴백이 채운다(pickFallback 도 둘째 튀김·짠 음식을 피한다).
+ */
+export const applySetRules = <T extends { name: string }>(
+  items: readonly T[],
+  pool: readonly Pick<ScoredCandidate, 'nameNorm' | 'dishType' | 'sodiumMg'>[],
+  nutrition: NutritionSignals | null,
+): T[] => {
+  const byNorm = new Map(pool.map((c) => [c.nameNorm, c]));
+  let fried = 0;
+  let salty = 0;
+  return items.filter((it) => {
+    const c = byNorm.get(normalizeTerm(it.name));
+    if (!c) return true;
+    const isFried = c.dishType === FRIED_DISH_TYPE;
+    const isSalty = nutrition !== null && isSaltyFor(c, nutrition);
+    if ((isFried && fried >= 1) || (isSalty && salty >= 1)) return false;
+    if (isFried) fried += 1;
+    if (isSalty) salty += 1;
+    return true;
+  });
+};
+
 /**
  * LLM 없이 고를 때(미설정·실패·모자람) — 점수 순으로 고르되, 최근 7일에 먹은 음식과 이미 고른 것과 조리형태·주재료가 겹치는
  * 후보는 대안이 있으면 건너뛴다(조건을 하나씩 풀며 채운다). 점수 상위만 자르면 취향(자주 먹음) 점수가 큰 단골이 위로 와,
  * LLM 이 실패하자 나흘 전에 먹은 치킨·최근 최다 제육볶음·국물 요리를 그대로 골랐다(2026-11-07 실측).
+ * 튀김은 조리형태 겹침을 푸는 단계에서도 둘째를 고르지 않는다(세트 규칙 — applySetRules 와 같은 기준).
  */
 export const pickFallback = <T extends Pick<ScoredCandidate, 'nameNorm' | 'dishType' | 'mainIngredient'>>(
   scored: readonly T[],
@@ -932,7 +968,7 @@ export const pickFallback = <T extends Pick<ScoredCandidate, 'nameNorm' | 'dishT
   const fresh = (c: T): boolean => !recent.has(c.nameNorm);
   const newDish = (c: T): boolean => !c.dishType || !dishes.has(c.dishType);
   const newIngredient = (c: T): boolean => !c.mainIngredient || !ingredients.has(c.mainIngredient);
-  const wanted = (c: T): boolean => !avoid?.(c);
+  const wanted = (c: T): boolean => !avoid?.(c) && !(c.dishType === FRIED_DISH_TYPE && dishes.has(FRIED_DISH_TYPE));
   const passes: ((c: T) => boolean)[] = [
     (c) => wanted(c) && fresh(c) && newDish(c) && newIngredient(c),
     (c) => wanted(c) && fresh(c) && newDish(c),

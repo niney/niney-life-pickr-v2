@@ -42,6 +42,7 @@ import {
 } from './meal-pattern.service.js';
 import {
   MealRecommendationService,
+  applySetRules,
   mapLlmItems,
   parseRecommendationOutput,
   pickFallback,
@@ -875,6 +876,34 @@ describe('영양 보정·폴백(2026-11-07)', () => {
     ).toEqual(['오징어볶음']);
     // 대안이 모자라면 조건을 하나씩 풀어 채운다.
     expect(pickFallback(scored.slice(0, 2), ['치킨'], 3).map((x) => x.nameNorm)).toEqual(['제육볶음', '치킨']);
+    // 튀김은 조리형태 겹침을 푸는 단계에서도 둘째를 건너뛴다(탕수육 대신 오징어볶음) — 다른 대안이 없을 때만 고른다.
+    const fried = [c('치킨', 'fried', 'chicken'), c('탕수육', 'fried', 'pork'), c('제육볶음', 'stir_fry', 'pork')];
+    expect(pickFallback([...fried, c('오징어볶음', 'stir_fry', 'seafood')], [], 3).map((x) => x.nameNorm)).toEqual([
+      '치킨',
+      '제육볶음',
+      '오징어볶음',
+    ]);
+    expect(pickFallback(fried, [], 3).map((x) => x.nameNorm)).toEqual(['치킨', '제육볶음', '탕수육']);
+  });
+
+  it('세트 규칙 — 튀김은 하나, 나트륨이 많은 사람에게 국물·짠 음식도 하나(모델이 고른 순서대로 앞의 것을 남긴다)', () => {
+    const pool = [
+      { nameNorm: '치킨', dishType: 'fried' as const, sodiumMg: 1245 },
+      { nameNorm: '비빔밥', dishType: 'rice' as const, sodiumMg: 900 },
+      { nameNorm: '탕수육', dishType: 'fried' as const, sodiumMg: 700 },
+      { nameNorm: '된장찌개', dishType: 'stew' as const, sodiumMg: 1100 },
+      { nameNorm: '짬뽕', dishType: 'noodle' as const, sodiumMg: 1800 },
+    ];
+    const picks = ['치킨', '비빔밥', '탕수육', '된장찌개', '짬뽕'].map((name) => ({ name }));
+    const names = (xs: { name: string }[]): string[] => xs.map((x) => x.name);
+    // 영양 신호가 없거나 나트륨이 기준 안이면 튀김만 본다.
+    expect(names(applySetRules(picks, pool, null))).toEqual(['치킨', '비빔밥', '된장찌개', '짬뽕']);
+    expect(names(applySetRules(picks, pool, { ...signals, sodiumHigh: false }))).toEqual(['치킨', '비빔밥', '된장찌개', '짬뽕']);
+    // 나트륨이 많은 사람 — 국물 요리(된장찌개)와 1인분 1,500mg 이상(짬뽕) 가운데 먼저 고른 하나만.
+    expect(names(applySetRules(picks, pool, signals))).toEqual(['치킨', '비빔밥', '된장찌개']);
+    // 어긴 것이 없으면 그대로(같은 배열 항목).
+    const fine = picks.slice(0, 2);
+    expect(applySetRules(fine, pool, signals)).toEqual(fine);
   });
 });
 
@@ -1744,6 +1773,35 @@ describe('MealRecommendationService (격리 DB)', () => {
     expect(candidateSection).not.toContain('연어초밥');
     expect(candidateSection).toContain('김치찌개');
     expect(provider.calls[0]!.prompt).toContain('[가능하면 피할 것] 김치찌개');
+  });
+
+  it('세트 규칙 — 모델이 튀김을 둘 고르면 뒤의 것을 빼고 서버가 채우며, 그 세트를 두고 쓴 총평은 버린다', async () => {
+    await upsertFoodSeeds(app.prisma, [
+      { name: '치킨', dishType: 'fried', mainIngredient: 'chicken', cuisine: 'korean', source: 'manual', popularity: 18 },
+      { name: '탕수육', dishType: 'fried', mainIngredient: 'pork', cuisine: 'chinese', source: 'manual', popularity: 16 },
+      { name: '제육볶음', dishType: 'stir_fry', mainIngredient: 'pork', cuisine: 'korean', source: 'manual', popularity: 14 },
+    ]);
+    provider.responses = [
+      JSON.stringify({
+        items: [
+          { name: '치킨', reason: '자주 드시던 메뉴예요.' },
+          { name: '탕수육', reason: '바삭한 게 당길 때 좋아요.' },
+          { name: '비빔밥', reason: '채소를 곁들일 수 있어요.' },
+        ],
+        summary: '바삭한 튀김 둘과 밥으로 든든하게 골랐어요.',
+      }),
+    ];
+    const { recommendation } = await build().create(
+      'rec-u',
+      { targetDate: '2026-08-27', targetSlot: 'dinner', force: true },
+      TODAY,
+    );
+    const names = recommendation.items.map((i) => i.name);
+    expect(names.slice(0, 2)).toEqual(['치킨', '비빔밥']);
+    expect(names).not.toContain('탕수육');
+    expect(names).toHaveLength(3);
+    expect(recommendation.status).toBe('done');
+    expect(recommendation.summary).toBe('최근 식단과 겹치지 않는 쪽으로 골랐어요.');
   });
 });
 
