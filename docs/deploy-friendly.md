@@ -132,6 +132,13 @@ pm2 reload friendly                                                 # 어휘·�
   요구르트(호상·액상)·치즈의 빈 칼슘 칸을 채우고, '요거트' 행을 만든다(로컬 운영 사본: 신규 1·갱신 4, 바로잡기 갱신 1).
   `./deploy.sh 7`(전체 적재)에도 들어 있다. `SELECT servingG, json_extract(nutrientsPer100gJson,'$.calciumMg') FROM food_items
   WHERE name='우유'` 가 `200.0|118` 이면 된 것이다. 이미 적어 둔 우유 기록의 열량(1인분 73kcal)은 그대로다.
+- **치킨 값(2026-11-27)** — 마이그레이션 없음. 카탈로그 '치킨' 행이 구운 닭 값(1인분 342kcal·나트륨 290mg)이라 튀김으로
+  분류한 음식이 추천·통계에서 가볍게 잡혔다 — 닭튀김 값(300g, 903kcal·나트륨 1,245mg)으로 바로잡는다. 배포 뒤 두 줄:
+  `pnpm --filter friendly load:food-catalog --source=curated`(위 유제품과 같은 명령 — 한 번이면 둘 다 된다. 바로잡기 2건:
+  우유·치킨) 그리고 `pnpm --filter friendly backfill:meal-nutrition --refresh --name=치킨`(이미 적어 둔 치킨 기록만 새 값으로
+  다시 계산 — 먼저 `--dry-run` 을 붙여 건수를 본다. 로컬 운영 사본 9건: 먹은 양에 따라 342→903, 205→542, 514→1,355kcal).
+  `SELECT servingG, kcalPer100g FROM food_items WHERE name='치킨'` 이 `300.0|301.0` 이면 된 것이다. `--name` 없이
+  `--refresh` 를 돌리면 모든 기록을 다시 계산하니 붙여서 쓴다.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다
