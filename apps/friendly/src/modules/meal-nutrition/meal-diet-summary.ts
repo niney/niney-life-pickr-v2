@@ -44,6 +44,16 @@ export const DIET_AXES: ReadonlyArray<{
 // 축 판정의 문턱 — 줄일 축은 기준의 1.5배, 채울 축은 70%(권장섭취량의 70% 안팎이 평균필요량이라 영양소 줄의 '부족'과 결이 같다).
 const HIGH_RATIO = 1.5;
 const LOW_RATIO = 0.7;
+
+/**
+ * 식단이 짠가 — 하루 양이 기준을 넘었거나(영양소 줄의 '많음'), 먹은 양 대비로 기준의 1.5배를 넘는다(한눈에의 짠맛 '많음').
+ * 추천의 '나트륨 많음' 신호와 영양 탭의 한 끼·곁들임 제안이 이 규칙을 쓴다 — 예전엔 하루 양만 봐서, 하루 한두 끼를 적는
+ * 사람은 통계가 '짠맛 많음'이라고 하는데 추천은 국밥을 권했다(2026-11-27).
+ */
+export const isSaltyDiet = (
+  sodium: { status: string; byEnergyRatio?: number | null } | null | undefined,
+): boolean =>
+  !!sodium && (sodium.status === 'high' || (typeof sodium.byEnergyRatio === 'number' && sodium.byEnergyRatio > HIGH_RATIO));
 // 채소·과일 축은 다섯 가운데 이만큼은 값을 알아야 평균을 낸다.
 const MIN_PRODUCE_MEMBERS = 3;
 // 근거 줄의 '많이 준 음식' 수.
@@ -86,6 +96,11 @@ const pct = (ratio: number): string => `${Math.round(ratio * 100)}%`;
 /** '약 2배'·'약 1.3배' — 소수 첫째까지, 정수면 정수로. */
 const times = (ratio: number): string => `약 ${String(round(ratio, 1)).replace(/\.0$/, '')}배`;
 const sharePct = (share: number): string => `${Math.round(share * 100)}%`;
+/** 받침이 있으면 '은', 없으면 '는' — '라면은', '부대찌개는'. */
+const topicParticle = (word: string): string => {
+  const c = word.charCodeAt(word.length - 1);
+  return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0 ? '은' : '는';
+};
 
 const limitVerdict = (ratio: number): MealDietVerdictType =>
   ratio <= 1 ? 'ok' : ratio <= HIGH_RATIO ? 'slightly_high' : 'high';
@@ -294,8 +309,20 @@ const focusOf = (
   switch (axis.key) {
     case 'salt': {
       const src = sourceText('sodium', '나트륨');
-      const soupy = src ? src.names.filter((n) => SOUPY.has(ctx.dishTypeByFood.get(n) ?? '')).length * 2 >= src.names.length : ctx.counts.soupNoodle > 0;
-      const how = soupy ? '국물을 남기면 가장 크게 줄어요.' : '양을 줄이거나 덜 짠 메뉴로 바꾸면 가장 크게 줄어요.';
+      // 많이 준 음식이 모두 국물 요리면 국물을 남기라고, 섞여 있으면 국물 요리만 짚어서(치킨에 국물을 남기라고 하지 않게),
+      // 하나도 없으면 양·메뉴로 말한다.
+      const soups = src ? src.names.filter((n) => SOUPY.has(ctx.dishTypeByFood.get(n) ?? '')) : [];
+      const leaveBroth = '국물을 남기면 가장 크게 줄어요.';
+      const lessSalty = '양을 줄이거나 덜 짠 메뉴로 바꾸면 가장 크게 줄어요.';
+      const how = !src
+        ? ctx.counts.soupNoodle > 0
+          ? leaveBroth
+          : lessSalty
+        : soups.length === src.names.length
+          ? leaveBroth
+          : soups.length > 0
+            ? `${soups.join('·')}${topicParticle(soups[soups.length - 1]!)} 국물을 남기면 크게 줄어요.`
+            : lessSalty;
       return { axis: 'salt', direction: 'reduce', text: src ? `${src.text} ${how}` : how, nutrients: ['sodium'] };
     }
     case 'fat': {

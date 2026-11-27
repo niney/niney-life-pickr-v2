@@ -758,6 +758,7 @@ describe('영양 보정·폴백(2026-11-07)', () => {
     days: 14,
     sodiumHigh: true,
     sodiumPercent: 152,
+    sodiumByEnergy: null,
     gaps: [{ key: 'vitaminD', label: '비타민 D', per100: 'vitaminDUg', reference: 10, percent: 7, weight: 1 }],
   };
   const fish = candidate('삼치구이', {
@@ -803,6 +804,15 @@ describe('영양 보정·폴백(2026-11-07)', () => {
       '[영양 점검 — 최근 14일 기록 기준, 참고] 나트륨 많음(기준의 152%) — 국물·짠 음식은 줄이기 / 부족: 비타민 D(7%)',
     );
     expect(prompt).toContain('나트륨 1,600mg');
+    // 하루 양은 기준 안인데 먹은 양에 비해 짠 식단(끼니 수가 적은 사람) — '기준의 92%'가 아니라 몇 배인지로 말한다.
+    const byEnergy = buildMealRecommendationUserPrompt({
+      ...base,
+      nutrition: { ...signals, sodiumPercent: 92, sodiumByEnergy: 2.02 },
+    });
+    expect(byEnergy).toContain(
+      '나트륨 많음(먹은 양에 비해 기준의 약 2배 — 끼니 수가 적어 하루 양은 기준 안) — 국물·짠 음식은 줄이기 / 부족: 비타민 D(7%)',
+    );
+    expect(byEnergy).toContain('나트륨 1,600mg');
     const plain = buildMealRecommendationUserPrompt({ ...base, nutrition: null });
     expect(plain).not.toContain('[영양 점검');
     expect(plain).not.toContain('나트륨 1,600mg');

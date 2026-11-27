@@ -1,6 +1,7 @@
 import type { MealNutritionAnalysisType, MealRecommendationSideType } from '@repo/api-contract';
 import { normalizeTerm } from '../../lib/text.js';
 import type { NutrientKey, NutrientsPer100g } from '../food/food-nutrients.js';
+import { isSaltyDiet } from '../meal-nutrition/meal-diet-summary.js';
 import { NUTRIENT_DEFS, isAdditiveNutrientSource } from '../meal-nutrition/meal-nutrition.defs.js';
 
 // 식단 추천의 영양 보정(2026-11-07) — 영양소 점검(최근 14일)이 이미 내린 판정에서 '나트륨 많음'과 '부족한 비타민·무기질'만
@@ -9,6 +10,13 @@ import { NUTRIENT_DEFS, isAdditiveNutrientSource } from '../meal-nutrition/meal-
 //
 // 원칙(추천 설계 결정 E): 추천의 기본 목표는 겹치지 않게·취향·골고루이고 건강은 사용자가 중요도를 높였을 때 강조한다 — 그래서
 // 보정은 '건강' 요소에만 더해 사용자의 건강 가중치(기본 2/18)만큼만 순위를 움직이고, 프롬프트도 '한 마디'로만 쓰게 한다.
+//
+// 2026-11-27: '나트륨 많음'을 하루 양만이 아니라 먹은 양 대비로도 켠다(isSaltyDiet — 통계 한눈에의 짠맛 '많음'과 같은 규칙).
+// 하루 한두 끼를 적는 사람은 하루 양이 기준 안(92%)이라 신호가 꺼져, 통계는 '짠맛 많음(기준의 약 2배)'인데 추천은 세 번 중
+// 두 번 국밥(1인분 나트륨 2,304mg, 이유는 "칼슘도 채울 수 있어요")·한 번 갈비탕을 골랐다. 신호만 켜고 같은 모델로 돌리면
+// 국물 요리가 빠졌다 — 점수는 거의 그대로(건강 가중치가 작다)이고 프롬프트의 한 줄과 후보별 나트륨 수치가 일을 한다.
+// 같은 날, 나트륨이 많은 사람에게 짠 후보(1인분 1,500mg 이상·국물 요리)는 부족 영양소를 '채운다'는 근거로 쓰지 않는다 —
+// 가점·'○○ 보충' 태그·이유 문장의 영양 주장 모두(칼슘을 채우자고 국밥을 권하지 않는다).
 
 export const NUTRITION_SIGNAL_DAYS = 14;
 // 한 끼(1인분)가 하루 기준의 이 비율을 채우면 그 영양소를 '보충'하는 음식으로 본다(영양 탭 '한 끼로는'과 같은 문턱).
@@ -37,8 +45,12 @@ export interface NutritionGap {
 
 export interface NutritionSignals {
   days: number;
+  // 짠 식단 — 하루 양이 기준을 넘었거나, 먹은 양 대비로 기준의 1.5배를 넘는다(isSaltyDiet).
   sodiumHigh: boolean;
+  // 하루 양 ÷ 기준(%).
   sodiumPercent: number | null;
+  // 먹은 양 대비 기준의 배수 — 하루 양은 기준 안인데 이 값으로 켜진 경우 프롬프트가 그렇게 말한다.
+  sodiumByEnergy: number | null;
   // 비율 낮은 순, 최대 5개.
   gaps: NutritionGap[];
 }
@@ -70,8 +82,9 @@ export const nutritionSignalsFrom = (
   gaps.sort((a, b) => (a.percent ?? 0) - (b.percent ?? 0));
   const signals: NutritionSignals = {
     days: analysis.days,
-    sodiumHigh: sodium?.status === 'high',
+    sodiumHigh: isSaltyDiet(sodium),
     sodiumPercent: sodium?.percent ?? null,
+    sodiumByEnergy: sodium?.byEnergyRatio ?? null,
     gaps: gaps.slice(0, MAX_GAPS),
   };
   return signals.sodiumHigh || signals.gaps.length > 0 ? signals : null;
@@ -83,6 +96,18 @@ export const nutritionSignalsKey = (s: NutritionSignals | null): string | null =
 
 export const isSoupLike = (c: { dishType: string | null; nameNorm: string }): boolean =>
   SOUP_DISH_TYPES.has(c.dishType ?? '') || SOUP_NAME_RE.test(c.nameNorm);
+
+/**
+ * 나트륨이 많은 사람에게 짠 후보 — 1인분 나트륨 1,500mg 이상이거나 국물 요리. 이런 후보는 부족 영양소를 채운다는 근거로 쓰지
+ * 않는다(가점·보충 태그·이유의 영양 주장). 영양 탭의 한 끼 제안도 같은 사람에게 국물 요리를 뺀다.
+ */
+const isSaltyFor = (
+  c: { dishType?: string | null; nameNorm?: string; sodiumMg?: number | null },
+  s: NutritionSignals,
+): boolean =>
+  s.sodiumHigh &&
+  ((c.sodiumMg ?? 0) >= SALTY_SERVING_MG ||
+    (c.nameNorm !== undefined && isSoupLike({ dishType: c.dishType ?? null, nameNorm: c.nameNorm })));
 
 export interface NutritionFit {
   // 건강 점수에 더할 값(-0.25~+0.35).
@@ -114,7 +139,8 @@ export const nutritionFit = (
   }
   let coverage = 0;
   let gapTag: string | null = null;
-  if (s.gaps.length > 0 && c.servingNutrients) {
+  // 짠 후보는 부족분 가점도 보충 태그도 없다 — 칼슘을 채우자고 국밥(나트륨이 하루 기준 전부)을 올리지 않는다.
+  if (s.gaps.length > 0 && c.servingNutrients && !isSaltyFor(c, s)) {
     let sum = 0;
     let weights = 0;
     let best = 0;
@@ -155,13 +181,17 @@ const NUTRIENT_MENTIONS: ReadonlyArray<[key: string, re: RegExp]> = [
   ['fiber', /식이섬유|섬유질/],
 ];
 
-/** 이 후보가 한 끼로 기준의 25% 이상 채우는 부족 영양소 key — 이유에서 말해도 되는 영양소(가공육의 비타민 C 는 뺀다). */
+/**
+ * 이 후보가 한 끼로 기준의 25% 이상 채우는 부족 영양소 key — 이유에서 말해도 되는 영양소(가공육의 비타민 C 는 뺀다).
+ * 나트륨이 많은 사람에게 짠 후보는 비운다(isSaltyFor) — 이유에서 영양소를 채운다고 말하지 못하고, 곁들임 한 줄도 그 영양소를
+ * 채워진 것으로 치지 않는다.
+ */
 export const supportedGapKeys = (
-  c: { servingNutrients?: NutrientsPer100g | null; nameNorm?: string },
+  c: { servingNutrients?: NutrientsPer100g | null; nameNorm?: string; dishType?: string | null; sodiumMg?: number | null },
   s: NutritionSignals | null,
 ): Set<string> => {
   const out = new Set<string>();
-  if (!s || !c.servingNutrients) return out;
+  if (!s || !c.servingNutrients || isSaltyFor(c, s)) return out;
   for (const g of s.gaps) {
     if (c.nameNorm !== undefined && isAdditiveNutrientSource(g.key, c.nameNorm)) continue;
     const v = c.servingNutrients[g.per100];
@@ -195,7 +225,7 @@ const MAX_RECOMMENDATION_SIDES = 3;
  */
 export const recommendationSides = (
   picks: readonly { name: string }[],
-  pool: readonly { nameNorm: string; servingNutrients?: NutrientsPer100g | null }[],
+  pool: readonly { nameNorm: string; servingNutrients?: NutrientsPer100g | null; dishType?: string | null; sodiumMg?: number | null }[],
   s: NutritionSignals | null,
   sideSuggestions: ReadonlyMap<string, readonly string[]>,
 ): MealRecommendationSideType[] => {

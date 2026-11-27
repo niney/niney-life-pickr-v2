@@ -39,6 +39,7 @@ import {
   type NutrientReference,
 } from './kdri.js';
 import { COMMON_SIDE_PORTION_G, commonSideNorms } from './common-sides.js';
+import { isSaltyDiet } from './meal-diet-summary.js';
 import { NOT_MEASURED_NUTRIENTS, NUTRIENT_DEFS, isAdditiveNutrientSource, type NutrientDef } from './meal-nutrition.defs.js';
 
 // 영양소 점검 — 최근 N일 식단 기록의 하루 평균 섭취를 2020 한국인 영양소 섭취기준과 견준다(결정적, LLM 없음).
@@ -516,6 +517,12 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
     const intake = analyzedDays > 0 && t.coveredKcal > 0 ? t.amount / analyzedDays : null;
     const a = assessNutrient({ def, intake, ref, coverage, energyRatio, insufficient, produceGap });
     const short = a.status === 'low' || a.status === 'borderline';
+    // 먹은 양 대비 기준의 배수 — (영양소 ÷ 그 값을 아는 기록의 열량) ÷ (기준 ÷ 필요 열량). 하루 양(percent)은 기록한 끼니 수를
+    // 따라가서, 식단의 구성(짠 정도 등)은 이 값으로 본다. 판정을 미룬 영양소(기록·정보 부족)는 내지 않는다.
+    const byEnergyRatio =
+      !insufficient && coverage >= MIN_COVERAGE && t.coveredKcal > 0 && a.reference.amount > 0 && requirement > 0
+        ? round(t.amount / t.coveredKcal / (a.reference.amount / requirement), 2)
+        : null;
     return {
       key: def.key,
       label: def.label,
@@ -524,6 +531,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
       reference: a.reference,
       upperLimit: a.upperLimit,
       percent: a.percent,
+      byEnergyRatio,
       coverage: round(coverage, 2),
       status: a.status,
       supplementCandidate: a.supplementCandidate,
@@ -606,13 +614,17 @@ type SuggestionPool = 'meal' | 'side';
 type SuggestionTargets = ReadonlyMap<KdriNutrient, { reference: number; upperLimit: number | null }>;
 
 /**
- * 후보를 영양소별로 줄 세운다(순수) — 1인분(1회 분량)이 기준량의 minShare 이상인 것만 100kcal 당 양 순으로 3개.
+ * 후보를 영양소별로 줄 세운다(순수) — 1인분(1회 분량)이 기준량의 minShare 이상인 것만 3개.
+ * 차례(order): 한 끼('density')는 100kcal 당 양 순 — 열량에 비해 그 영양소가 많은 음식. 곁들임('amount')은 한 번 곁들여 채우는
+ * 양 순 — 열량당으로 세우면 분량이 작은 것이 앞선다(칼슘에 치즈 한 장 20g 이 우유 한 컵보다 먼저 나왔다 — 2026-11-27, 유제품
+ * 값을 바로잡은 뒤. 짜고 기름진 식단에 치즈부터 권하게 된다). 곁들임은 열량 상한(250kcal)이 따로 있어 무거운 것은 이미 빠져 있다.
  * 1인분이 하루 상한을 넘는 값은 원자료 오류로 보고 뺀다(초밥 니아신 150mg 등). 나트륨은 제안하지 않는다.
  */
 const rankSuggestions = (
   pool: readonly SuggestionCandidate[],
   targets: SuggestionTargets,
   minShare: number,
+  order: 'density' | 'amount' = 'density',
 ): Map<KdriNutrient, string[]> => {
   const out = new Map<KdriNutrient, string[]>();
   for (const [key, { reference, upperLimit }] of targets) {
@@ -636,7 +648,7 @@ const rankSuggestions = (
         return { name, amount, density: amount / serving.kcal! };
       })
       .filter((s) => s.amount >= reference * minShare && (upperLimit === null || s.amount <= upperLimit))
-      .sort((a, b) => b.density - a.density);
+      .sort((a, b) => (order === 'amount' ? b.amount - a.amount || b.density - a.density : b.density - a.density));
     const names: string[] = [];
     for (const s of scored) {
       if (!names.includes(s.name)) names.push(s.name);
@@ -848,7 +860,9 @@ export class MealNutritionService {
       wanted.map((n) => [n.key, { reference: n.reference.amount, upperLimit: n.upperLimit }]),
     );
     const avoid = [...preference.excludedFoods, ...preference.dislikedFoods];
-    const opts = { sodiumHigh: base.nutrients.some((n) => n.key === 'sodium' && n.status === 'high') };
+    // 짠 식단이면 국물·짠 음식을 한 끼·곁들임 제안에서 뺀다 — 하루 양이 기준을 넘었을 때뿐 아니라 먹은 양에 비해 짤 때도
+    // (끼니 수가 적어 하루 양은 기준 안이어도 식단은 짜다 — 그런 사람에게 칼슘·비타민 C 를 채우라고 추어탕·짬뽕이 나왔다).
+    const opts = { sodiumHigh: isSaltyDiet(base.nutrients.find((n) => n.key === 'sodium')) };
     const [meals, sides] = await Promise.all([
       this.foodSuggestions(targets, preference.allergens, avoid, opts),
       this.sideSuggestions(targets, preference.allergens, avoid, opts),
@@ -980,8 +994,8 @@ export class MealNutritionService {
   }
 
   /**
-   * 부족한 영양소를 곁들임(common-sides: 과일·나물·유제품…)으로 — 1회 분량이 기준량의 15% 이상인 것만 100kcal 당 양
-   * 순으로. 1회 나트륨 600mg(나트륨이 많으면 300mg) 이상은 빼고, 알레르기·제외·덜 선호 음식도 뺀다.
+   * 부족한 영양소를 곁들임(common-sides: 과일·나물·유제품…)으로 — 1회 분량이 기준량의 15% 이상인 것만, 한 번 곁들여
+   * 채우는 양 순으로. 1회 나트륨 600mg(나트륨이 많으면 300mg) 이상은 빼고, 알레르기·제외·덜 선호 음식도 뺀다.
    */
   async sideSuggestions(
     targets: SuggestionTargets,
@@ -996,7 +1010,7 @@ export class MealNutritionService {
         !isExcluded(c.excludeKey, avoid) &&
         (c.serving.sodiumMg ?? 0) < sodiumCap,
     );
-    return rankSuggestions(sides, targets, SIDE_MIN_SHARE);
+    return rankSuggestions(sides, targets, SIDE_MIN_SHARE, 'amount');
   }
 }
 

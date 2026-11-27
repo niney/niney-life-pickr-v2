@@ -21073,6 +21073,11 @@
                             "type": "number",
                             "nullable": true
                           },
+                          "byEnergyRatio": {
+                            "type": "number",
+                            "nullable": true,
+                            "default": null
+                          },
                           "coverage": {
                             "type": "number"
                           },
@@ -21447,6 +21452,11 @@
                                   "percent": {
                                     "type": "number",
                                     "nullable": true
+                                  },
+                                  "byEnergyRatio": {
+                                    "type": "number",
+                                    "nullable": true,
+                                    "default": null
                                   },
                                   "coverage": {
                                     "type": "number"
@@ -21872,6 +21882,11 @@
                               "percent": {
                                 "type": "number",
                                 "nullable": true
+                              },
+                              "byEnergyRatio": {
+                                "type": "number",
+                                "nullable": true,
+                                "default": null
                               },
                               "coverage": {
                                 "type": "number"

@@ -85,6 +85,33 @@ describe('nutritionSignalsFrom', () => {
     expect(nutritionSignalsKey(s)).toBe('Na+vitaminD:1,calcium:1,iron:0.5');
   });
 
+  it('하루 양은 기준 안이어도 먹은 양에 비해 짜면 나트륨 많음 — 통계 한눈에의 짠맛 판정과 같은 규칙(1.5배)', () => {
+    // 하루 한두 끼를 적는 사람 — 하루 양 92%(기준 안)인데 먹은 양 대비로는 기준의 2.02배.
+    const sodium = (byEnergyRatio: number | null) =>
+      nutrient({
+        key: 'sodium',
+        label: '나트륨',
+        status: 'ok',
+        percent: 92,
+        byEnergyRatio,
+        reference: { kind: 'cdrr', amount: 2300, ear: null },
+        supplementCandidate: false,
+      });
+    const s = nutritionSignalsFrom(analysisOf([sodium(2.02)]))!;
+    expect(s).toMatchObject({ sodiumHigh: true, sodiumPercent: 92, sodiumByEnergy: 2.02, gaps: [] });
+    // 캐시 지문도 달라져 같은 날·끼니의 추천을 다시 고른다.
+    expect(nutritionSignalsKey(s)).toBe('Na+');
+    // 조금 높은 정도(1.5배 이하)나 값을 모를 때(옛 점검)는 켜지 않는다.
+    expect(nutritionSignalsFrom(analysisOf([sodium(1.4)]))).toBeNull();
+    expect(nutritionSignalsFrom(analysisOf([sodium(null)]))).toBeNull();
+    // 하루 양이 넘은 경우는 예전 그대로 — 먹은 양 대비 값도 함께 싣는다.
+    expect(nutritionSignalsFrom(analysisOf([{ ...SODIUM_HIGH, byEnergyRatio: 1.2 }]))).toMatchObject({
+      sodiumHigh: true,
+      sodiumPercent: 152,
+      sodiumByEnergy: 1.2,
+    });
+  });
+
   it('기록이 모자라거나 신호가 하나도 없으면 null', () => {
     expect(nutritionSignalsFrom(analysisOf([SODIUM_HIGH], 'insufficient'))).toBeNull();
     expect(nutritionSignalsFrom(analysisOf([nutrient({ status: 'ok', percent: 120, supplementCandidate: false })]))).toBeNull();
@@ -97,6 +124,7 @@ const SIGNALS: NutritionSignals = {
   days: 14,
   sodiumHigh: true,
   sodiumPercent: 152,
+  sodiumByEnergy: null,
   gaps: [
     { key: 'vitaminD', label: '비타민 D', per100: 'vitaminDUg', reference: 10, percent: 7, weight: 1 },
     { key: 'calcium', label: '칼슘', per100: 'calciumMg', reference: 700, percent: 38, weight: 1 },
@@ -131,6 +159,44 @@ describe('nutritionFit', () => {
   });
 });
 
+// 2026-11-27 실제 계정: 짠 식단인 사람에게 국밥(1인분 나트륨 2,304mg — 하루 기준 전부)을 "칼슘도 채울 수 있어요"라며 권했다.
+describe('나트륨이 많은 사람에게 짠 후보는 부족 영양소의 근거가 아니다', () => {
+  const calcium: NutritionSignals = {
+    days: 14,
+    sodiumHigh: true,
+    sodiumPercent: 92,
+    sodiumByEnergy: 2.02,
+    gaps: [{ key: 'calcium', label: '칼슘', per100: 'calciumMg', reference: 800, percent: 27, weight: 1 }],
+  };
+  // 조리형태는 밥으로 분류돼 있다 — 이름으로 국물, 나트륨으로도 짠 음식.
+  const gukbap = { dishType: 'rice', nameNorm: '국밥', sodiumMg: 2304, servingNutrients: { calciumMg: 200 } };
+  const tofu = { dishType: 'pancake', nameNorm: '두부부침', sodiumMg: 644, servingNutrients: { calciumMg: 240 } };
+
+  it('가점·보충 태그·이유에서 말할 근거 모두 없다 — 감점만 남는다', () => {
+    expect(nutritionFit(gukbap, calcium)).toEqual({ delta: expect.closeTo(-0.25, 5), coverage: 0, gapTag: null });
+    expect([...supportedGapKeys(gukbap, calcium)]).toEqual([]);
+    // 짜지 않은 국물 요리도(1인분 636mg 된장찌개) 근거로 쓰지 않는다 — 줄이자는 음식을 채우는 음식으로 권하지 않는다.
+    const stew = { dishType: 'stew', nameNorm: '된장찌개', sodiumMg: 636, servingNutrients: { calciumMg: 240 } };
+    expect(nutritionFit(stew, calcium)).toEqual({ delta: expect.closeTo(-0.15, 5), coverage: 0, gapTag: null });
+    // 짜지 않은 후보는 그대로 — 칼슘 240/800 = 30%.
+    expect(nutritionFit(tofu, calcium)).toMatchObject({ coverage: 1, gapTag: '칼슘 보충' });
+    expect([...supportedGapKeys(tofu, calcium)]).toEqual(['calcium']);
+  });
+
+  it('나트륨이 많지 않은 사람에게는 예전 그대로 — 국밥도 칼슘 보충', () => {
+    const fine = { ...calcium, sodiumHigh: false, sodiumByEnergy: 0.9 };
+    expect(nutritionFit(gukbap, fine)).toMatchObject({ coverage: 1, gapTag: '칼슘 보충' });
+    expect([...supportedGapKeys(gukbap, fine)]).toEqual(['calcium']);
+  });
+
+  it('곁들임 한 줄 — 짠 후보를 골랐어도 그 영양소는 못 채운 것으로 보고 곁들임을 권한다', () => {
+    const sides = new Map<string, string[]>([['calcium', ['우유', '요거트']]]);
+    expect(recommendationSides([{ name: '국밥' }], [gukbap], calcium, sides)).toEqual([{ name: '우유', nutrients: ['칼슘'] }]);
+    // 짜지 않은 후보가 채우면 곁들임은 없다.
+    expect(recommendationSides([{ name: '두부부침' }], [tofu], calcium, sides)).toEqual([]);
+  });
+});
+
 describe('이유 문장의 영양 주장', () => {
   const supported = supportedGapKeys({ servingNutrients: { vitaminDUg: 5, calciumMg: 70 } }, SIGNALS);
 
@@ -159,6 +225,7 @@ describe('가공육의 비타민 C', () => {
     days: 14,
     sodiumHigh: false,
     sodiumPercent: 80,
+    sodiumByEnergy: null,
     gaps: [{ key: 'vitaminC', label: '비타민 C', per100: 'vitaminCMg', reference: 100, percent: 19, weight: 1 }],
   };
   const duck = { dishType: 'grill', nameNorm: '훈제오리', sodiumMg: 1220, servingNutrients: { vitaminCMg: 51 } };
@@ -178,6 +245,7 @@ describe('추천 카드의 곁들임 한 줄', () => {
     days: 14,
     sodiumHigh: false,
     sodiumPercent: 80,
+    sodiumByEnergy: null,
     gaps: [
       { key: 'vitaminD', label: '비타민 D', per100: 'vitaminDUg', reference: 10, percent: 7, weight: 1 },
       { key: 'vitaminC', label: '비타민 C', per100: 'vitaminCMg', reference: 100, percent: 19, weight: 1 },

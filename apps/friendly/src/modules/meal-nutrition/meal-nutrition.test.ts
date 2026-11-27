@@ -24,6 +24,7 @@ import { MealDataService } from '../meal/meal-data.service.js';
 import { mealMutationBarrier } from '../meal/meal-mutation-barrier.js';
 import { shiftDate } from '../meal-recommendation/meal-pattern.service.js';
 import { ageGroupFor, energyRequirement, nutrientReference } from './kdri.js';
+import { isSaltyDiet } from './meal-diet-summary.js';
 import {
   MealNutritionAdviceError,
   MealNutritionAdviceService,
@@ -297,6 +298,35 @@ describe('analyzeMealNutrition', () => {
     expect(nutrient(a, 'sodium')).toMatchObject({ intakePerDay: 3610, status: 'high' });
     expect(a.notes.some((n) => n.includes('30-49세'))).toBe(true);
     expect(a.notes.some((n) => n.includes('필요량의 47%'))).toBe(true);
+  });
+
+  it('먹은 양 대비 기준의 배수(byEnergyRatio) — 하루 양이 기준 안이어도 식단이 짠지는 이 값으로 본다', () => {
+    // 하루 두 끼(900kcal, 필요량 1,900) — 칼슘 (260 ÷ 900) ÷ (700 ÷ 1,900) = 0.78, 나트륨 (3,610 ÷ 900) ÷ (2,300 ÷ 1,900) = 3.31.
+    const two = analyze(twoMealsPerDay(5));
+    expect(nutrient(two, 'calcium').byEnergyRatio).toBe(0.78);
+    expect(nutrient(two, 'sodium').byEnergyRatio).toBe(3.31);
+    expect(isSaltyDiet(nutrient(two, 'sodium'))).toBe(true);
+
+    // 하루 한 끼만 먹는 사람(남은 끼니는 '안 먹음') — 하루 양은 1,805mg 으로 기준 안(78%)이지만 같은 식단이라 배수는 그대로다.
+    const oneMealDays = days(5);
+    const one = analyzeMealNutrition({
+      items: oneMealDays.flatMap((d) => meal(d, `${d}-l`)),
+      rowsById: ROWS,
+      profile: profileFrom(null, null, '2026-10-04'),
+      from: '2026-09-21',
+      to: '2026-10-04',
+      days: 14,
+      skipsByDate: new Map(oneMealDays.map((d) => [d, 2])),
+    });
+    expect(nutrient(one, 'sodium')).toMatchObject({ intakePerDay: 1805, status: 'ok', percent: 78, byEnergyRatio: 3.31 });
+    expect(isSaltyDiet(nutrient(one, 'sodium'))).toBe(true);
+    // 판정(status)은 하루 양 기준 그대로다 — 칼슘은 여전히 부족.
+    expect(nutrient(one, 'calcium')).toMatchObject({ status: 'low', byEnergyRatio: 0.78 });
+
+    // 판정을 미룬 기간(기록 부족)에는 내지 않는다 — 짠 식단으로도 보지 않는다.
+    const few = analyze(twoMealsPerDay(3));
+    expect(few.nutrients.every((n) => n.byEnergyRatio === null)).toBe(true);
+    expect(isSaltyDiet(nutrient(few, 'sodium'))).toBe(false);
   });
 
   it('주류·음료는 영양 정보가 없어도 0 으로 아는 셈 — 정보 비율을 깎지 않는다', () => {
@@ -745,6 +775,34 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
         nutrition: { kcal: 138, carbG: null, proteinG: 12, fatG: null, sodiumMg: 500, sugarG: null },
         nutrientsPer100g: { calciumMg: 600 },
       },
+      // 유제품 — 우유 한 컵(200ml) 236mg · 요거트 100g 136mg · 치즈는 카탈로그 1인분 67g 이지만 곁들임은 한 장(20g) 125mg.
+      {
+        name: '우유',
+        dishType: 'dairy',
+        source: 'manual',
+        servingG: 200,
+        kcalPer100g: 67,
+        nutrition: { kcal: 134, carbG: null, proteinG: 6.2, fatG: null, sodiumMg: 80, sugarG: null },
+        nutrientsPer100g: { calciumMg: 118 },
+      },
+      {
+        name: '요거트',
+        dishType: 'dairy',
+        source: 'manual',
+        servingG: 100,
+        kcalPer100g: 86,
+        nutrition: { kcal: 86, carbG: null, proteinG: 4.5, fatG: null, sodiumMg: 56, sugarG: null },
+        nutrientsPer100g: { calciumMg: 136 },
+      },
+      {
+        name: '치즈',
+        dishType: 'dairy',
+        source: 'manual',
+        servingG: 67,
+        kcalPer100g: 279,
+        nutrition: { kcal: 187, carbG: null, proteinG: 5, fatG: null, sodiumMg: 428, sugarG: null },
+        nutrientsPer100g: { calciumMg: 626 },
+      },
       {
         name: '김치찌개',
         dishType: 'stew',
@@ -919,9 +977,11 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     // 한 끼 제안은 흔한 한 끼 목록만 — 귤이 '한 끼로는'에 나오지 않는다.
     expect((await svc.foodSuggestions(vitC, [], [])).get('vitaminC')).toEqual([]);
     const calcium = new Map([['calcium' as const, { reference: 700, upperLimit: 2500 }]]);
-    // 멸치볶음 50g → 300mg(43%), 1회 나트륨 500mg — 나트륨이 많은 사람(1회 300mg 미만만)에겐 뺀다.
-    expect((await svc.sideSuggestions(calcium, [], [])).get('calcium')).toEqual(['멸치볶음']);
-    expect((await svc.sideSuggestions(calcium, [], [], { sodiumHigh: true })).get('calcium')).toEqual([]);
+    // 곁들임은 한 번 곁들여 채우는 양 순(3개) — 멸치볶음 50g 300mg · 우유 한 컵 236mg · 요거트 136mg · 치즈 한 장 125mg.
+    // 열량당으로 세우면 분량이 작은 치즈(56kcal)가 우유(134kcal)를 앞선다.
+    expect((await svc.sideSuggestions(calcium, [], [])).get('calcium')).toEqual(['멸치볶음', '우유', '요거트']);
+    // 멸치볶음은 1회 나트륨 500mg — 나트륨이 많은 사람(1회 300mg 미만만)에겐 뺀다. 우유·요거트가 치즈보다 먼저다.
+    expect((await svc.sideSuggestions(calcium, [], [], { sodiumHigh: true })).get('calcium')).toEqual(['우유', '요거트', '치즈']);
   });
 
   it('음식 제안 후보(카탈로그 파생)는 10분 동안 한 번만 읽고, 결과는 새로 계산한 것과 같다', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MealStatsNutrientKeyType, MealStatsNutrientRowType } from '@repo/api-contract';
-import { summarizeDiet, type DietCounts, type DietSummaryInput } from './meal-diet-summary.js';
+import { isSaltyDiet, summarizeDiet, type DietCounts, type DietSummaryInput } from './meal-diet-summary.js';
 
 // 통계 '한눈에' — 다섯 축을 먹은 양 대비로 판정하고 근거 두 줄(영양·먹은 것)과 한 줄 결론·먼저 하나만을 낸다.
 
@@ -114,6 +114,19 @@ const withRows = (base: DietSummaryInput, patch: Partial<Record<MealStatsNutrien
   rows: base.rows.map((r) => ({ ...r, ...(patch[r.key] ?? {}) })),
 });
 
+describe('isSaltyDiet', () => {
+  it('하루 양이 기준을 넘었거나, 먹은 양 대비로 기준의 1.5배를 넘으면 짠 식단 — 추천·한 끼 제안이 같이 쓴다', () => {
+    expect(isSaltyDiet({ status: 'high', byEnergyRatio: 1.2 })).toBe(true);
+    expect(isSaltyDiet({ status: 'ok', byEnergyRatio: 2.02 })).toBe(true);
+    // 조금 높은 정도(한눈에의 '조금 많음')로는 켜지 않는다.
+    expect(isSaltyDiet({ status: 'ok', byEnergyRatio: 1.5 })).toBe(false);
+    // 값이 없는 옛 점검·판정을 미룬 기간·나트륨 줄이 없을 때.
+    expect(isSaltyDiet({ status: 'ok' })).toBe(false);
+    expect(isSaltyDiet({ status: 'unknown', byEnergyRatio: null })).toBe(false);
+    expect(isSaltyDiet(undefined)).toBe(false);
+  });
+});
+
 describe('summarizeDiet', () => {
   it('하루 양은 기준 안이어도 먹은 양 대비로 판정한다 — 짠맛 많음, 근거는 넘은 날 수와 국물·면 끼니', () => {
     const s = summarizeDiet(SALTY);
@@ -185,8 +198,13 @@ describe('summarizeDiet', () => {
       text: '라면·부대찌개·김치찌개에서 나트륨의 35%가 왔어요. 국물을 남기면 가장 크게 줄어요.',
       nutrients: ['sodium'],
     });
-    // 국물 요리가 아니면 양·메뉴로 말한다.
-    const dry = summarizeDiet({ ...SALTY, dishTypeByFood: new Map([['라면', 'noodle']]) });
+    // 국물 요리와 아닌 것이 섞여 있으면 국물 요리만 짚는다(치킨에 국물을 남기라고 하지 않는다) — 조사는 받침에 맞춘다.
+    const mixed = summarizeDiet({ ...SALTY, dishTypeByFood: new Map([['라면', 'noodle'], ['부대찌개', 'stew'], ['김치찌개', 'fried']]) });
+    expect(mixed.focus?.text).toBe('라면·부대찌개·김치찌개에서 나트륨의 35%가 왔어요. 라면·부대찌개는 국물을 남기면 크게 줄어요.');
+    const one = summarizeDiet({ ...SALTY, dishTypeByFood: new Map([['라면', 'noodle']]) });
+    expect(one.focus?.text).toContain('라면은 국물을 남기면 크게 줄어요.');
+    // 국물 요리가 하나도 없으면 양·메뉴로 말한다.
+    const dry = summarizeDiet({ ...SALTY, dishTypeByFood: new Map() });
     expect(dry.focus?.text).toContain('양을 줄이거나 덜 짠 메뉴로 바꾸면');
   });
 

@@ -283,17 +283,8 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
   };
 
   const rows = [...CORE, ...NUTRIENT_DEFS.map((d) => d.key).filter((k) => !CORE.includes(k))].map(row);
-  // 먹은 양 대비 기준의 배수 — (영양소 ÷ 그 값을 아는 기록의 열량) ÷ (기준 ÷ 필요 열량). 평균에 든 날로만 낸다.
-  const requirement = analysis.energy.requirement;
-  const ratios = new Map<MealStatsNutrientKeyType, number | null>();
-  for (const r of rows) {
-    const a = accs.get(r.key)!;
-    const ref = r.key === 'kcal' ? null : (r.reference?.amount ?? null);
-    ratios.set(
-      r.key,
-      ref !== null && ref > 0 && requirement > 0 && a.analyzedKcal > 0 ? a.analyzedSum / a.analyzedKcal / (ref / requirement) : null,
-    );
-  }
+  // 먹은 양 대비 기준의 배수 — 영양소 점검이 낸 값 그대로(영양 탭·추천의 짠맛 신호와 같은 숫자). 섭취기준이 있는 영양소만.
+  const ratios = new Map<MealStatsNutrientKeyType, number | null>(analysis.nutrients.map((n) => [n.key, n.byEnergyRatio]));
   const sodium = rows.find((r) => r.key === 'sodium');
   const sodiumLimit = sodium?.reference?.amount ?? null;
   const sodiumDaysOver =

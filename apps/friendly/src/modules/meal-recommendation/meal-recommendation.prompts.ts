@@ -30,6 +30,8 @@ import type { NutritionSignals } from './nutrition-signals.js';
 // v6(2026-11-07): [영양 점검] — 영양소 점검(14일)의 나트륨 많음·부족 영양소를 한 줄로 주고, 후보 줄에 나트륨(많은 사람만)과
 //     '○○ 보충' 태그를 붙인다. 국물·짠 음식은 많아야 하나, 보충 후보는 하나쯤, 이유엔 한 마디만(훈계 금지). 화면 검토에서
 //     나트륨 152% 인 사람에게 된장찌개를 권하고 이유가 전부 다양성뿐이었다.
+//     2026-11-27(판 그대로): '나트륨 많음'은 먹은 양 대비로도 켜진다(nutrition-signals) — 그때 [영양 점검] 줄은 "먹은 양에 비해
+//     기준의 약 2배 — 끼니 수가 적어 하루 양은 기준 안"이라고 쓴다. 시스템 프롬프트·출력 모양은 그대로라 판을 올리지 않았다.
 //
 // 설계 근거(docs/PLAN-meal.md 결정 E):
 //  - 원시 기록을 주지 않는다. 서버가 집계한 프로필 요약 + 코드가 점수를 매긴 후보 풀만 넘긴다.
@@ -122,6 +124,19 @@ export interface RecommendationPromptInput {
   nutrition?: NutritionSignals | null;
 }
 
+/**
+ * [영양 점검] 줄의 나트륨 한 마디 — 하루 양이 기준을 넘었으면 그 비율로, 하루 양은 기준 안인데 먹은 양에 비해 짠 식단이면
+ * (끼니 수가 적은 사람 — 2026-11-27) 몇 배인지로 말한다. '기준의 92%'라고 주면 모델이 많지 않다고 읽는다.
+ */
+const sodiumHighText = (n: NutritionSignals): string => {
+  if (n.sodiumPercent !== null && n.sodiumPercent > 100) return `나트륨 많음(기준의 ${n.sodiumPercent}%)`;
+  if (n.sodiumByEnergy !== null) {
+    const times = String(Math.round(n.sodiumByEnergy * 10) / 10).replace(/\.0$/, '');
+    return `나트륨 많음(먹은 양에 비해 기준의 약 ${times}배 — 끼니 수가 적어 하루 양은 기준 안)`;
+  }
+  return '나트륨 많음';
+};
+
 export const buildMealRecommendationUserPrompt = (input: RecommendationPromptInput): string => {
   const lines: string[] = [];
   lines.push(`언제: ${input.targetDate} ${MEAL_SLOT_LABEL[input.targetSlot]}`);
@@ -152,9 +167,7 @@ export const buildMealRecommendationUserPrompt = (input: RecommendationPromptInp
   const nutrition = input.nutrition ?? null;
   if (nutrition) {
     const parts: string[] = [];
-    if (nutrition.sodiumHigh) {
-      parts.push(`나트륨 많음${nutrition.sodiumPercent !== null ? `(기준의 ${nutrition.sodiumPercent}%)` : ''} — 국물·짠 음식은 줄이기`);
-    }
+    if (nutrition.sodiumHigh) parts.push(`${sodiumHighText(nutrition)} — 국물·짠 음식은 줄이기`);
     if (nutrition.gaps.length > 0) {
       parts.push(
         `부족: ${nutrition.gaps.map((g) => (g.percent !== null ? `${g.label}(${g.percent}%)` : g.label)).join('·')}`,

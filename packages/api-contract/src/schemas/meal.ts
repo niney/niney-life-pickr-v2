@@ -811,6 +811,11 @@ export const MealNutrientResult = z.object({
   upperLimit: z.number().nullable(),
   // intakePerDay ÷ reference.amount × 100.
   percent: z.number().nullable(),
+  // 먹은 양 대비 기준의 배수(1 = 기준) — 지금 식단 그대로 하루 필요 열량을 채우면 기준의 몇 배인지(영양소 ÷ 그 값을 아는 기록의
+  // 열량을 기준 ÷ 필요 열량과 견준다). 하루 양(percent)은 기록한 끼니 수를 따라가 식단의 구성을 못 본다 — 통계 한눈에의 축
+  // 판정, 추천의 '나트륨 많음' 신호, 영양 탭 한 끼 제안이 이 값을 쓴다. 판정(status)은 그대로 하루 양 기준이다.
+  // 정보가 모자라면 null, 저장된 옛 점검 스냅샷에는 없어 기본 null(2026-11-27).
+  byEnergyRatio: z.number().nullable().default(null),
   // 이 영양소 값이 있는 기록의 열량 비율(0~1).
   coverage: z.number(),
   status: MealNutrientStatus,
