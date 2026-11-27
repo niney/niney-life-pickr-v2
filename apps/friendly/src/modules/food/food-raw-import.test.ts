@@ -155,7 +155,7 @@ describe('curatedSeeds', () => {
     // 1인분 값은 100g당 값을 한 컵으로 환산한다 — 칼슘은 100g당 118mg 그대로 둔다(영양소 점검이 먹은 양으로 곱한다).
     expect(milk.nutrition).toEqual({ kcal: 134, carbG: 9.7, proteinG: 6.2, fatG: 7.7, sodiumMg: 80, sugarG: 9.6 });
     expect(milk.nutrientsPer100g?.calciumMg).toBe(118);
-    expect([...curatedOverrideNames()]).toEqual(['우유']);
+    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨']);
 
     for (const name of ['요구르트(호상)', '요구르트(액상)', '치즈']) {
       const s = seeds.find((x) => x.name === name)!;
@@ -166,8 +166,16 @@ describe('curatedSeeds', () => {
       // 열량이 다른 행에 붙으니 탄단지(열량 구성)는 싣지 않는다.
       expect(s.nutrientsPer100g?.carbG, name).toBeUndefined();
     }
-    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품은 그 분류가 아니다.
-    expect(new Set(seeds.filter((s) => s.nutrientsPer100g).map((s) => s.sourceCategory))).toEqual(new Set(['유제품']));
+    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품·치킨은 그 분류가 아니다.
+    expect(new Set(seeds.filter((s) => s.nutrientsPer100g).map((s) => s.sourceCategory))).toEqual(new Set(['유제품', '치킨']));
+  });
+
+  it('치킨은 프라이드 치킨(식약처 닭튀김) 1인분 300g 값으로 바로잡는다 — 레시피에서 빌린 342kcal·나트륨 290mg 이 아니다', () => {
+    const chicken = curatedSeeds().find((s) => s.name === '치킨')!;
+    expect(chicken).toMatchObject({ servingG: 300, kcalPer100g: 301, dishType: 'fried', mainIngredient: 'chicken' });
+    expect(chicken.nutrition).toEqual({ kcal: 903, carbG: 48.8, proteinG: 65.2, fatG: 49.7, sodiumMg: 1245, sugarG: 1.5 });
+    expect(chicken.nutrientsPer100g).toMatchObject({ saturatedFatG: 4.33, sodiumMg: 415 });
+    expect(chicken.aliases).toEqual(['후라이드치킨', '프라이드치킨']);
   });
 });
 

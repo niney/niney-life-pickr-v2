@@ -112,6 +112,19 @@ const CURATED: Curated[] = [
   { name: '요구르트(호상)', category: '유제품', aliases: [], nutrients: PLAIN_YOGURT_MICROS },
   { name: '요구르트(액상)', category: '유제품', aliases: [], nutrients: DRINK_YOGURT_MICROS },
   { name: '치즈', category: '유제품', aliases: [], nutrients: CHEDDAR_MICROS },
+  // ── 치킨(2026-11-27) — 외식 어휘 '치킨'은 영양이 없어 이름이 '치킨'으로 끝나는 레시피(머스터드튤립치킨·삼계치킨 — 작은
+  // 한 접시)의 값을 빌려 1인분 342kcal·나트륨 290mg 이었다. 가장 자주 먹는 음식이 그 값이라 식단 통계의 열량·나트륨이 적게
+  // 잡히고, 추천은 치킨을 '500kcal 이하·저염' 음식으로 가점했다. 프라이드 치킨의 식약처 음식 DB 값인 '닭튀김'(1인분 300g
+  // 903kcal·나트륨 1,245mg, 100g당 값도 그 행 그대로)으로 바로잡는다 — 영양 기준 음식의 동의 표(치킨 → 닭튀김)와 같은 짝이다.
+  {
+    name: '치킨', per100: 301, serving: 300, category: '치킨', dishType: 'fried', mainIngredient: 'chicken', override: true,
+    aliases: ['후라이드치킨', '프라이드치킨'],
+    nutrients: {
+      proteinG: 21.73, fatG: 16.57, carbG: 16.27, sugarG: 0.5, sodiumMg: 415, saturatedFatG: 4.33, cholesterolMg: 59.31,
+      fiberG: 1.5, calciumMg: 13, ironMg: 0.87, magnesiumMg: 25.46, phosphorusMg: 249, potassiumMg: 316, zincMg: 0.6,
+      vitaminAUg: 11, vitaminDUg: 0.06, thiaminMg: 0.127, riboflavinMg: 0.193, niacinMg: 4.57, vitaminCMg: 5.63, folateUg: 11.2,
+    },
+  },
 ];
 
 const round1 = (v: number): number => Math.round(v * 10) / 10;

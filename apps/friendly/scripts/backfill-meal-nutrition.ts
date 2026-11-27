@@ -2,9 +2,11 @@
 // (1) 영양 컬럼이 생기기 전에 저장된 기록과 (2) 카탈로그 영양이 나중에 보강된 음식은 비어 있다.
 // 카탈로그 적재(load:food-catalog --backfill-nutrition) 뒤에 한 번 돌리면 된다.
 //
-// 실행: pnpm --filter friendly backfill:meal-nutrition [--dry-run] [--refresh] [--estimate]
+// 실행: pnpm --filter friendly backfill:meal-nutrition [--dry-run] [--refresh] [--name=치킨,우유] [--estimate]
 //   --refresh: 이미 값이 있는 항목도 카탈로그·어휘 현재 값으로 다시 계산한다(카탈로그 영양을 고쳤거나,
 //              1인분 중량 규칙·어드민 "1인분 기준 중량" 어휘를 바꾼 뒤).
+//   --name: 그 이름의 항목만 본다(쉼표로 여럿). 카탈로그의 한 음식 값을 바로잡은 뒤 그 음식의 기록만 다시 계산할 때
+//           --refresh 와 함께 쓴다 — --refresh 만 쓰면 모든 사람의 모든 기록이 지금 카탈로그 값으로 바뀐다.
 //   --estimate: 카탈로그로도 못 채운 이름을 식단 저장과 같은 이름 추정(규칙 → LLM 매칭 → 웹 실측)으로 채운다.
 //               아직 안 물어본 이름은 LLM·웹에 묻는다(--dry-run 이면 묻지 않고 캐시로 채울 수 있는 것만 보인다).
 //
@@ -28,17 +30,21 @@ const DRY_RUN = process.argv.includes('--dry-run');
 // 값이나 1인분 규칙이 틀렸던 걸 바로잡은 뒤에만 쓰는 명시적 재계산이다.
 const REFRESH = process.argv.includes('--refresh');
 const ESTIMATE = process.argv.includes('--estimate');
+const NAMES = (process.argv.find((a) => a.startsWith('--name='))?.slice('--name='.length) ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const prisma = new PrismaClient();
 
 const round = (v: number | null, digits: number): number | null =>
   v === null ? null : Number(v.toFixed(digits));
 
 const main = async (): Promise<void> => {
-  console.log(`=== 식단 항목 영양 보강 ${DRY_RUN ? '(--dry-run)' : ''}${REFRESH ? ' (--refresh)' : ''} ===`);
+  console.log(`=== 식단 항목 영양 보강 ${DRY_RUN ? '(--dry-run)' : ''}${REFRESH ? ' (--refresh)' : ''}${NAMES.length > 0 ? ` (이름: ${NAMES.join('·')})` : ''} ===`);
   const food = new FoodService(prisma);
   const lexicon = await food.servingLexicon();
   const items = await prisma.mealItem.findMany({
-    where: REFRESH ? {} : { kcal: null },
+    where: { ...(REFRESH ? {} : { kcal: null }), ...(NAMES.length > 0 ? { name: { in: NAMES } } : {}) },
     select: {
       id: true,
       name: true,
