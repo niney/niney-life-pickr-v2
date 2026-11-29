@@ -8,6 +8,8 @@ import { paperPalette } from '../../../apps/web/src/routes/meal-story/motion/pap
 import { tornRect } from '../../../apps/web/src/routes/meal-story/motion/paper/torn';
 import { RouteBadge, RouteStation, RouteTrain } from '../../../apps/web/src/routes/meal-story/motion/route/kit';
 import { ROUTE } from '../../../apps/web/src/routes/meal-story/motion/route/routeLayout';
+import { TABLE, settingKinds } from '../../../apps/web/src/routes/meal-story/motion/table/tableLayout';
+import { TableSetting } from '../../../apps/web/src/routes/meal-story/motion/table/TableSetting';
 import { coverIcons } from '../../../apps/web/src/routes/meal-story/motion/storyProps';
 import type { StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
 import { FONT, HAND } from '../../../apps/web/src/routes/meal-story/motion/theme';
@@ -237,6 +239,40 @@ const RoutePoster = ({ story, kicker, title }: { story: StoryVideoProps['story']
   );
 };
 
+// 밥상 — 왼쪽에 흰 카드(머리말·제목), 오른쪽에 차려진 한 상: 이 편의 첫 한 상 장면의 그릇들(비슷한 크기 — 영상 표지와 같다).
+const TablePoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; kicker: string; title: string }) => {
+  // 목록 카드는 가운데 840 폭(x 180~1020)만 보인다 — 카드와 쟁반을 그 안쪽에 조금 띄워 둔다.
+  const card = { x: 196, y: 88, w: 456, h: 454 };
+  const t = fitTitle(title, card.w - 88, [76, 66, 58, 50]);
+  const lineH = Math.round(t.size * 1.16);
+  const titleTop = card.y + 104 + Math.max(0, (card.h - 104 - 40 - t.lines.length * lineH) / 2);
+  return (
+    <AbsoluteFill style={{ backgroundColor: TABLE.bg, fontFamily: FONT, color: TABLE.ink, overflow: 'hidden' }}>
+      <svg width={POSTER.w} height={POSTER.h} viewBox={`0 0 ${POSTER.w} ${POSTER.h}`} style={{ position: 'absolute', inset: 0 }}>
+        {Array.from({ length: 16 }, (_, i) => (
+          <path key={i} d={`M ${-400 + i * 120} ${POSTER.h} L ${230 + i * 120} 0`} stroke={TABLE.weave} strokeWidth={5} />
+        ))}
+        <TableSetting x={678} y={92} w={324} h={446} kinds={settingKinds(story)} cutlery={false} />
+      </svg>
+      <div style={{ position: 'absolute', left: card.x, top: card.y, width: card.w, height: card.h, backgroundColor: TABLE.card, borderRadius: 44, boxShadow: '0 12px 0 rgba(96,56,8,0.2)' }} />
+      <div style={{ position: 'absolute', left: card.x + 44, top: card.y + 38, height: 54, display: 'flex', alignItems: 'center', gap: 12 }}>
+        <svg width={40} height={40} viewBox="-20 -20 40 40">
+          <circle r={19} fill={TABLE.ink} />
+          <circle r={13.5} fill={TABLE.bg} />
+        </svg>
+        <span style={{ fontSize: 34, lineHeight: 1.2, fontWeight: 800, letterSpacing: '-0.02em', color: TABLE.accent, whiteSpace: 'nowrap' }}>{kicker}</span>
+      </div>
+      <div style={{ position: 'absolute', left: card.x + 44, top: titleTop, width: card.w - 88, fontSize: t.size, lineHeight: `${lineH}px`, fontWeight: 800, letterSpacing: '-0.05em' }}>
+        {t.lines.map((l, i) => (
+          <div key={i} style={{ whiteSpace: 'nowrap' }}>
+            {l}
+          </div>
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 /** 그림 표지 한 장 — 그 편의 그림체로. 입력은 영상과 같은 JSON(export:meal-story). */
 export const Poster = ({ story }: StoryVideoProps) => {
   const cover = story.scenes.find((s) => s.type === 'cover');
@@ -244,5 +280,6 @@ export const Poster = ({ story }: StoryVideoProps) => {
   const title = cover?.type === 'cover' ? cover.title : story.title;
   if (story.look === 'chalk') return <ChalkPoster kicker={kicker} title={title} topic={story.topic?.nutrient ?? null} />;
   if (story.look === 'route') return <RoutePoster story={story} kicker={kicker} title={title} />;
+  if (story.look === 'table') return <TablePoster story={story} kicker={kicker} title={title} />;
   return <PaperPoster story={story} kicker={kicker} title={title} />;
 };

@@ -1,6 +1,6 @@
 import { Composition } from 'remotion';
 import { StoryVideo, type StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
-import { variantChalkStory, variantMine, variantRouteStory, variantStory } from '../../../apps/web/src/routes/meal-story/motion/storyFixture';
+import { variantChalkStory, variantMine, variantRouteStory, variantStory, variantTableStory } from '../../../apps/web/src/routes/meal-story/motion/storyFixture';
 import { FPS, H, W } from '../../../apps/web/src/routes/meal-story/motion/theme';
 import { buildTimeline } from '../../../apps/web/src/routes/meal-story/motion/timeline';
 import { POSTER, Poster } from './Poster';
@@ -73,6 +73,16 @@ export const Root = () => (
       fps={FPS}
       durationInFrames={buildTimeline(variantRouteStory).total}
       defaultProps={{ story: variantRouteStory, mine: variantMine, loggedIn: true, dark: false }}
+    />
+    {/* 밥상 그림체의 변형 점검 — 밥상이 그리는 장면과 한 상의 여러 모양(그릇 여섯·견줄 상·값 없음·셋뿐). */}
+    <Composition
+      id="VariantsTable"
+      component={StoryVideo}
+      width={W}
+      height={H}
+      fps={FPS}
+      durationInFrames={buildTimeline(variantTableStory).total}
+      defaultProps={{ story: variantTableStory, mine: variantMine, loggedIn: true, dark: false }}
     />
     {/* 그림 표지(가로 한 장) — 사진 표지가 없는 편의 목록 카드·공유 미리보기. npm run poster -- out/<slug>.json */}
     <Composition id="Poster" component={Poster} width={POSTER.w} height={POSTER.h} fps={FPS} durationInFrames={1} defaultProps={placeholder} />
