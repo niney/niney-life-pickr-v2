@@ -1,5 +1,5 @@
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
-import { journeySays } from './layout';
+import { journeySays, spreadTopText } from './layout';
 import type { Span } from './saltPose';
 import { TEMPO } from './theme';
 
@@ -84,6 +84,19 @@ export const journeyTiming = (stops: number, crossLast: boolean, versus: boolean
   return { depart, arrive, endAt, versusAt, end: versusAt === null ? endAt + 20 : versusAt + JOURNEY.versusGrow + 10 };
 };
 
+/**
+ * 한 상 — 그릇이 차례로 상에 놓이고(stagger, 실제 상처럼 비슷한 크기), 잠깐 머문 뒤(look) 그릇이 값만큼 커지고 작아지며(morph)
+ * 값 이름표와 합계가 오른다. 다 바뀌면 한 줄 말, 견줄 상이 있으면 그 합계.
+ */
+export const SPREAD = { first: 28, stagger: 12, look: 44, morph: 44, say: 8, versus: 28 } as const;
+export const spreadTiming = (dishes: number, versus: boolean) => {
+  const enter = (i: number) => SPREAD.first + i * SPREAD.stagger;
+  const morphAt = enter(Math.max(0, dishes - 1)) + SPREAD.look;
+  const sayAt = morphAt + SPREAD.morph + SPREAD.say;
+  const versusAt = versus ? sayAt + SPREAD.versus : null;
+  return { enter, morphAt, sayAt, versusAt, end: (versusAt ?? sayAt) + 24 };
+};
+
 /** 목록 — 항목마다 크게 들어와(beat) 작아지며 쌓이고(move), 다 쌓이면 덧말. */
 export const LIST = { first: 50, beat: 60, move: 18 } as const;
 // 다 쌓인 목록을 한 번 훑어보는 시간(실제 프레임).
@@ -121,8 +134,8 @@ export const OUTRO = { fill: [0, 16] as Span, title: 12, text: [30, 48] as Span,
 export type StoryShape = Pick<MealStoryType, 'topic'> & Partial<Pick<MealStoryType, 'look'>>;
 
 export const isSaltSpoonScene = (story: StoryShape, scene: MealStorySceneType): boolean =>
-  story.look !== 'chalk' &&
-  story.look !== 'route' &&
+  // 숟가락 장면은 종이 오리기에만 있다(그림체를 안 적은 원고는 종이 오리기).
+  (story.look ?? 'paper') === 'paper' &&
   story.topic?.nutrient === 'sodium' &&
   scene.type === 'stat' &&
   scene.figures.some((f) => !f.figure.my && f.figure.unit === 'mg' && f.figure.value !== null);
@@ -164,6 +177,13 @@ export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): num
       // 정류장 카드는 열차가 머무는 동안 읽는다(pause) — 끝에서는 다 더한 말과 덧말, 견줄 하루의 이름표를 읽는다.
       const read = readFrames(journeySays(scene).end, scene.note, scene.versus?.label) + (scene.versus ? 24 : 0);
       return chapterLength(t.end, (t.versusAt ?? t.endAt) + 10, read);
+    }
+    case 'spread': {
+      const t = spreadTiming(scene.dishes.length, scene.versus !== null);
+      // 그릇 이름은 놓이는 동안 훑어 읽는다(절반) — 끝에서는 한 줄 말과 덧말, 견줄 상의 이름표를 읽는다.
+      const labels = readFrames(...scene.dishes.map((d) => d.label));
+      const read = readFrames(spreadTopText(scene), scene.note, scene.versus?.label) + Math.round(labels * 0.5);
+      return chapterLength(t.end, (t.versusAt ?? t.sayAt) + 10, read);
     }
     case 'list': {
       const end = LIST.first + scene.items.length * LIST.beat;

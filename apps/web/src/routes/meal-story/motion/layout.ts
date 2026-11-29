@@ -152,6 +152,15 @@ export const journeySays = (scene: Extract<MealStorySceneType, { type: 'journey'
   return { stops, end };
 };
 
+/**
+ * 한 상 장면의 한 줄 말 — 서버가 준 값(가장 큰 몫의 그릇과 그 몫)을 말로 옮길 뿐이다. 글로 보기와 영상이 같이 쓴다.
+ * 합계를 모르면(값을 모르는 그릇이 있다) null.
+ */
+export const spreadTopText = (scene: Extract<MealStorySceneType, { type: 'spread' }>): string | null => {
+  const top = scene.top === null ? undefined : scene.dishes[scene.top];
+  return top && top.share !== null ? `가장 큰 몫은 ${top.label} — 한 상의 ${top.share}%` : null;
+};
+
 /** 무대 안에서 글·쪽지를 놓을 수 있는 아래 끝(y) — 무대 바닥(1870)에서 조금 안쪽. */
 export const STAGE_BOTTOM = 1836;
 
@@ -249,6 +258,28 @@ export const lineupBand = (values: readonly number[]): { min: number; max: numbe
   const min = Math.min(...values);
   const max = Math.max(...values);
   return min > 0 && max / min <= 1.3 ? { min, max } : null;
+};
+
+/** 큰 제목(표지·마무리)의 글씨와 줄 — sizes 를 큰 것부터 보며 세 줄 안에 드는 첫 글씨를 고른다(끝까지 안 들면 가장 작은 글씨). */
+export const titleFit = (title: string, width: number, sizes: readonly number[]) => {
+  let size = sizes[0] ?? 100;
+  let lines = titleLines(title, size, width);
+  for (const s of sizes) {
+    size = s;
+    lines = titleLines(title, s, width);
+    if (lines.length <= 3) break;
+  }
+  return { size, lineH: Math.round(size * 1.18), lines: lines.map((l) => l.join(' ')) };
+};
+
+/** 글을 같은 줄 수로 고르게 나눈다 — 마지막 줄에 낱말 하나만 떨어지지 않게, 줄 수가 늘지 않는 가장 좁은 너비로 다시 나눈다. */
+export const balancedLines = (text: string, size: number, maxWidth: number): string[] => {
+  const lines = wrapText(text, size, maxWidth);
+  for (let width = Math.round(maxWidth * 0.5); width < maxWidth; width += 20) {
+    const narrow = wrapText(text, size, width);
+    if (narrow.length === lines.length) return narrow;
+  }
+  return lines;
 };
 
 /** 글을 너비에 맞춰 줄로 — 낱말(빈칸) 단위로 앞에서부터 채운다(쪽지 크기 맞추기). */

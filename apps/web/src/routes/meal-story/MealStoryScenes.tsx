@@ -5,10 +5,10 @@ import { useAuthStore } from '@repo/shared';
 import { cn } from '~/lib/utils';
 import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
 import { AmountText, EquivalentText, FigureValue, PlainAmount } from './MealStoryFigure';
-import { fractionText, journeySays } from './motion/layout';
+import { fractionText, journeySays, spreadTopText } from './motion/layout';
 import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
 
-// 장면 틀 10종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
+// 장면 틀 11종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
 // 그린다(숫자는 서버 계산). 떠오르는 차례는 --i(.msp-rise), 막대·숫자는 mealStory.css 의 애니메이션.
 
 type Scene<T extends MealStorySceneType['type']> = Extract<MealStorySceneType, { type: T }>;
@@ -245,6 +245,57 @@ const Journey = ({ scene }: { scene: Scene<'journey'> }) => {
   );
 };
 
+// 한 상 — 한 끼 상차림의 그릇들이 합계에서 차지하는 몫. 그릇마다 그 값과 몫의 막대(%), 아래에 합계와 한 줄 말.
+// 합계·몫·가장 큰 몫은 서버가 준 값이고, 말은 영상과 같은 규칙(spreadTopText)이다.
+const Spread = ({ scene }: { scene: Scene<'spread'> }) => {
+  const top = spreadTopText(scene);
+  return (
+    <div className="mss mss-spread">
+      <h2 className="mss-title msp-rise">{scene.title}</h2>
+      <p className="mss-sub msp-rise" style={order(1)}>
+        {scene.basis}
+      </p>
+      <ul className="mss-linelist">
+        {scene.dishes.map((d, i) => (
+          <li key={i} className={cn('mss-line msp-rise', d.highlight && 'is-highlight')} style={order(i + 2)}>
+            <div className="mss-line-head">
+              <span className="mss-line-label">
+                {d.label}
+                {d.sub ? <span className="mss-line-sub">{d.sub}</span> : null}
+              </span>
+              <span className="mss-dish-amount">
+                <AmountText figure={d.figure} />
+                {d.share !== null ? <span className="mss-dish-share">{d.share}%</span> : null}
+              </span>
+            </div>
+            {d.share !== null ? (
+              <div className="mss-bar-track mss-line-track" aria-hidden>
+                <span className="mss-bar-fill" style={{ width: `${d.share}%`, '--i': i } as CSSProperties} />
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {scene.total !== null ? (
+        <p className="mss-journey-end msp-rise" style={order(scene.dishes.length + 2)}>
+          한 상 모두 <PlainAmount value={scene.total} unit={scene.unit} />
+          {top ? <span className="mss-spread-top">{top}</span> : null}
+        </p>
+      ) : null}
+      {scene.versus ? (
+        <p className="mss-spread-versus msp-rise" style={order(scene.dishes.length + 3)}>
+          {scene.versus.label} <PlainAmount value={scene.versus.total} unit={scene.unit} />
+        </p>
+      ) : null}
+      {scene.note ? (
+        <p className="mss-note msp-rise" style={order(scene.dishes.length + 3)}>
+          {scene.note}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 const List = ({ scene }: { scene: Scene<'list'> }) => (
   <div className="mss mss-list-scene">
     <h2 className="mss-title msp-rise">{scene.title}</h2>
@@ -395,6 +446,8 @@ export const MealStorySceneView = ({ scene, story }: { scene: MealStorySceneType
       return <Lineup scene={scene} />;
     case 'journey':
       return <Journey scene={scene} />;
+    case 'spread':
+      return <Spread scene={scene} />;
     case 'list':
       return <List scene={scene} />;
     case 'ingredients':

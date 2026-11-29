@@ -19,6 +19,7 @@ import {
   lineupUnitScale,
   objectParticle,
   ownStandardText,
+  spreadTopText,
   textWidth,
 } from './layout';
 import { Icon } from './paper/Icon';
@@ -26,7 +27,8 @@ import { PROP_FOR } from './paper/icons';
 import { paperPalette } from './paper/palette';
 import { JOURNEY_MAP, journeyLayout, routeHeading } from './route/routeLayout';
 import { Chapter } from './StoryVideo';
-import { variantChalkStory, variantMine, variantMineChanged, variantMineFiber, variantMineSenior, variantRouteStory, variantStory } from './storyFixture';
+import { variantChalkStory, variantMine, variantMineChanged, variantMineFiber, variantMineSenior, variantRouteStory, variantStory, variantTableStory } from './storyFixture';
+import { SPREAD_MAP, settingKinds, spreadLayout, spreadScale } from './table/tableLayout';
 import { coverIcons, dishIcon, ingredientIcons } from './storyProps';
 import { TYPE } from './theme';
 import { buildTimeline, chapterFrames, isSaltSpoonScene } from './timeline';
@@ -583,6 +585,140 @@ describe('노선도 그림체(look: route)', () => {
     expect(u.yLimit).toBeNull();
     expect(u.known).toBe(false);
     expect(d.card.h).toBeLessThanOrEqual(a.card.h);
+  });
+});
+
+describe('밥상 그림체(look: table)', () => {
+  type SpreadScene = Extract<MealStorySceneType, { type: 'spread' }>;
+  const scenes = variantTableStory.scenes;
+  const last = (scene: MealStorySceneType, viewer: Viewer = VIEWERS[0]!) => draw(scene, viewer, chapterFrames(variantTableStory, scene) - 1, 'c0', variantTableStory);
+  const [usual, dense, unknown, three] = scenes.filter((s): s is SpreadScene => s.type === 'spread') as [SpreadScene, SpreadScene, SpreadScene, SpreadScene];
+  const scale = spreadScale(variantTableStory, 'g');
+
+  it('밥상이 그리는 다섯 장면은 모두 밥상으로 — 어느 프레임·어느 사람에게도 예외·NaN 없이', () => {
+    expect(scenes.map((s) => s.type)).toEqual(['cover', 'stat', 'stat', 'spread', 'spread', 'spread', 'spread', 'list', 'outro']);
+    for (const scene of scenes) {
+      const end = chapterFrames(variantTableStory, scene);
+      for (const viewer of VIEWERS) {
+        for (const frame of [0, 9, 31, 78, 140, Math.round(end / 2), end - 13, end - 1]) {
+          const markup = draw(scene, viewer, frame, 'c0', variantTableStory);
+          expect(markup, `${scene.type} · ${viewer.name} · ${frame}`).toContain('data-look="table"');
+          expect(markup, `${scene.type} · ${viewer.name} · ${frame}`).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+      // 한 상은 그릇이 놓이고 값만큼 바뀌는 내내 그려 본다.
+      if (scene.type === 'spread') {
+        for (let frame = 0; frame < end; frame += 5) {
+          expect(draw(scene, VIEWERS[0]!, frame, 'c0', variantTableStory), `${scene.title} · ${frame}`).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+    }
+  });
+
+  it('읽는 글은 각주 하한(30px)보다 작지 않다 — 그릇이 여섯이고 제목·덧말이 한도까지 차도, 내 값 쪽지가 다 붙어도', () => {
+    for (const viewer of [VIEWERS[0]!, VIEWERS[5]!]) {
+      for (const scene of scenes) {
+        const small = textSizes(last(scene, viewer)).filter((t) => t.size < TYPE.foot - 0.01);
+        expect(small, `${scene.type} · ${viewer.name}`).toEqual([]);
+      }
+    }
+  });
+
+  it('한 상 — 그릇마다 이름과 값, 합계·한 줄 말은 서버가 준 값 그대로(화면이 몫을 지어내지 않는다). 견줄 상의 합계', () => {
+    expect(spreadTopText(usual)).toBe('가장 큰 몫은 소불고기 — 한 상의 67%');
+    const a = last(usual);
+    for (const text of ['집밥 한 상 · 예시', '흰쌀밥', '소불고기', '5.6g', '0.8g', '33g', '49', '한 상 모두', '가장 큰 몫은 소불고기 — 한 상의 67%', '처음 한 상 16g', '67%', '그릇이 클수록 많이 들어 있어요']) {
+      expect(a, text).toContain(text);
+    }
+    // 몫 띠의 글자는 서버가 준 몫 — 좁은 칸(김치 2%)에는 적지 않는다.
+    expect(a).not.toContain('>2%<');
+    // 서버가 가장 큰 몫을 비우면 말하지 않는다.
+    expect(spreadTopText({ ...usual, top: null })).toBeNull();
+    expect(last({ ...usual, top: null })).not.toContain('가장 큰 몫');
+    expect(last({ ...usual, versus: null })).not.toContain('처음 한 상');
+  });
+
+  it('값을 모르는 그릇이 끼면 — 그 그릇은 값 없음, 합계도 값 없음이고 몫 띠·한 줄 말은 없다(반쪽 합을 보이지 않는다)', () => {
+    const u = last(unknown);
+    expect(u.match(/값 없음/g)).toHaveLength(2);
+    expect(u).not.toContain('가장 큰 몫');
+    expect(u).not.toContain('%<');
+    expect(u).toContain('5.6g');
+    expect(spreadTopText(unknown)).toBeNull();
+  });
+
+  it('큰 숫자 — 다른 그림체와 같은 글자: 서버가 준 환산, 내 값에는 내 기준 대비 %·판정 도장', () => {
+    const stat = scenes.find((s) => s.type === 'stat')!;
+    expect(isSaltSpoonScene(variantTableStory, stat)).toBe(false);
+    const mine = last(stat, VIEWERS[2]!);
+    for (const text of ['소금 약 5.8g', '소금 약 7.8g', '기준의 136%', '많음', '65~74세 2,100mg · 75세 이상 1,700mg']) expect(mine, text).toContain(text);
+    expect(last(stat, VIEWERS[0]!)).toContain('로그인하면 내 값도 보여요');
+    expect(last(stat, VIEWERS[3]!)).toContain('기록이 더 필요해요');
+    expect(last(stat, { name: '65세 이상', mine: variantMineSenior, loggedIn: true })).toContain('내 기준 2,100mg의 105%');
+    const plain = scenes.filter((s) => s.type === 'stat')[1]!;
+    expect(last(plain).match(/값 없음/g)).toHaveLength(1);
+  });
+
+  it('표지 — 사진이 있으면 상 대신 사진, 없으면 첫 한 상의 그릇으로 상을 차린다(한 상이 없는 편은 꾸밈 상차림)', () => {
+    const cover = scenes[0]!;
+    expect(last(cover)).toContain('<img');
+    expect(last({ ...cover, image: null } as MealStorySceneType)).not.toContain('<img');
+    expect(settingKinds(variantTableStory)).toEqual(['rice', 'stew', 'kimchi', 'side', 'meat']);
+    expect(settingKinds({ scenes: scenes.filter((s) => s.type !== 'spread') })).toEqual(['rice', 'soup', 'kimchi', 'side']);
+  });
+
+  it('한 상은 다른 그림체의 원고에 섞여 와도 밥상으로, 밥상이 못 그리는 장면(막대)은 종이 오리기로 그린다', () => {
+    expect(draw(usual, VIEWERS[0]!, 60, 'c0', variantStory)).toContain('data-look="table"');
+    expect(draw(usual, VIEWERS[0]!, 60, 'c0', variantRouteStory)).toContain('data-look="table"');
+    const bars = variantStory.scenes.find((s) => s.type === 'bars')!;
+    const markup = draw(bars, VIEWERS[0]!, 60, 'c0', variantTableStory);
+    expect(markup).not.toContain('data-look="table"');
+    expect(markup).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it('시간표 — 장면마다 길이가 있고, 한 상은 그릇이 많을수록·견줄 상이 있을수록 길다', () => {
+    const timeline = buildTimeline(variantTableStory);
+    expect(timeline.chapters).toHaveLength(scenes.length);
+    for (const c of timeline.chapters) expect(c.duration).toBeGreaterThan(60);
+    const bare = { ...usual, note: null };
+    expect(chapterFrames(variantTableStory, bare)).toBeGreaterThan(chapterFrames(variantTableStory, { ...bare, versus: null }));
+    expect(chapterFrames(variantTableStory, { ...bare, versus: null })).toBeGreaterThan(chapterFrames(variantTableStory, { ...bare, versus: null, dishes: bare.dishes.slice(0, 3) }));
+  });
+
+  it('자리 — 그릇은 서로 겹치지 않고 쟁반 안에 놓인다(여섯 그릇에 아주 큰 값과 작은 값이 섞여도), 그릇의 넓이는 값에 비례한다', () => {
+    for (const scene of [usual, dense, unknown, three]) {
+      const L = spreadLayout(scene, scale);
+      for (const spots of [L.even, L.sized]) {
+        expect(spots).toHaveLength(scene.dishes.length);
+        spots.forEach((a, i) => {
+          expect(a.x - a.r, scene.title).toBeGreaterThanOrEqual(-0.5);
+          expect(a.x + a.r, scene.title).toBeLessThanOrEqual(L.inner.w + 0.5);
+          expect(a.y - a.r, scene.title).toBeGreaterThanOrEqual(-0.5);
+          expect(a.y + a.r, scene.title).toBeLessThanOrEqual(L.inner.h + 0.5);
+          for (const b of spots.slice(i + 1)) expect(Math.hypot(b.x - a.x, b.y - a.y), scene.title).toBeGreaterThanOrEqual(a.r + b.r);
+        });
+      }
+      // 쟁반 아래에 합계 묶음, 그 아래 덧말 — 화면 안에서 끝난다.
+      expect(L.tray.y + L.tray.h).toBeLessThan(L.blockTop);
+      expect(L.blockTop + SPREAD_MAP.blockH).toBeLessThanOrEqual(L.note.h ? L.note.top : 1880);
+    }
+    // 넓이가 값에 비례 — 가장 작은 크기(rMin)에 걸리지 않은 두 그릇의 반지름 비는 값의 제곱근 비.
+    const d = spreadLayout(dense, scale);
+    expect((d.sized[5]!.r / d.sized[3]!.r) ** 2).toBeCloseTo(66 / 46.8, 5);
+    // 아주 작은 값(나물 0.4g)과 값을 모르는 그릇은 가장 작은 크기.
+    expect(d.sized[2]!.r).toBe(SPREAD_MAP.rMin);
+    const u = spreadLayout(unknown, scale);
+    expect(u.sized[1]!.r).toBe(SPREAD_MAP.rMin);
+    // 그릇 크기의 잣대는 편 전체가 같이 쓴다(가장 큰 그릇이 잣대) — 장면이 달라도 값이 같으면 그릇이 같고, 값이 절반이면 넓이가 절반.
+    expect(scale.max).toBe(66);
+    expect(d.sized[5]!.r).toBeCloseTo(scale.rMax, 5);
+    const a = spreadLayout(usual, scale);
+    expect((a.sized[4]!.r / d.sized[5]!.r) ** 2).toBeCloseTo(33 / 66, 5);
+    expect(a.sized[0]!.r).toBeCloseTo(u.sized[0]!.r, 5);
+    // 값을 아는 그릇이 없으면 잣대도 없다(모두 가장 작은 크기).
+    expect(spreadScale({ scenes: [] }, 'g')).toEqual({ max: 0, rMax: 0 });
+    // 처음 모습은 실제 상처럼 — 그릇이 모두 같은 크기.
+    expect(new Set(a.even.map((s) => Math.round(s.r))).size).toBe(1);
   });
 });
 

@@ -259,6 +259,93 @@ export const variantRouteStory: MealStoryType = {
   ],
 };
 
+type SpreadDish = Extract<MealStoryType['scenes'][number], { type: 'spread' }>['dishes'][number];
+const dish = (label: string, kind: SpreadDish['kind'], value: number | null, share: number | null, over: Partial<SpreadDish> = {}): SpreadDish => ({
+  label,
+  sub: null,
+  kind,
+  figure: fig({ value, unit: 'g' }),
+  share,
+  highlight: false,
+  ...over,
+});
+
+/**
+ * 밥상 그림체 점검 — 밥상이 그리는 다섯 장면. 한 상은 넷: 흔한 모양(다섯 그릇, 새로 올린 큰 접시와 견줄 상), 가장 빽빽한 경우
+ * (그릇 여섯 + 이름이 한도까지 긴 그릇 + 세 줄 제목 + 긴 덧말, 아주 큰 값과 아주 작은 값이 함께), 값을 모르는 그릇이 낀 경우,
+ * 셋뿐이고 값이 같은 경우(소수점 값, 모습 없는 그릇).
+ */
+export const variantTableStory: MealStoryType = {
+  ...variantStory,
+  slug: 'variants-table',
+  look: 'table',
+  topic: { nutrient: 'protein', direction: 'increase' },
+  scenes: [
+    routeScene('cover'),
+    routeScene('stat', 0),
+    routeScene('stat', 1),
+    {
+      type: 'spread',
+      title: '불고기 한 접시면',
+      basis: '집밥 한 상 · 예시',
+      dishes: [
+        dish('흰쌀밥', 'rice', 5.6, 11, { sub: '한 공기 · 210g' }),
+        dish('된장찌개', 'stew', 6.8, 14, { sub: '한 그릇 · 200g' }),
+        dish('배추김치', 'kimchi', 0.8, 2),
+        dish('감자볶음', 'side', 2.7, 6),
+        dish('소불고기', 'meat', 33, 67, { sub: '한 접시 · 200g', highlight: true }),
+      ],
+      total: 49,
+      unit: 'g',
+      top: 4,
+      versus: { label: '처음 한 상', total: 16 },
+      note: '예시로 차린 상이에요.',
+    },
+    {
+      type: 'spread',
+      title: '한 상 제목이 한도까지 길어서 세 줄이 되는 가장 빽빽한 경우',
+      basis: '잣대가 한도까지 긴 어느 한 상의 예시 글',
+      dishes: [
+        dish('이름여덟자인밥', 'rice', 7.1, 5),
+        dish('미역국', 'soup', 2.6, 2),
+        dish('나물', 'greens', 0.4, 0),
+        dish('고등어구이', 'fish', 46.8, 35, { highlight: true }),
+        dish('두부조림', 'tofu', 12, 9),
+        dish('닭볶음탕', 'meat', 66, 49),
+      ],
+      total: 135,
+      unit: 'g',
+      top: 5,
+      versus: { label: '견줄 상의 이름 열자', total: 16 },
+      note: LONG_NOTE,
+    },
+    {
+      type: 'spread',
+      title: '값을 모르는 그릇이 있을 때',
+      basis: '어느 한 상 · 예시',
+      dishes: [dish('흰쌀밥', 'rice', 5.6, null), dish('모르는 국', 'soup', null, null), dish('달걀찜', 'egg', 10, null), dish('김치', 'kimchi', 0.8, null)],
+      total: null,
+      unit: 'g',
+      top: null,
+      versus: null,
+      note: null,
+    },
+    {
+      type: 'spread',
+      title: '세 그릇뿐일 때',
+      basis: '어느 한 상 · 예시',
+      dishes: [dish('밥', 'rice', 5.5, 33), dish('국', 'soup', 5.5, 33), dish('모습 없는 그릇', null, 5.5, 33)],
+      total: 16.5,
+      unit: 'g',
+      top: 0,
+      versus: { label: '어제', total: 49 },
+      note: '덧말이 한 줄일 때.',
+    },
+    routeScene('list'),
+    routeScene('outro'),
+  ],
+};
+
 /** 로그인한 사람의 값(예시) — 나트륨은 기준을 넘고, 식이섬유는 기록이 모자란 경우. */
 export const variantMine: MotionMine = {
   sodium: { value: 3120, unit: 'mg', percent: 136, standard: 2300, statusLabel: '많음', over: true, change: null },

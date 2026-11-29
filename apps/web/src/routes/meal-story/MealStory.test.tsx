@@ -626,6 +626,54 @@ describe('건강식단 스토리 — 주소', () => {
     expect(screen.queryByText(/모두 더/)).not.toBeInTheDocument();
   });
 
+  it('한 상 장면 — 그릇마다 값과 몫(서버가 준 % 그대로), 새로 올린 그릇 표시, 합계와 한 줄 말, 견줄 상. 값을 모르면 몫·합계를 보이지 않는다', async () => {
+    type Spread = Extract<MealStoryType['scenes'][number], { type: 'spread' }>;
+    const dish = (label: string, value: number | null, share: number | null, highlight = false): Spread['dishes'][number] => ({
+      label,
+      sub: label === '흰쌀밥' ? '한 공기 · 210g' : null,
+      kind: null,
+      figure: fig({ value, unit: 'g' }),
+      share,
+      highlight,
+    });
+    const spread: Spread = {
+      type: 'spread',
+      title: '달걀찜을 올리면',
+      basis: '집밥 한 상 · 예시',
+      dishes: [dish('흰쌀밥', 5.6, 25), dish('된장찌개', 6.8, 30), dish('달걀찜', 10, 45, true)],
+      total: 22,
+      unit: 'g',
+      top: 2,
+      versus: { label: '처음 한 상', total: 12 },
+      note: '예시로 차린 상이에요.',
+    };
+    const withSpread: MealStoryType = { ...story, look: 'table', scenes: [story.scenes[0]!, spread, story.scenes[3]!] };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(withSpread)));
+    const view = renderAt(`/meal/stories/${story.slug}?s=2`);
+    expect(await screen.findByRole('heading', { name: '달걀찜을 올리면' })).toBeInTheDocument();
+    expect(screen.getByText('집밥 한 상 · 예시')).toBeInTheDocument();
+    expect(screen.getByText('한 공기 · 210g')).toBeInTheDocument();
+    expect(screen.getByText('5.6g')).toBeInTheDocument();
+    expect(screen.getByText('45%')).toBeInTheDocument();
+    expect(screen.getByText('가장 큰 몫은 달걀찜 — 한 상의 45%')).toBeInTheDocument();
+    expect(screen.getByText('22g')).toBeInTheDocument();
+    expect(screen.getByText('12g')).toBeInTheDocument();
+    // 몫의 막대는 서버가 준 % 만큼 — 새로 올린 그릇만 표시가 붙는다.
+    expect(view.container.querySelectorAll('.mss-spread .mss-bar-fill')).toHaveLength(3);
+    expect(screen.getByText('달걀찜').closest('li')).toHaveClass('is-highlight');
+    expect(screen.getByText('흰쌀밥').closest('li')).not.toHaveClass('is-highlight');
+    view.unmount();
+
+    const unknown: Spread = { ...spread, title: '값을 모를 때', dishes: [dish('흰쌀밥', 5.6, null), dish('모르는 국', null, null), dish('달걀찜', 10, null)], total: null, top: null, versus: null };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json({ ...withSpread, scenes: [story.scenes[0]!, unknown, story.scenes[3]!] })));
+    const again = renderAt(`/meal/stories/${story.slug}?s=2`);
+    expect(await screen.findByRole('heading', { name: '값을 모를 때' })).toBeInTheDocument();
+    expect(screen.getAllByText('값 없음')).toHaveLength(1);
+    expect(again.container.querySelectorAll('.mss-spread .mss-bar-fill')).toHaveLength(0);
+    expect(screen.queryByText(/한 상 모두/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/가장 큰 몫/)).not.toBeInTheDocument();
+  });
+
   it('막대 장면 — 값마다 서버가 단 덧말(표시한 제품 수)은 막대 아래에 한 번만', async () => {
     const detail = '통밀 스파게티의 식이섬유 값은 표시한 제품 4개의 중앙값이에요';
     const withDetail: MealStoryType = {

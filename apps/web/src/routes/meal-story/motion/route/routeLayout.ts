@@ -1,5 +1,5 @@
 import type { MealStorySceneType } from '@repo/api-contract';
-import { titleLines, wrapText } from '../layout';
+import { balancedLines, titleFit, titleLines } from '../layout';
 
 // 노선도 그림체의 색·자리 계산(컴포넌트 없음 — 빠른 새로고침이 컴포넌트 파일만 다시 그리게). 그림은 kit.tsx 와 장면 파일.
 
@@ -58,28 +58,9 @@ export const routeHeading = (title: string) => {
 };
 
 /** 표지·마무리 역명판의 큰 제목 — 세 줄까지는 가장 큰 글씨, 넘으면 줄인다. */
-export const routeTitle = (title: string, width: number, sizes: readonly number[]) => {
-  let size = sizes[0] ?? 100;
-  let lines = titleLines(title, size, width);
-  for (const s of sizes) {
-    size = s;
-    lines = titleLines(title, s, width);
-    if (lines.length <= 3) break;
-  }
-  return { size, lineH: Math.round(size * 1.18), lines: lines.map((l) => l.join(' ')) };
-};
+export const routeTitle = titleFit;
 
 export const ROUTE_NOTE = { size: 34, lineH: 46 } as const;
-
-/** 글을 같은 줄 수로 고르게 나눈다 — 마지막 줄에 낱말 하나만 떨어지지 않게, 줄 수가 늘지 않는 가장 좁은 너비로 다시 나눈다. */
-const balancedLines = (text: string, size: number, maxWidth: number): string[] => {
-  const lines = wrapText(text, size, maxWidth);
-  for (let width = Math.round(maxWidth * 0.5); width < maxWidth; width += 20) {
-    const narrow = wrapText(text, size, width);
-    if (narrow.length === lines.length) return narrow;
-  }
-  return lines;
-};
 
 /** 아래 덧말의 줄과 자리 — 바닥에서부터 쌓는다. */
 export const routeNoteLayout = (note: string | null) => {
