@@ -155,7 +155,7 @@ describe('curatedSeeds', () => {
     // 1인분 값은 100g당 값을 한 컵으로 환산한다 — 칼슘은 100g당 118mg 그대로 둔다(영양소 점검이 먹은 양으로 곱한다).
     expect(milk.nutrition).toEqual({ kcal: 134, carbG: 9.7, proteinG: 6.2, fatG: 7.7, sodiumMg: 80, sugarG: 9.6 });
     expect(milk.nutrientsPer100g?.calciumMg).toBe(118);
-    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨']);
+    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨', '닭갈비', '북엇국', '참치김밥', '칠리새우', '양념치킨', '등심돈가스']);
 
     for (const name of ['요구르트(호상)', '요구르트(액상)', '치즈']) {
       const s = seeds.find((x) => x.name === name)!;
@@ -166,8 +166,10 @@ describe('curatedSeeds', () => {
       // 열량이 다른 행에 붙으니 탄단지(열량 구성)는 싣지 않는다.
       expect(s.nutrientsPer100g?.carbG, name).toBeUndefined();
     }
-    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품·치킨은 그 분류가 아니다.
-    expect(new Set(seeds.filter((s) => s.nutrientsPer100g).map((s) => s.sourceCategory))).toEqual(new Set(['유제품', '치킨']));
+    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품·치킨·외식 한 끼는 그 분류가 아니다.
+    expect(new Set(seeds.filter((s) => s.nutrientsPer100g).map((s) => s.sourceCategory))).toEqual(
+      new Set(['유제품', '치킨', '외식 한 끼']),
+    );
   });
 
   it('치킨은 프라이드 치킨(식약처 닭튀김) 1인분 300g 값으로 바로잡는다 — 레시피에서 빌린 342kcal·나트륨 290mg 이 아니다', () => {
@@ -176,6 +178,33 @@ describe('curatedSeeds', () => {
     expect(chicken.nutrition).toEqual({ kcal: 903, carbG: 48.8, proteinG: 65.2, fatG: 49.7, sodiumMg: 1245, sugarG: 1.5 });
     expect(chicken.nutrientsPer100g).toMatchObject({ saturatedFatG: 4.33, sodiumMg: 415 });
     expect(chicken.aliases).toEqual(['후라이드치킨', '프라이드치킨']);
+  });
+
+  it('저염 레시피 값을 빌렸거나 산출 행뿐이던 흔한 한 끼는 같은 음식의 식약처 행 값으로 바로잡는다', () => {
+    const seeds = curatedSeeds();
+    const serving = (name: string) => {
+      const s = seeds.find((x) => x.name === name)!;
+      return { g: s.servingG, kcal: s.nutrition?.kcal, sodiumMg: s.nutrition?.sodiumMg };
+    };
+    // 빌린 값: 닭갈비 339kcal·357mg, 북엇국 65kcal·78mg, 참치김밥 320kcal·109mg / 레시피 값: 칠리새우 193kcal·159mg.
+    expect(serving('닭갈비')).toEqual({ g: 300, kcal: 558, sodiumMg: 1014 });
+    expect(serving('북엇국')).toEqual({ g: 400, kcal: 112, sodiumMg: 928 });
+    expect(serving('참치김밥')).toEqual({ g: 250, kcal: 435, sodiumMg: 837.5 });
+    expect(serving('칠리새우')).toEqual({ g: 330, kcal: 495, sodiumMg: 877.8 });
+    // 값이 없던 양념치킨은 치킨과 같은 300g, 산출 행(405kcal)이던 등심돈가스는 분석 행으로.
+    expect(serving('양념치킨')).toEqual({ g: 300, kcal: 828, sodiumMg: 1209 });
+    expect(serving('등심돈가스')).toEqual({ g: 200, kcal: 624, sodiumMg: 574 });
+    // 분류는 운영 카탈로그의 그 행과 같게 — 있는 행은 그대로 두고, 그 이름이 없는 카탈로그에 새로 들어갈 때만 쓰인다.
+    const fixed = ['닭갈비', '북엇국', '참치김밥', '칠리새우', '양념치킨', '등심돈가스'].map((name) => seeds.find((x) => x.name === name)!);
+    expect(fixed.map((s) => [s.name, s.dishType, s.mainIngredient])).toEqual([
+      ['닭갈비', 'grill', 'chicken'],
+      ['북엇국', 'soup', 'fish'],
+      ['참치김밥', 'rice', 'fish'],
+      ['칠리새우', 'fried', 'seafood'],
+      ['양념치킨', 'fried', 'chicken'],
+      ['등심돈가스', 'fried', 'pork'],
+    ]);
+    for (const s of fixed) expect(s.aliases, s.name).toEqual([]);
   });
 });
 

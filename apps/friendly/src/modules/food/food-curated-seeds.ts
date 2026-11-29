@@ -125,6 +125,71 @@ const CURATED: Curated[] = [
       vitaminAUg: 11, vitaminDUg: 0.06, thiaminMg: 0.127, riboflavinMg: 0.193, niacinMg: 4.57, vitaminCMg: 5.63, folateUg: 11.2,
     },
   },
+  // ── 같은 음식의 식약처 값으로(2026-11-28) — 치킨과 같은 문제가 흔한 한 끼 목록에 더 있었다. 외식 어휘·800선 행이 영양이
+  // 없어 이름 끝이 같은 **저염 레시피**(식약처 조리식품 레시피 DB 는 나트륨·당 줄이기 레시피 모음이다)의 작은 한 접시 값을
+  // 빌렸거나, 튀김인데 '재료량 기반 산출' 행뿐이라 흡수한 기름이 빠진 값이었다. 같은 음식이 식약처 음식 DB 에 다른 이름으로
+  // (닭갈비 ↔ 닭볶음(닭갈비), 북엇국 ↔ 북어국, 칠리새우 ↔ 깐쇼새우) 또는 대표 행의 변형으로(김밥_참치, 닭튀김_양념,
+  // 돈가스_돼지등심 — 카탈로그에서는 대표 행의 별칭으로 접힌다) 있어 그 행의 100g당 값·식품중량을 그대로 옮긴다. 지어낸 값은
+  // 없다 — 같은 음식의 행이 없는 것(탕수육·깐풍기·닭강정은 산출 행뿐, 유린기·불고기덮밥·쌈밥·컵밥은 레시피 값)은 그대로 뒀다.
+  // 값은 기준 행에서 스크립트로 뽑았다(손으로 옮겨 적지 않았다). 원본에 0 으로 적힌 철(닭튀김_양념·돈가스_돼지등심)·니아신
+  // (김밥_참치)은 고기·참치에 0 일 수 없는 값이라 옮기지 않았다(모름으로 둔다).
+  // 분류(조리형태·주재료)는 운영 카탈로그의 그 행과 같게 적었다 — 있는 행은 분류를 그대로 두고(빈 칸만 채운다), 그 이름이 없는
+  // 개발 카탈로그에 새로 들어갈 때만 쓰인다.
+  {
+    // ← 카탈로그 '닭볶음(닭갈비)'(가정식 분석 300g). 빌린 값은 '토마토소스닭갈비' 339kcal·나트륨 357mg 이었다.
+    name: '닭갈비', per100: 186, serving: 300, category: '외식 한 끼', dishType: 'grill', mainIngredient: 'chicken', override: true, aliases: [],
+    nutrients: {
+      proteinG: 13.98, fatG: 10.97, carbG: 7.93, sugarG: 0.77, sodiumMg: 338, saturatedFatG: 1.92, cholesterolMg: 49.32,
+      fiberG: 1.3, calciumMg: 25, ironMg: 0.62, magnesiumMg: 25.63, phosphorusMg: 142, potassiumMg: 343, zincMg: 0.74,
+      vitaminAUg: 16, vitaminDUg: 0, thiaminMg: 0.06, riboflavinMg: 0.303, niacinMg: 0.308, vitaminCMg: 0.12, folateUg: 19.88,
+    },
+  },
+  {
+    // ← 카탈로그 '북어국'(가정식 분석 400g). 빌린 값은 '사과 새우 북엇국' 65kcal·나트륨 78mg 이었다.
+    name: '북엇국', per100: 28, serving: 400, category: '외식 한 끼', dishType: 'soup', mainIngredient: 'fish', override: true, aliases: [],
+    nutrients: {
+      proteinG: 3.89, fatG: 0.98, carbG: 0.85, sugarG: 0.13, sodiumMg: 232, saturatedFatG: 0.17, cholesterolMg: 21.61,
+      fiberG: 1.1, calciumMg: 15, ironMg: 0.25, magnesiumMg: 9.02, phosphorusMg: 27, potassiumMg: 111, zincMg: 0.16,
+      vitaminAUg: 2, vitaminDUg: 0, thiaminMg: 0.453, riboflavinMg: 0.045, niacinMg: 0.453, vitaminCMg: 0.23, folateUg: 14.69,
+    },
+  },
+  {
+    // ← 식약처 '김밥_참치'(D101-007450000-0001, 가정식 분석 250g — 한 줄). 빌린 값은 '새싹참치김밥' 320kcal·나트륨 109mg.
+    name: '참치김밥', per100: 174, serving: 250, category: '외식 한 끼', dishType: 'rice', mainIngredient: 'fish', override: true, aliases: [],
+    nutrients: {
+      proteinG: 7, fatG: 7.22, carbG: 20.26, sugarG: 0.71, sodiumMg: 335, saturatedFatG: 1.4, cholesterolMg: 33.45,
+      fiberG: 1.8, calciumMg: 51, ironMg: 0.72, phosphorusMg: 73, potassiumMg: 123, vitaminAUg: 66, vitaminDUg: 0,
+      thiaminMg: 0.228, riboflavinMg: 0.068, vitaminCMg: 3.06,
+    },
+  },
+  {
+    // ← 카탈로그 '깐쇼새우'(외식 산출 330g) — 같은 요리의 다른 이름. 레시피 값은 193kcal·나트륨 159mg(중량 없음)이었다.
+    name: '칠리새우', per100: 150, serving: 330, category: '외식 한 끼', dishType: 'fried', mainIngredient: 'seafood', override: true, aliases: [],
+    nutrients: {
+      proteinG: 7.9, fatG: 6.27, carbG: 14.7, sugarG: 5.3, sodiumMg: 266, saturatedFatG: 1.25, cholesterolMg: 65.29,
+      fiberG: 0.8, calciumMg: 27, ironMg: 1.49, phosphorusMg: 103, potassiumMg: 113, vitaminAUg: 29, vitaminDUg: 0.13,
+      thiaminMg: 0.028, riboflavinMg: 0.078, niacinMg: 1.231, vitaminCMg: 2.04, folateUg: 19.47,
+    },
+  },
+  {
+    // ← 식약처 '닭튀김_양념'(D312-549160000-0001, 외식 분석). 값이 아예 없었다. 1인분은 치킨과 같은 300g(그 행의 식품중량은 200g).
+    name: '양념치킨', per100: 276, serving: 300, category: '치킨', dishType: 'fried', mainIngredient: 'chicken', override: true, aliases: [],
+    nutrients: {
+      proteinG: 17.75, fatG: 13.4, carbG: 21.15, sugarG: 6.25, sodiumMg: 403, saturatedFatG: 2.7, cholesterolMg: 68.9,
+      fiberG: 1.1, calciumMg: 17, phosphorusMg: 190, potassiumMg: 248, vitaminAUg: 21, thiaminMg: 0.13,
+      riboflavinMg: 0.155, niacinMg: 4.31, vitaminCMg: 0.1,
+    },
+  },
+  {
+    // ← 식약처 '돈가스_돼지등심'(D312-550080000-0001, 외식 분석 200g). 있던 값은 산출 행(213g 405kcal — 100g당 190kcal)이었다.
+    // 같은 DB 의 '돈가스'도 산출 148kcal · 분석 280kcal 로 갈린다(카탈로그 '돈가스'는 분석 쪽).
+    name: '등심돈가스', per100: 312, serving: 200, category: '외식 한 끼', dishType: 'fried', mainIngredient: 'pork', override: true, aliases: [],
+    nutrients: {
+      proteinG: 16.5, fatG: 18.77, carbG: 19.24, sugarG: 1.83, sodiumMg: 287, saturatedFatG: 4.56, cholesterolMg: 49.08,
+      fiberG: 1, calciumMg: 18, phosphorusMg: 173, potassiumMg: 249, vitaminAUg: 7, thiaminMg: 0.455,
+      riboflavinMg: 0.157, niacinMg: 4.144, vitaminCMg: 0.06,
+    },
+  },
 ];
 
 const round1 = (v: number): number => Math.round(v * 10) / 10;
