@@ -1,0 +1,132 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "rice": {
+      "per100": {
+        "kcal": 146,
+        "carbG": 31.71,
+        "proteinG": 2.65,
+        "fatG": 0.33,
+        "sugarG": 0.01,
+        "fiberG": 0.9,
+        "sodiumMg": 0,
+        "potassiumMg": 20,
+        "calciumMg": 2,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-013000300-0000 '멥쌀밥_백미'",
+      "source": "mfds-raw"
+    },
+    "doenjang": {
+      "per100": {
+        "kcal": 46,
+        "carbG": 4.44,
+        "proteinG": 3.38,
+        "fatG": 1.63,
+        "sugarG": 0,
+        "fiberG": 1.6,
+        "sodiumMg": 318,
+        "potassiumMg": 151,
+        "calciumMg": 21,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D106-275000000-0001 '된장찌개' · 가정식(분석 함량) · 한 그릇 200g",
+      "source": "mfds-dish",
+      "servingG": 200
+    },
+    "kimchi": {
+      "per100": {
+        "kcal": 38,
+        "carbG": 6.2,
+        "proteinG": 2,
+        "fatG": 0.4,
+        "sugarG": 3,
+        "fiberG": 1.85,
+        "sodiumMg": 598,
+        "potassiumMg": 311,
+        "calciumMg": 45,
+        "vitaminCMg": 7
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '배추김치 > 김치' 제품 2,598개의 중앙값 · 포장 무게 중앙값 900g · 1회 섭취참고량 40g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 2598,
+        "names": [
+          "(교동면옥)포기김치",
+          "(매운맛)불타김치",
+          "(보리죽)포기김치",
+          "(짱매운맛)불타김치",
+          "(프리미엄)할매 손 생굴겉절이",
+          "(프리미엄)해풍 생굴 겉절이",
+          "(P)겉절이",
+          "(P)맛김치",
+          "(P)백김치",
+          "(P)보쌈김치"
+        ],
+        "counts": {
+          "fiberG": 66,
+          "potassiumMg": 55,
+          "calciumMg": 65,
+          "vitaminCMg": 25
+        }
+      }
+    },
+    "gamja": {
+      "per100": {
+        "kcal": 108,
+        "carbG": 13.1,
+        "proteinG": 2.04,
+        "fatG": 5.22,
+        "sugarG": 0.12,
+        "fiberG": 2,
+        "sodiumMg": 208,
+        "potassiumMg": 334,
+        "calciumMg": 16,
+        "vitaminCMg": 2.81
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D110-450320000-0001 '감자볶음_채소' · 가정식(분석 함량) · 한 그릇 130g",
+      "source": "mfds-dish",
+      "servingG": 130
+    },
+    "gyeranjjim": {
+      "per100": {
+        "kcal": 58,
+        "carbG": 0.47,
+        "proteinG": 4.98,
+        "fatG": 4.04,
+        "sugarG": 0,
+        "fiberG": 0.1,
+        "sodiumMg": 247,
+        "potassiumMg": 56,
+        "calciumMg": 25,
+        "vitaminCMg": 0.21
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D107-317120000-0001 '달걀찜_새우젓' · 가정식(분석 함량) · 한 그릇 200g",
+      "source": "mfds-dish",
+      "servingG": 200
+    },
+    "bulgogi": {
+      "per100": {
+        "kcal": 170,
+        "carbG": 4.26,
+        "proteinG": 16.41,
+        "fatG": 9.66,
+        "sugarG": 3.24,
+        "fiberG": 3.5,
+        "sodiumMg": 418,
+        "potassiumMg": 309,
+        "calciumMg": 19,
+        "vitaminCMg": 4.35
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D108-386000000-0001 '소불고기' · 가정식(분석 함량) · 한 그릇 200g",
+      "source": "mfds-dish",
+      "servingG": 200
+    }
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "slug": "protein-home-table",
+  "status": "draft",
+  "title": "반찬 하나로 집밥 단백질 채우기",
+  "summary": "집밥 한 상을 위에서 내려다보고 단백질이 어느 그릇에서 오는지 나눠 봤어요. 달걀찜이나 불고기 한 접시를 올리면 한 상이 어떻게 달라지는지도.",
+  "topic": { "nutrient": "protein", "direction": "increase" },
+  "look": "table",
+  "publishedAt": "2026-11-29",
+  "reviewedAt": null,
+  "poster": "poster-4c184e19.jpg",
+  "sources": [],
+  "foods": [
+    { "id": "rice", "label": "흰쌀밥", "ref": { "db": "raw", "code": "R101-013000300-0000" } },
+    { "id": "doenjang", "label": "된장찌개", "ref": { "db": "dish", "code": "D106-275000000-0001" } },
+    { "id": "kimchi", "label": "배추김치", "group": { "db": "processed-full", "rep": "배추김치", "sub": "김치" } },
+    { "id": "gamja", "label": "감자볶음", "ref": { "db": "dish", "code": "D110-450320000-0001" } },
+    { "id": "gyeranjjim", "label": "달걀찜", "ref": { "db": "dish", "code": "D107-317120000-0001" } },
+    { "id": "bulgogi", "label": "소불고기", "ref": { "db": "dish", "code": "D108-386000000-0001" } }
+  ],
+  "scenes": [
+    {
+      "type": "cover",
+      "kicker": "집밥 단백질 채우기",
+      "title": "반찬 하나로 집밥 단백질 채우기",
+      "subtitle": "한 상을 위에서 내려다보고 어느 그릇에서 오는지 나눠 봤어요"
+    },
+    {
+      "type": "stat",
+      "title": "하루 단백질, 이만큼",
+      "figures": [
+        { "label": "성인 남자 하루 권장량", "value": { "kdri": "protein", "sex": "male" } },
+        { "label": "성인 여자 하루 권장량", "value": { "kdri": "protein", "sex": "female" } },
+        { "label": "내 최근 2주 하루 평균", "value": { "my": "protein" } }
+      ]
+    },
+    {
+      "type": "spread",
+      "id": "plain",
+      "title": "국과 반찬뿐인 한 상",
+      "basis": "집밥 한 상 · 예시",
+      "dishes": [
+        { "label": "흰쌀밥", "sub": "한 공기", "kind": "rice", "value": { "food": "rice", "nutrient": "proteinG", "grams": 210 } },
+        { "label": "된장찌개", "sub": "한 그릇", "kind": "stew", "value": { "dish": "doenjang", "nutrient": "proteinG" } },
+        { "label": "배추김치", "sub": "한 접시", "kind": "kimchi", "value": { "food": "kimchi", "nutrient": "proteinG", "grams": 40 } },
+        { "label": "감자볶음", "sub": "한 접시", "kind": "side", "value": { "dish": "gamja", "nutrient": "proteinG" } }
+      ],
+      "note": "예시로 차린 상이에요. 밥과 찌개가 대부분이라, 이런 상으로 세 끼를 먹으면 하루 권장량에 못 미칠 수 있어요."
+    },
+    {
+      "type": "spread",
+      "title": "달걀찜을 올리면",
+      "basis": "같은 상에 한 그릇 더 · 예시",
+      "dishes": [
+        { "label": "흰쌀밥", "sub": "한 공기", "kind": "rice", "value": { "food": "rice", "nutrient": "proteinG", "grams": 210 } },
+        { "label": "된장찌개", "sub": "한 그릇", "kind": "stew", "value": { "dish": "doenjang", "nutrient": "proteinG" } },
+        { "label": "배추김치", "sub": "한 접시", "kind": "kimchi", "value": { "food": "kimchi", "nutrient": "proteinG", "grams": 40 } },
+        { "label": "감자볶음", "sub": "한 접시", "kind": "side", "value": { "dish": "gamja", "nutrient": "proteinG" } },
+        { "label": "달걀찜", "sub": "한 뚝배기", "kind": "egg", "value": { "dish": "gyeranjjim", "nutrient": "proteinG" }, "highlight": true }
+      ],
+      "versus": { "spread": "plain", "label": "처음 한 상" },
+      "note": "새우젓으로 간한 달걀찜 한 뚝배기예요. 그릇 하나를 올렸을 뿐인데 한 상의 몫이 달라져요."
+    },
+    {
+      "type": "spread",
+      "title": "불고기 한 접시면",
+      "basis": "같은 상에 한 접시 더 · 예시",
+      "dishes": [
+        { "label": "흰쌀밥", "sub": "한 공기", "kind": "rice", "value": { "food": "rice", "nutrient": "proteinG", "grams": 210 } },
+        { "label": "된장찌개", "sub": "한 그릇", "kind": "stew", "value": { "dish": "doenjang", "nutrient": "proteinG" } },
+        { "label": "배추김치", "sub": "한 접시", "kind": "kimchi", "value": { "food": "kimchi", "nutrient": "proteinG", "grams": 40 } },
+        { "label": "감자볶음", "sub": "한 접시", "kind": "side", "value": { "dish": "gamja", "nutrient": "proteinG" } },
+        { "label": "소불고기", "sub": "한 접시", "kind": "meat", "value": { "dish": "bulgogi", "nutrient": "proteinG" }, "highlight": true }
+      ],
+      "versus": { "spread": "plain", "label": "처음 한 상" },
+      "note": "고기·생선 한 접시는 한 상 단백질의 절반을 넘기도 해요. 값은 집에서 차린 음식을 분석한 것이라 양에 따라 달라요."
+    },
+    {
+      "type": "list",
+      "title": "한 상에 단백질 채우는 요령",
+      "items": [
+        { "title": "끼니마다 하나는 올리기", "text": "달걀·두부·생선·고기 가운데 하나를 상에 올려요" },
+        { "title": "찌개에 두부·달걀 넣기", "text": "끓이던 찌개에 넣기만 해도 한 그릇의 몫이 늘어요" },
+        { "title": "밥은 잡곡이나 콩을 섞어", "text": "흰쌀밥보다 조금 더 들어 있어요" },
+        { "title": "먹은 것을 적어 두기", "text": "기록하면 영양 탭에서 단백질이 채워지는지 보여요" }
+      ],
+      "note": "신장 질환이 있어 단백질을 조절하라는 안내를 받았다면 양은 의사와 정하세요."
+    },
+    {
+      "type": "outro",
+      "title": "오늘 한 상을 내려다봐요",
+      "text": "먹은 것을 기록해 두면 영양 탭에서 단백질이 어떻게 달라지는지 보여요.",
+      "actions": ["log", "stats", "share"]
+    }
+  ]
+}
