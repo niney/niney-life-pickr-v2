@@ -35,15 +35,17 @@ export const MEAL_STORY_RECIPE_NUTRIENTS: readonly MealStoryNutrientType[] = [
 ];
 
 /**
- * 그림체마다 영상이 그릴 수 있는 장면. 칠판 메뉴판·노선도는 레시피 장면(재료·만드는 법·영양정보)이 없고, 따라가기(journey)는
- * 노선도만 그린다(길 위에 정류장을 놓는 장면이라 다른 그림체에는 그 틀이 없다).
- * 웹 motion/chalk/chalkLayout.ts(chalkDraws)·motion/route/routeLayout.ts(routeDraws)의 목록과 같아야 한다 — 웹은 못 그리는 장면을
- * 다른 그림체로 대신 그려 섞여 보인다(따라가기는 어느 그림체에서나 노선도로, 그 밖은 종이 오리기로).
+ * 그림체마다 영상이 그릴 수 있는 장면. 칠판 메뉴판·노선도·밥상은 레시피 장면(재료·만드는 법·영양정보)이 없고, 따라가기
+ * (journey)는 노선도만, 한 상(spread)은 밥상만 그린다(길 위의 정류장·상 위의 그릇을 놓는 장면이라 다른 그림체에는 그 틀이 없다).
+ * 웹 motion/chalk/chalkLayout.ts(chalkDraws)·motion/route/routeLayout.ts(routeDraws)·motion/table/tableLayout.ts(tableDraws)의
+ * 목록과 같아야 한다 — 웹은 못 그리는 장면을 다른 그림체로 대신 그려 섞여 보인다(따라가기는 어느 그림체에서나 노선도로, 한 상은
+ * 밥상으로, 그 밖은 종이 오리기로).
  */
 export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly MealStorySceneType['type'][]>> = {
   paper: ['cover', 'stat', 'bars', 'lineup', 'list', 'ingredients', 'step', 'nutrition', 'outro'],
   chalk: ['cover', 'stat', 'bars', 'lineup', 'list', 'outro'],
   route: ['cover', 'stat', 'journey', 'list', 'outro'],
+  table: ['cover', 'stat', 'spread', 'list', 'outro'],
 };
 
 // 그림 표지의 그림을 바꾸면(tools/meal-motion 의 Poster) 이 숫자를 올린다 — 모든 편의 그림 표지를 다시 만들게 된다.
@@ -63,6 +65,9 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   // 따라가기가 없는 편은 아무것도 더하지 않는다(앞서 만든 그림 표지의 이름이 바뀌지 않게).
   const journey = story.scenes.find((s) => s.type === 'journey');
   if (journey?.type === 'journey') drawn.push([journey.limit.figure.value, journey.stops.map((st) => [st.label, st.total])]);
+  // 밥상의 그림 표지는 첫 한 상 장면의 그릇(모습·값)을 그린다 — 같은 까닭으로 한 상이 있는 편에만 더한다.
+  const spread = story.scenes.find((s) => s.type === 'spread');
+  if (spread?.type === 'spread') drawn.push(spread.dishes.map((d) => [d.kind, d.figure.value]));
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 
@@ -81,7 +86,8 @@ export const MEAL_STORY_BUILTIN_SOURCES: Readonly<Record<string, string>> = {
   'mfds-raw': '식약처 전국통합식품영양성분정보(원재료성식품) 표준데이터 — 공공데이터포털 15100065',
   'mfds-processed': '식약처 전국통합식품영양성분정보(가공식품) 표준데이터 — 공공데이터포털 15100066',
   'mfds-processed-full': '식약처 식품영양성분 데이터베이스 가공식품 전체판 — 제품에 표시된 값을 모은 것(식품안전나라 내려받기)',
-  'mfds-dish': '식약처 전국통합식품영양성분정보(음식) 표준데이터 — 식당 음식을 분석한 한 그릇, 공공데이터포털 15100070',
+  // 외식(분석함량)과 가정식(분석 함량) 행을 함께 쓴다 — 어느 쪽인지는 식품마다의 출처 글(점검 출력)에 있다.
+  'mfds-dish': '식약처 전국통합식품영양성분정보(음식) 표준데이터 — 식당·집 음식을 분석한 한 그릇, 공공데이터포털 15100070',
   // 환산 비율의 근거일 뿐 — 기준값은 섭취기준(kdri-2020)을 쓴다(WHO 의 권고량을 기준으로 섞지 않는다).
   'who-sodium-2012': '나트륨을 소금으로 환산(소금 5g = 나트륨 2g, 소금 1g = 나트륨 400mg) — WHO 나트륨 섭취 지침(2012)',
 };
@@ -112,6 +118,8 @@ const KDRI_KIND: Readonly<Record<Exclude<MealStoryKdriKey, 'sugar'>, { kind: 'cd
   calcium: { kind: 'rni', basis: '성인 하루 권장섭취량', unit: 'mg' },
   // 비타민 C 는 성인 남녀·나이가 모두 같다(100mg) — 덧말이 없다.
   vitaminC: { kind: 'rni', basis: '성인 하루 권장섭취량', unit: 'mg' },
+  // 단백질은 남녀가 다르다(19~29세 남 65g·여 55g) — 식이섬유처럼 성별을 골라 숫자 둘로 보인다.
+  protein: { kind: 'rni', basis: '성인 하루 권장섭취량', unit: 'g' },
 };
 
 /**

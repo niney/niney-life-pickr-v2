@@ -81,6 +81,16 @@ const textFields = (s: LoadedMealStory): TextField[] => {
           add(`정류장 ${k + 1} 옆 글`, st.sub, true);
         });
         break;
+      case 'spread':
+        add('제목', sc.title);
+        add('잣대', sc.basis);
+        add('덧말', sc.note);
+        add('견줄 상 이름', sc.versus?.label);
+        sc.dishes.forEach((d, k) => {
+          add(`그릇 ${k + 1} 이름`, d.label, true);
+          add(`그릇 ${k + 1} 옆 글`, d.sub, true);
+        });
+        break;
       case 'list':
         add('제목', sc.title);
         add('덧말', sc.note);
@@ -145,7 +155,7 @@ export const motionLimitWarnings = (s: LoadedMealStory): string[] => {
   s.script.scenes.forEach((sc, i) => {
     const w = `장면 ${i + 1}`;
     // 표지·마무리는 큰 카드라 세 줄도 괜찮다 — 머리 제목 띠를 쓰는 장면만.
-    if ((sc.type === 'stat' || sc.type === 'bars' || sc.type === 'lineup' || sc.type === 'journey' || sc.type === 'list' || sc.type === 'nutrition') && textUnits(sc.title) > MOTION_LIMIT.headingUnits) {
+    if ((sc.type === 'stat' || sc.type === 'bars' || sc.type === 'lineup' || sc.type === 'journey' || sc.type === 'spread' || sc.type === 'list' || sc.type === 'nutrition') && textUnits(sc.title) > MOTION_LIMIT.headingUnits) {
       out.push(`${w} 제목: '${sc.title}' — 영상에서 세 줄이 되어 글씨가 작아진다(두 줄은 한글 약 16자까지)`);
     }
     if (sc.type === 'journey') {
@@ -243,6 +253,10 @@ export const checkMealStory = (
     if (s.script.topic?.direction === 'increase') errors.push(`장면 ${i + 1}(journey): 따라가기는 기준을 넘는 순간을 빨갛게 그린다 — 채우기(increase) 주제에는 쓰지 않는다`);
     if (!sc.basis.includes('예시')) warnings.push(`장면 ${i + 1} 잣대: '${sc.basis}' — 따라가기는 지어낸 하루다. 잣대에 '예시'라고 밝힌다`);
   });
+  // 한 상 — 지어낸 상차림이라 예시임을 밝혀야 한다(주제의 방향은 가리지 않는다 — 몫을 나눌 뿐이다).
+  scenes.forEach((sc, i) => {
+    if (sc.type === 'spread' && !sc.basis.includes('예시')) warnings.push(`장면 ${i + 1} 잣대: '${sc.basis}' — 한 상은 지어낸 상차림이다. 잣대에 '예시'라고 밝힌다`);
+  });
   if (scenes[0]?.type !== 'cover') warnings.push('첫 장면은 표지(cover)가 좋다');
   if (scenes[scenes.length - 1]?.type !== 'outro') warnings.push('마지막 장면은 마무리(outro)가 좋다');
   if (scenes.length > 13) warnings.push(`장면이 ${scenes.length}장 — 13장 안쪽을 권한다(영상 약 80초)`);
@@ -332,6 +346,15 @@ export const checkMealStory = (
     review.push(
       `장면 ${i + 1} '${sc.title}': ${sc.limit.label} ${amount(sc.limit.figure.value)} — ${path} — ${cross}${sc.multiple === null ? '' : ` · 끝은 '약 ${sc.multiple}배'`}${sc.versus ? ` · 견주는 하루 '${sc.versus.label}' ${amount(sc.versus.total)}` : ''}`,
     );
+  }
+
+  // 사람 확인 목록 — 한 상은 서버가 낸 합계와 몫을 화면이 말로 옮긴다('가장 큰 몫은 …'). 그릇마다의 값과 몫을 찍어 맞춰 보게 한다.
+  for (const [i, sc] of s.story.scenes.entries()) {
+    if (sc.type !== 'spread') continue;
+    const amount = (v: number | null): string => (v === null ? '값 없음' : `${v.toLocaleString('ko-KR')}${sc.unit}`);
+    const parts = sc.dishes.map((d) => `${d.label} ${amount(d.figure.value)}${d.share === null ? '' : `(${d.share}%)`}`).join(' · ');
+    const top = sc.top === null ? '' : ` — 가장 큰 몫은 ${sc.dishes[sc.top]?.label}`;
+    review.push(`장면 ${i + 1} '${sc.title}': ${parts} = ${amount(sc.total)}${top}${sc.versus ? ` · 견주는 상 '${sc.versus.label}' ${amount(sc.versus.total)}` : ''}`);
   }
 
   // 사람 확인 목록 — 값마다 어디서 왔는지.

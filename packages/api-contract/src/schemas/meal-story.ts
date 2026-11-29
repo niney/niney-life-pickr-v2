@@ -119,6 +119,13 @@ export const MealStoryIcon = z.enum([
 ]);
 export type MealStoryIconType = z.infer<typeof MealStoryIcon>;
 
+/**
+ * 한 상 장면의 그릇에 담긴 것(위에서 내려다본 모습) — 영상이 그릇 안을 이 모습으로 칠한다. 음식 하나하나의 그림이 아니라
+ * 무리(밥·맑은 국·찌개·김치·나물·달걀·고기·생선·두부·그 밖의 반찬)다. 없으면 빈 접시.
+ */
+export const MealStoryDishKind = z.enum(['rice', 'soup', 'stew', 'kimchi', 'greens', 'egg', 'meat', 'fish', 'tofu', 'side']);
+export type MealStoryDishKindType = z.infer<typeof MealStoryDishKind>;
+
 export const MealStoryStatus = z.enum(['draft', 'published']);
 export type MealStoryStatusType = z.infer<typeof MealStoryStatus>;
 
@@ -278,6 +285,37 @@ export const MealStoryScene = z.discriminatedUnion('type', [
     versus: z.object({ label: z.string(), total: z.number() }).nullable(),
     note: z.string().nullable(),
   }),
+  // 한 상(2026-11-29) — 한 끼 상차림의 그릇들이 합계에서 차지하는 몫. 막대·줄 세우기는 견주고 따라가기는 쌓고, 이것은 나눈다
+  // ('한 상의 단백질은 어디서 오나'). 지어낸 상차림이라 잣대(basis)가 예시임을 밝힌다. 영상은 밥상 그림체(look table)만 그린다.
+  z.object({
+    type: z.literal('spread'),
+    title: z.string(),
+    // 어떤 상인지('집밥 한 상 · 예시') — 제목 아래 한 줄.
+    basis: z.string(),
+    dishes: z.array(
+      z.object({
+        // 무엇을('된장찌개').
+        label: z.string(),
+        // 옆 글('한 공기 · 210g'). 없으면 null.
+        sub: z.string().nullable(),
+        // 그릇에 담긴 것의 모습 — 영상의 그릇 그림. 없으면 null.
+        kind: MealStoryDishKind.nullable(),
+        figure: MealStoryFigure,
+        // 합계에서 이 그릇의 몫(%, 반올림) — 합계를 모르면 null. 반올림이라 다 더해 100 이 아닐 수 있다.
+        share: z.number().int().nullable(),
+        // 눈에 띄게 할 그릇(앞 상에 새로 올린 것).
+        highlight: z.boolean(),
+      }),
+    ),
+    // 그릇들의 합 — 서버가 화면에 보이는 값(반올림한 것)들을 더한다. 하나라도 값을 모르면 null.
+    total: z.number().nullable(),
+    unit: z.string(),
+    // 몫이 가장 큰 그릇의 차례(0부터) — 합계를 모르면 null.
+    top: z.number().int().nullable(),
+    // 견줄 다른 상(이 편의 앞선 한 상 장면)의 합계. 없으면 null.
+    versus: z.object({ label: z.string(), total: z.number() }).nullable(),
+    note: z.string().nullable(),
+  }),
   z.object({
     type: z.literal('list'),
     title: z.string(),
@@ -324,10 +362,12 @@ export const MealStorySourceRef = z.object({
 
 /**
  * 영상의 그림체(2026-11-13) — paper = 종이 오리기(기본), chalk = 칠판 메뉴판(식당 칠판에 분필로 쓴 메뉴판 — 메뉴를 줄 세워
- * 고르는 편), route = 노선도(2026-11-26 — 밝은 바탕의 노선·역명판, 끼니를 따라가며 더하는 편). 영상으로 보기만 달라지고
- * 글로 보기·목록은 같다. chalk·route 는 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만 그린다.
+ * 고르는 편), route = 노선도(2026-11-26 — 밝은 바탕의 노선·역명판, 끼니를 따라가며 더하는 편), table = 밥상(2026-11-29 —
+ * 위에서 내려다본 한 상, 그릇 크기가 곧 양. 한 상의 몫을 나누는 편). 영상으로 보기만 달라지고 글로 보기·목록은 같다.
+ * chalk·route·table 은 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만, 한 상(spread)은
+ * table 만 그린다.
  */
-export const MealStoryLook = z.enum(['paper', 'chalk', 'route']);
+export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table']);
 export type MealStoryLookType = z.infer<typeof MealStoryLook>;
 
 export const MealStory = z.object({

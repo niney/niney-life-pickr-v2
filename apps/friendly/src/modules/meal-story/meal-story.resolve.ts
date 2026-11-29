@@ -304,6 +304,23 @@ export const resolveMealStory = (
 
   // 따라가기 장면의 합계(이름 → 끝까지 쌓인 값) — 뒤의 따라가기 장면이 견준다(versus). 장면은 앞에서부터 차례로 푼다.
   const journeyTotals = new Map<string, number | null>();
+  // 한 상 장면의 합계(이름 → 그릇들의 합) — 뒤의 한 상 장면이 견준다.
+  const spreadTotals = new Map<string, number | null>();
+
+  /**
+   * 옆 글 뒤에 양을 붙인다('편의점 · 250g' · '식당 한 그릇 · 400g') — 식품은 원고의 그램, 한 그릇은 표준데이터의 무게.
+   * 원고가 양을 따로 적으면 가리킴과 어긋날 수 있어 서버가 붙인다(따라가기의 정류장·한 상의 그릇).
+   */
+  const withAmount = (sub: string | undefined, ref: MealStoryValueRefType): string | null => {
+    const food = 'food' in ref ? foods.get(ref.food) : 'dish' in ref ? foods.get(ref.dish) : undefined;
+    const amount =
+      'food' in ref
+        ? `${ref.grams.toLocaleString('ko-KR')}${food?.ml ? 'ml' : 'g'}`
+        : 'dish' in ref && food?.servingG
+          ? `${food.servingG.toLocaleString('ko-KR')}g`
+          : null;
+    return [sub, amount].filter((x): x is string => !!x).join(' · ') || null;
+  };
 
   const scene = (s: MealStoryScriptSceneType, i: number): MealStorySceneType => {
     const where = `장면 ${i + 1}(${s.type})`;
@@ -375,19 +392,11 @@ export const resolveMealStory = (
           if (f.value !== null && !f.my && f.unit !== limit.unit) issues.push(`${w}: 단위(${f.unit})가 기준(${limit.unit})과 다르다`);
           sum = sum === null || !addable ? null : Math.round((sum + (f.value ?? 0)) * 10) / 10;
           const total = sum === null ? null : roundForUnit(sum, limit.unit);
-          // 옆 글 뒤에 양을 붙인다 — 원고가 따로 적으면 가리킴의 그램과 어긋날 수 있다(식품은 그 그램, 한 그릇은 표준데이터의 무게).
-          const food = 'food' in st.value ? foods.get(st.value.food) : 'dish' in st.value ? foods.get(st.value.dish) : undefined;
-          const amount =
-            'food' in st.value
-              ? `${st.value.grams.toLocaleString('ko-KR')}${food?.ml ? 'ml' : 'g'}`
-              : 'dish' in st.value && food?.servingG
-                ? `${food.servingG.toLocaleString('ko-KR')}g`
-                : null;
           return {
             label: st.label,
             time: st.time ?? null,
             name: st.name,
-            sub: [st.sub, amount].filter((x): x is string => !!x).join(' · ') || null,
+            sub: withAmount(st.sub, st.value),
             figure: f,
             total,
             percent: total !== null && limitValue !== null && limitValue > 0 ? Math.round((total / limitValue) * 100) : null,
@@ -414,6 +423,52 @@ export const resolveMealStory = (
           crossAt: crossed < 0 ? null : crossed,
           // 끝까지 쌓인 값이 기준을 넘었고 정수배로 말해도 될 때만(막대의 '약 N배'와 같은 어림).
           multiple: end !== null && limitValue !== null && end > limitValue ? fractionOf(limitValue, end) : null,
+          versus,
+          note: s.note ?? null,
+        };
+      }
+      case 'spread': {
+        // 한 상 — 그릇마다 값을 내고 더한 뒤 몫을 낸다. 더하는 것은 화면에 보이는 값(단위대로 반올림한 것)이고, 값을 하나라도
+        // 모르거나 단위가 섞이면 합계·몫을 비운다(반쪽 합으로 낸 몫은 틀린 값이다).
+        const figures = s.dishes.map((d, k) => {
+          const w = `${where} 그릇 ${k + 1}`;
+          if ('my' in d.value || 'kdri' in d.value) issues.push(`${w}: 그릇의 값은 식품·음식·레시피·고정값으로 가리킨다(섭취기준·내 기록은 안 된다)`);
+          return valueFigure(d.value, w);
+        });
+        const unit = figures[0]?.unit ?? '';
+        figures.forEach((f, k) => {
+          if (f.unit !== unit) issues.push(`${where} 그릇 ${k + 1}: 단위(${f.unit})가 첫 그릇(${unit})과 다르다`);
+        });
+        const known = figures.every((f) => f.value !== null && !f.my && f.unit === unit);
+        const sum = known ? Math.round(figures.reduce((n, f) => n + (f.value ?? 0), 0) * 10) / 10 : null;
+        const total = sum === null ? null : roundForUnit(sum, unit);
+        const shares = figures.map((f) => (sum === null || !(sum > 0) ? null : Math.round(((f.value ?? 0) / sum) * 100)));
+        let versus: { label: string; total: number } | null = null;
+        if (s.versus) {
+          const other = spreadTotals.get(s.versus.spread);
+          if (other === undefined) issues.push(`${where}: 견줄 한 상 장면 '${s.versus.spread}' 가 이 장면보다 앞에 없다`);
+          else if (other !== null) versus = { label: s.versus.label, total: other };
+        }
+        if (s.id) {
+          if (spreadTotals.has(s.id)) issues.push(`${where}: 한 상 장면의 이름 '${s.id}' 가 겹친다`);
+          spreadTotals.set(s.id, total);
+        }
+        return {
+          type: 'spread',
+          title: s.title,
+          basis: s.basis,
+          dishes: s.dishes.map((d, k) => ({
+            label: d.label,
+            sub: withAmount(d.sub, d.value),
+            kind: d.kind ?? null,
+            figure: figures[k]!,
+            share: shares[k] ?? null,
+            highlight: d.highlight ?? false,
+          })),
+          total,
+          unit,
+          // 몫이 가장 큰 그릇 — 값이 같으면 앞의 것.
+          top: sum === null || !(sum > 0) ? null : figures.reduce((best, f, k) => ((f.value ?? 0) > (figures[best]!.value ?? 0) ? k : best), 0),
           versus,
           note: s.note ?? null,
         };

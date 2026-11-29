@@ -6,6 +6,7 @@ import {
   MEAL_STORY_SLUG_PATTERN,
   MealStatsNutrientKey,
   MealStoryAction,
+  MealStoryDishKind,
   MealStoryIcon,
   MealStoryLook,
   MealStoryNutrient,
@@ -29,7 +30,7 @@ import {
 
 /** 원고가 가리킬 수 있는 섭취기준 — 서버 표(meal-story.defs 의 KDRI_KIND)와 같은 이름. */
 // sugar 는 영양 탭의 표에 없다 — 섭취기준이 그램이 아니라 '첨가당은 총 에너지의 10% 이내'라 서버가 2,000kcal 로 환산한다(defs).
-export const MEAL_STORY_KDRI_KEYS = ['sodium', 'potassium', 'fiber', 'calcium', 'vitaminC', 'sugar'] as const;
+export const MEAL_STORY_KDRI_KEYS = ['sodium', 'potassium', 'fiber', 'calcium', 'vitaminC', 'protein', 'sugar'] as const;
 export type MealStoryKdriKey = (typeof MEAL_STORY_KDRI_KEYS)[number];
 /** 영양 탭과 같은 주의 문구를 붙일 수 있는 영양소. */
 export const MEAL_STORY_CAUTION_KEYS = ['potassium', 'fiber', 'calcium'] as const;
@@ -158,6 +159,39 @@ export const MealStoryScriptScene = z.discriminatedUnion('type', [
         .max(4),
       // 견줄 다른 하루 — 이 장면보다 앞에 있는 따라가기 장면의 id. 같은 길이 잣대로 그리고 그 하루의 끝을 흐리게 보인다.
       versus: z.object({ journey: Id, label: text(10) }).strict().optional(),
+      note: text(90).optional(),
+    })
+    .strict(),
+  // 한 상 — 한 끼 상차림의 그릇 셋~여섯이 합계에서 차지하는 몫을 보인다('한 상의 단백질은 어디서 오나'). 원고는 그릇마다 값을
+  // 가리키기만 하고, 합계·그릇마다의 몫(%)·가장 큰 몫은 서버가 낸다(resolve). 영상은 밥상(look table)만 그린다.
+  z
+    .object({
+      type: z.literal('spread'),
+      // 다른 한 상 장면이 견줄 때 부르는 이름(그 장면의 versus.spread).
+      id: Id.optional(),
+      title: text(32),
+      // 어떤 상인지 — 지어낸 예시임을 밝힌다('집밥 한 상 · 예시').
+      basis: text(24),
+      dishes: z
+        .array(
+          z
+            .object({
+              // 무엇을('된장찌개') — 영상의 그릇 이름표라 짧게.
+              label: text(8),
+              // 옆 글('한 공기') — 양은 서버가 가리킴에서 붙인다(식품 210g · 한 그릇 200g).
+              sub: text(10).optional(),
+              // 그릇에 담긴 것의 모습(영상의 그릇 그림).
+              kind: MealStoryDishKind.optional(),
+              value: MealStoryValueRef,
+              // 눈에 띄게 할 그릇 — 앞 상에 새로 올린 것.
+              highlight: z.boolean().optional(),
+            })
+            .strict(),
+        )
+        .min(3)
+        .max(6),
+      // 견줄 다른 상 — 이 장면보다 앞에 있는 한 상 장면의 id. 그 상의 합계를 함께 보인다.
+      versus: z.object({ spread: Id, label: text(10) }).strict().optional(),
       note: text(90).optional(),
     })
     .strict(),
@@ -307,8 +341,8 @@ export const MealStoryScript = z
     title: text(32),
     summary: text(90),
     topic: MealStoryTopic.strict().optional(),
-    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)는 레시피 장면을 못 그리고, 따라가기 장면은
-    // route 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES).
+    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)·table(밥상)은 레시피 장면을 못 그리고,
+    // 따라가기 장면은 route 만, 한 상 장면은 table 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES).
     look: MealStoryLook.optional(),
     publishedAt: DateString,
     reviewedAt: DateString.nullable(),

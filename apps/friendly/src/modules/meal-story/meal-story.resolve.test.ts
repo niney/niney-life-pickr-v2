@@ -595,6 +595,126 @@ describe('따라가기(journey)', () => {
   });
 });
 
+describe('한 상(spread)', () => {
+  const kcal = (food: string, grams: number) => ({ food, nutrient: 'kcal', grams }) as const;
+  /** 한 상 장면만 든 원고(레시피 없음, 밥상). */
+  const tables = (spreads: MealStoryScriptType['scenes'], over: Partial<MealStoryScriptType> = {}) =>
+    base({
+      look: 'table',
+      recipe: undefined,
+      scenes: [{ type: 'cover', kicker: '시험', title: '시험 표지' }, ...spreads, { type: 'outro', title: '끝', actions: ['share'] }],
+      ...over,
+    });
+  const plain: MealStoryScriptType['scenes'][number] = {
+    type: 'spread',
+    id: 'plain',
+    title: '흔한 한 상',
+    basis: '어느 한 상 · 예시',
+    dishes: [
+      { label: '국수', sub: '한 그릇', kind: 'rice', value: kcal('noodle', 100) },
+      { label: '소스', kind: 'stew', value: kcal('sauce', 150) },
+      { label: '허브', value: kcal('herb', 100) },
+    ],
+  };
+  const spreads = (scenes: MealStorySceneType[]) => scenes.filter((s): s is Extract<MealStorySceneType, { type: 'spread' }> => s.type === 'spread');
+
+  it('그릇마다 값을 내고 더한다 — 합계·그릇마다의 몫(%)·가장 큰 몫은 서버가 낸다. 옆 글 뒤에 가리킴의 양을 붙인다', () => {
+    const { story, issues } = resolveMealStory(tables([plain]), foods, imageUrl);
+    expect(issues).toEqual([]);
+    const [table] = spreads(story.scenes);
+    // 국수 100g 350kcal · 소스 150g 105kcal · 허브 100g 30kcal = 485kcal.
+    expect(table!.dishes.map((d) => [d.label, d.sub, d.kind, d.figure.value, d.share, d.highlight])).toEqual([
+      ['국수', '한 그릇 · 100g', 'rice', 350, 72, false],
+      ['소스', '150g', 'stew', 105, 22, false],
+      ['허브', '100g', null, 30, 6, false],
+    ]);
+    expect(table).toMatchObject({ total: 485, unit: 'kcal', top: 0, versus: null, basis: '어느 한 상 · 예시' });
+  });
+
+  it('앞선 한 상의 합계와 견준다(이름으로 가리킨다) — 새로 올린 그릇은 강조, 값이 같으면 앞의 그릇이 가장 큰 몫', () => {
+    const more: MealStoryScriptType['scenes'][number] = {
+      type: 'spread',
+      title: '한 그릇 더',
+      basis: '같은 상 · 예시',
+      dishes: [
+        { label: '국수', value: kcal('noodle', 100) },
+        { label: '소스', value: kcal('sauce', 150) },
+        { label: '국수 더', value: kcal('noodle', 100), highlight: true },
+      ],
+      versus: { spread: 'plain', label: '처음 한 상' },
+    };
+    const { story, issues } = resolveMealStory(tables([plain, more]), foods, imageUrl);
+    expect(issues).toEqual([]);
+    const second = spreads(story.scenes)[1]!;
+    expect(second).toMatchObject({ total: 805, top: 0, versus: { label: '처음 한 상', total: 485 } });
+    expect(second.dishes.map((d) => [d.share, d.highlight])).toEqual([
+      [43, false],
+      [13, false],
+      [43, true],
+    ]);
+    // 견줄 장면이 뒤에 있거나 없으면 가리킴 오류, 이름이 겹쳐도 오류.
+    expect(resolveMealStory(tables([more, plain]), foods, imageUrl).issues).toEqual([expect.stringContaining("견줄 한 상 장면 'plain' 가 이 장면보다 앞에 없다")]);
+    expect(resolveMealStory(tables([plain, plain]), foods, imageUrl).issues).toEqual([expect.stringContaining("한 상 장면의 이름 'plain' 가 겹친다")]);
+  });
+
+  it('값을 모르는 그릇이 있거나 단위가 섞이면 합계·몫을 비운다(반쪽 합으로 몫을 내지 않는다) — 섭취기준·내 기록은 그릇의 값이 아니다', () => {
+    const sodium = (food: string, grams: number) => ({ food, nutrient: 'sodiumMg', grams }) as const;
+    const broken = resolveMealStory(
+      tables([{ ...plain, dishes: [{ label: '소스', value: sodium('sauce', 100) }, { label: '허브', value: sodium('herb', 10) }, { label: '국수', value: sodium('noodle', 100) }] }]),
+      foods,
+      imageUrl,
+    );
+    const table = spreads(broken.story.scenes)[0]!;
+    expect(table.dishes.map((d) => [d.figure.value, d.share])).toEqual([
+      [600, null],
+      [null, null],
+      [5, null],
+    ]);
+    expect(table).toMatchObject({ total: null, top: null, unit: 'mg' });
+    expect(broken.issues).toEqual([expect.stringContaining('그릇 2: 허브 의 나트륨 값이 없다')]);
+
+    const mixed = resolveMealStory(
+      tables([{ ...plain, dishes: [{ label: '소스', value: sodium('sauce', 100) }, { label: '국수', value: kcal('noodle', 100) }, { label: '기준', value: { kdri: 'sodium' } }] }]),
+      foods,
+      imageUrl,
+    );
+    expect(mixed.issues).toEqual(
+      expect.arrayContaining([expect.stringContaining('그릇 2: 단위(kcal)가 첫 그릇(mg)과 다르다'), expect.stringContaining('그릇 3: 그릇의 값은 식품·음식·레시피·고정값으로 가리킨다')]),
+    );
+    expect(spreads(mixed.story.scenes)[0]).toMatchObject({ total: null, top: null });
+  });
+
+  it('점검 — 밥상(table)만 그린다, 예시임을 밝히지 않으면 경고(채우기 주제에도 쓸 수 있다). 그릇마다의 값과 몫을 사람 확인 목록에 찍는다', () => {
+    const check = (script: MealStoryScriptType) => checkMealStory({ ...resolveMealStory(script, foods, imageUrl), script, dir: '/x' });
+    const ok = check(tables([plain], { topic: { nutrient: 'protein', direction: 'increase' } }));
+    expect(ok.errors).toEqual([]);
+    expect(ok.warnings).toEqual([]);
+    expect(ok.review).toEqual(expect.arrayContaining(["장면 2 '흔한 한 상': 국수 350kcal(72%) · 소스 105kcal(22%) · 허브 30kcal(6%) = 485kcal — 가장 큰 몫은 국수"]));
+    // 다른 그림체에는 한 상 틀이 없고, 밥상에는 견주기(막대)·따라가기·레시피 장면이 없다.
+    for (const look of ['paper', 'chalk', 'route'] as const) {
+      expect(check(tables([plain], { look })).errors).toEqual([expect.stringContaining(`장면 2(spread): 그림체 '${look}' 는 이 장면을 그리지 못한다`)]);
+    }
+    expect(check(base({ look: 'table' })).errors).toEqual(
+      expect.arrayContaining([expect.stringContaining("장면 3(bars): 그림체 'table'"), expect.stringContaining('장면 4(step)'), expect.stringContaining('장면 5(nutrition)')]),
+    );
+    expect(check(tables([{ ...plain, basis: '어느 한 상' }])).warnings).toEqual([expect.stringContaining("잣대에 '예시'라고 밝힌다")]);
+    // 글에 박힌 영양 값은 그릇 이름에서도 막는다.
+    expect(check(tables([{ ...plain, dishes: [{ label: '밥 5mg', value: kcal('noodle', 100) }, ...plain.dishes.slice(1)] }])).errors).toEqual([expect.stringContaining('장면 2 그릇 1 이름')]);
+  });
+
+  it('단백질 섭취기준 — 권장섭취량, 남녀가 달라 성별을 골라 숫자 둘로(나이 차이는 이어진 구간을 묶는다)', () => {
+    expect(kdriFigure('protein', 'male')).toEqual({ value: 65, unit: 'g', basis: '성인 남자 하루 권장섭취량', detail: '50세 이상 60g' });
+    expect(kdriFigure('protein', 'female')).toEqual({ value: 55, unit: 'g', basis: '성인 여자 하루 권장섭취량', detail: '30세 이상 50g' });
+  });
+
+  it('그림 표지의 이름 — 한 상의 그릇(모습·값)이 바뀌면 달라지고, 그림에 없는 것(덧말)은 이름을 바꾸지 않는다', () => {
+    const name = (script: MealStoryScriptType) => mealStoryPosterName(resolveMealStory(script, foods, imageUrl).story);
+    const a = name(tables([plain]));
+    expect(name(tables([{ ...plain, note: '덧말' }]))).toBe(a);
+    expect(name(tables([{ ...plain, dishes: [{ label: '국수', kind: 'soup', value: kcal('noodle', 100) }, ...plain.dishes.slice(1)] }]))).not.toBe(a);
+  });
+});
+
 describe('buildMealStoryFoods', () => {
   it('묶음은 제품 중앙값(같은 제품 두 번은 한 번) — 값을 적은 제품이 묶음보다 적으면 그 수를, 최소 수보다 적으면 값을 비운다', () => {
     const row = (name: string, per100: MealStoryPer100Type, category = '면류'): FoodRow => ({

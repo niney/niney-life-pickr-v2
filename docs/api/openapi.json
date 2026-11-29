@@ -12550,7 +12550,8 @@
                       "enum": [
                         "paper",
                         "chalk",
-                        "route"
+                        "route",
+                        "table"
                       ]
                     },
                     "scenes": {
@@ -13506,6 +13507,205 @@
                               "stops",
                               "crossAt",
                               "multiple",
+                              "versus",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "spread"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "basis": {
+                                "type": "string"
+                              },
+                              "dishes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "sub": {
+                                      "type": "string",
+                                      "nullable": true
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "rice",
+                                        "soup",
+                                        "stew",
+                                        "kimchi",
+                                        "greens",
+                                        "egg",
+                                        "meat",
+                                        "fish",
+                                        "tofu",
+                                        "side"
+                                      ],
+                                      "nullable": true
+                                    },
+                                    "figure": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true
+                                        },
+                                        "unit": {
+                                          "type": "string"
+                                        },
+                                        "basis": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "detail": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "my": {
+                                          "type": "string",
+                                          "enum": [
+                                            "kcal",
+                                            "carb",
+                                            "sugar",
+                                            "fat",
+                                            "saturatedFat",
+                                            "cholesterol",
+                                            "protein",
+                                            "fiber",
+                                            "calcium",
+                                            "iron",
+                                            "potassium",
+                                            "vitaminA",
+                                            "vitaminD",
+                                            "thiamin",
+                                            "riboflavin",
+                                            "niacin",
+                                            "vitaminC",
+                                            "sodium",
+                                            "magnesium",
+                                            "zinc",
+                                            "folate"
+                                          ],
+                                          "nullable": true
+                                        },
+                                        "equivalent": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "value": {
+                                              "type": "number",
+                                              "nullable": true
+                                            },
+                                            "unit": {
+                                              "type": "string"
+                                            },
+                                            "per": {
+                                              "type": "number",
+                                              "exclusiveMinimum": true,
+                                              "minimum": 0
+                                            }
+                                          },
+                                          "required": [
+                                            "label",
+                                            "value",
+                                            "unit",
+                                            "per"
+                                          ],
+                                          "additionalProperties": false,
+                                          "nullable": true
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "unit",
+                                        "basis",
+                                        "detail",
+                                        "sources",
+                                        "my",
+                                        "equivalent"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "share": {
+                                      "type": "integer",
+                                      "nullable": true
+                                    },
+                                    "highlight": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "label",
+                                    "sub",
+                                    "kind",
+                                    "figure",
+                                    "share",
+                                    "highlight"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "total": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "unit": {
+                                "type": "string"
+                              },
+                              "top": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "versus": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "total": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "total"
+                                ],
+                                "additionalProperties": false,
+                                "nullable": true
+                              },
+                              "note": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "title",
+                              "basis",
+                              "dishes",
+                              "total",
+                              "unit",
+                              "top",
                               "versus",
                               "note"
                             ],
