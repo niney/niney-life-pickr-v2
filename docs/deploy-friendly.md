@@ -139,6 +139,12 @@ pm2 reload friendly                                                 # 어휘·�
   다시 계산 — 먼저 `--dry-run` 을 붙여 건수를 본다. 로컬 운영 사본 9건: 먹은 양에 따라 342→903, 205→542, 514→1,355kcal).
   `SELECT servingG, kcalPer100g FROM food_items WHERE name='치킨'` 이 `300.0|301.0` 이면 된 것이다. `--name` 없이
   `--refresh` 를 돌리면 모든 기록을 다시 계산하니 붙여서 쓴다.
+- **같은 음식의 식약처 값(2026-11-28)** — 마이그레이션 없음. 흔한 한 끼 가운데 저염 레시피 값을 빌렸거나(닭갈비·북엇국·
+  참치김밥·칠리새우) 값이 없거나(양념치킨) 튀김의 산출 행이던(등심돈가스) 여섯을 같은 음식의 식약처 행 값으로 바로잡는다.
+  명령은 위 치킨과 같다 — `load:food-catalog --source=curated` 한 번이면 여덟(우유·치킨 + 여섯)이 함께 된다. 이어서
+  `pnpm --filter friendly backfill:meal-nutrition --refresh --name=치킨,닭갈비,북엇국,참치김밥,칠리새우,양념치킨,등심돈가스`
+  (먼저 `--dry-run`. 로컬 운영 사본은 치킨 9건 외에 닭갈비 339→558, 칠리새우 116→297kcal 2건). 적재 뒤
+  `pnpm --filter friendly check:common-meal-values` 로 남은 약한 값(값 없음·레시피 값·빌린 값)을 볼 수 있다 — 읽기 전용.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다
