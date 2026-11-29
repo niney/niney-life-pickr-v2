@@ -85,6 +85,11 @@ const PROMPT_CANDIDATES = 25;
 const HISTORY_LIMIT = 50;
 // 기록이 이보다 적으면 콜드 스타트 안내를 붙인다.
 const COLD_START_ENTRIES = 5;
+// 다시 추천 — 같은 날·끼니의 지난 추천을 몇 개까지 돌아보고, 후보를 몇 개까지는 남길지. 다섯 개까지 돌아보면 네댓 번째에는
+// 점수 낮은 후보(누룽지·떡볶이)만 남는다 — 셋이면 네 번까지 서로 다른 세트가 나오고 다섯 번째에 처음 세트로 돌아온다
+// (실제 모델로 다섯 번, 2026-11-28).
+const RESHUFFLE_LOOKBACK = 3;
+const RESHUFFLE_MIN_POOL = 8;
 
 const LlmOutput = z.object({
   items: z.array(z.object({ name: z.string(), reason: z.string() })).default([]),
@@ -164,6 +169,17 @@ export class MealRecommendationService {
       maxTokens: byRule ? LLM_MAX_TOKENS : thinkMaxTokens(LLM_MAX_TOKENS, think),
       timeoutMs: byRule ? LLM_TIMEOUT_MS : thinkTimeoutMs(LLM_TIMEOUT_MS, think, LLM_TIMEOUT_MAX_MS),
     };
+  }
+
+  /** 같은 날·끼니에 이미 보여 준 추천의 음식 이름들 — 최근 추천부터. */
+  private async shownSets(userId: string, targetDate: string, targetSlot: string): Promise<string[][]> {
+    const rows = await this.prisma.mealRecommendation.findMany({
+      where: { userId, targetDate, targetSlot },
+      orderBy: { createdAt: 'desc' },
+      take: RESHUFFLE_LOOKBACK,
+      select: { itemsJson: true },
+    });
+    return rows.map((r) => parseMealRecommendationItems(r.itemsJson).map((i) => i.name));
   }
 
   /**
@@ -409,6 +425,13 @@ export class MealRecommendationService {
       return { recommendation: saved, cached: false };
     }
 
+    // 다시 추천(force) — 같은 날·끼니에 이미 보여 준 음식은 이번 후보에서 뺀다. 전에는 캐시만 건너뛰어 같은 후보·같은 프롬프트로
+    // 다시 물었고, 실제 기록으로 다섯 번 눌러 다섯 번 모두 치킨·비빔밥·삼치구이가 나왔다(2026-11-28). 캐시 키(위 hash)는 빼기 전
+    // 후보로 만든 그대로다 — 다시 고른 결과도 같은 키로 저장돼, 화면을 다시 열면 가장 최근 것이 나온다.
+    const pool = input.force
+      ? withoutShown(scored, await this.shownSets(userId, input.targetDate, input.targetSlot))
+      : scored;
+
     const oplog = this.deps.operationLog ?? null;
     const opRunId = oplog
       ? await oplog.startRun({
@@ -434,7 +457,7 @@ export class MealRecommendationService {
       model = resolved.model;
       const prompt = buildMealRecommendationUserPrompt({
         profileText: describeProfile(profile, input.targetSlot),
-        candidates: scored.slice(0, PROMPT_CANDIDATES),
+        candidates: pool.slice(0, PROMPT_CANDIDATES),
         targetSlot: input.targetSlot,
         targetDate: input.targetDate,
         mealType: effectiveMealType,
@@ -465,14 +488,14 @@ export class MealRecommendationService {
         });
         const parsed = parseRecommendationOutput(res.text);
         if (parsed) {
-          const picked = mapLlmItems(parsed.items, scored, nutrition);
-          items = applySetRules(picked, scored, nutrition);
+          const picked = mapLlmItems(parsed.items, pool, nutrition);
+          items = applySetRules(picked, pool, nutrition);
           // 뺀 것이 있으면 총평도 버린다(아래 기본 문장으로) — 총평은 고른 세트 전체를 두고 쓴 말이라, 칠리새우를 뺐는데
           // "생선·새우 요리를 섞어"가 남았다(실측). 이름이 그대로 나오지 않아 문장만 골라 지울 수 없다.
           summary =
             items.length < picked.length
               ? ''
-              : summaryWithoutUnsupportedClaims(parsed.summary.trim(), items, scored, nutrition);
+              : summaryWithoutUnsupportedClaims(parsed.summary.trim(), items, pool, nutrition);
           if (items.length > 0) status = 'done';
           if (items.length > 0 && !summary) summary = '최근 식단과 겹치지 않는 쪽으로 골랐어요.';
         }
@@ -505,10 +528,10 @@ export class MealRecommendationService {
     // 부족분(또는 전량)은 점수 상위로 채운다 — LLM 이 없어도 추천은 나온다.
     if (items.length < PICK_MIN) {
       const taken = new Set(items.map((i) => normalizeTerm(i.name)));
-      const chosen = scored.filter((c) => taken.has(c.nameNorm));
+      const chosen = pool.filter((c) => taken.has(c.nameNorm));
       // 나트륨이 많은 사람에겐 대안이 있으면 국물·짠 음식(1인분 1,500mg 이상)을 고르지 않는다.
       const avoid = nutrition?.sodiumHigh ? (c: ScoredCandidate): boolean => isSaltyFor(c, nutrition) : undefined;
-      for (const c of pickFallback(scored, profile.recentFoods, PICK_MIN - items.length, chosen, avoid)) {
+      for (const c of pickFallback(pool, profile.recentFoods, PICK_MIN - items.length, chosen, avoid)) {
         items.push(toItem(c, fallbackReason(c)));
       }
       if (!summary) {
@@ -521,7 +544,7 @@ export class MealRecommendationService {
     items = items.slice(0, PICK_MAX);
     // 곁들임 한 줄 — 고른 음식이 못 채운 부족 영양소만. 건강 중요도를 0 으로 둔 사람에겐 붙이지 않는다(설계 결정 E).
     const sides =
-      preference.weights.health > 0 ? recommendationSides(items, scored, nutrition, sideSuggestions) : [];
+      preference.weights.health > 0 ? recommendationSides(items, pool, nutrition, sideSuggestions) : [];
 
     let saved: MealRecommendationType;
     try {
@@ -914,6 +937,25 @@ const toItem = (c: ScoredCandidate, reason: string): MealRecommendationItemType 
   nutritionBasis: c.nutritionBasis ?? (c.nutritionFrom ? 'donor_estimate' : 'missing'),
   nutritionFrom: c.nutritionFrom ?? null,
 });
+
+/**
+ * 다시 추천 — 이미 보여 준 음식을 후보에서 뺀다. 최근 추천부터 차례로 빼다가 후보가 minPool 아래로 줄어들 것 같으면 거기서
+ * 멈춘다(여러 번 누르면 오래 전에 보여 준 것부터 다시 나온다). 후보가 원래 적으면 아무것도 빼지 않는다.
+ */
+export const withoutShown = <T extends { nameNorm: string }>(
+  scored: readonly T[],
+  shownSets: readonly (readonly string[])[],
+  minPool: number = RESHUFFLE_MIN_POOL,
+): T[] => {
+  let pool = [...scored];
+  for (const names of shownSets) {
+    const shown = new Set(names.map((n) => normalizeTerm(n)));
+    const next = pool.filter((c) => !shown.has(c.nameNorm));
+    if (next.length < minPool) break;
+    pool = next;
+  }
+  return pool;
+};
 
 const FRIED_DISH_TYPE = 'fried';
 

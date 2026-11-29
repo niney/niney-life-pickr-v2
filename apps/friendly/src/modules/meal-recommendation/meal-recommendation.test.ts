@@ -48,6 +48,7 @@ import {
   pickFallback,
   summaryWithoutUnsupportedClaims,
   tidyLlmKorean,
+  withoutShown,
   type MealRecommendationDeps,
 } from './meal-recommendation.service.js';
 import { MORNING_ONLY_MEALS, commonMealNorms } from './common-meals.js';
@@ -904,6 +905,22 @@ describe('영양 보정·폴백(2026-11-07)', () => {
     // 어긴 것이 없으면 그대로(같은 배열 항목).
     const fine = picks.slice(0, 2);
     expect(applySetRules(fine, pool, signals)).toEqual(fine);
+  });
+
+  it('다시 추천 — 이미 보여 준 음식을 최근 추천부터 후보에서 빼고, 후보가 모자라게 되면 거기서 멈춘다', () => {
+    const scored = ['치킨', '비빔밥', '삼치구이', '주먹밥', '스테이크', '짜장밥', '제육볶음', '된장찌개', '칼국수', '김밥'].map(
+      (nameNorm) => ({ nameNorm }),
+    );
+    const names = (xs: { nameNorm: string }[]): string[] => xs.map((x) => x.nameNorm);
+    // 지난 추천이 없으면 그대로.
+    expect(withoutShown(scored, [])).toEqual(scored);
+    // 방금 보여 준 것을 뺀다 — 이름은 정규화해서 맞춘다.
+    expect(names(withoutShown(scored, [['치킨', '비 빔 밥']]))).toEqual(names(scored).slice(2));
+    // 더 빼면 여덟 개 아래로 줄어드는 지난 추천은 빼지 않는다 — 여러 번 누르면 오래 전에 본 것부터 다시 나온다.
+    expect(names(withoutShown(scored, [['치킨', '비빔밥'], ['삼치구이', '주먹밥', '스테이크']]))).toEqual(names(scored).slice(2));
+    expect(names(withoutShown(scored, [['치킨', '비빔밥'], ['삼치구이', '주먹밥', '스테이크']], 5))).toEqual(names(scored).slice(5));
+    // 후보가 원래 적으면 아무것도 빼지 않는다.
+    expect(withoutShown(scored.slice(0, 5), [['치킨']])).toHaveLength(5);
   });
 });
 
@@ -1802,6 +1819,52 @@ describe('MealRecommendationService (격리 DB)', () => {
     expect(names).toHaveLength(3);
     expect(recommendation.status).toBe('done');
     expect(recommendation.summary).toBe('최근 식단과 겹치지 않는 쪽으로 골랐어요.');
+  });
+
+  it('다시 추천(force) — 같은 날·끼니에 이미 보여 준 음식은 후보에서 빠지고, 다시 열면 가장 최근 추천이 나온다', async () => {
+    await upsertFoodSeeds(app.prisma, [
+      { name: '된장찌개', dishType: 'stew', mainIngredient: 'tofu_bean', cuisine: 'korean', source: 'manual', popularity: 13 },
+      { name: '삼치구이', dishType: 'grill', mainIngredient: 'fish', cuisine: 'korean', source: 'manual', popularity: 12 },
+      { name: '칼국수', dishType: 'noodle', mainIngredient: 'grain', cuisine: 'korean', source: 'manual', popularity: 11 },
+      { name: '불고기', dishType: 'grill', mainIngredient: 'beef', cuisine: 'korean', source: 'manual', popularity: 10 },
+      { name: '김밥', dishType: 'rice', mainIngredient: 'grain', cuisine: 'korean', source: 'manual', popularity: 9 },
+      { name: '오므라이스', dishType: 'rice', mainIngredient: 'egg', cuisine: 'western', source: 'manual', popularity: 8 },
+      { name: '닭갈비', dishType: 'stir_fry', mainIngredient: 'chicken', cuisine: 'korean', source: 'manual', popularity: 7 },
+      { name: '순두부찌개', dishType: 'stew', mainIngredient: 'tofu_bean', cuisine: 'korean', source: 'manual', popularity: 6 },
+    ]);
+    const svc = build();
+    const input = { targetDate: '2026-08-28', targetSlot: 'dinner' as const };
+    provider.responses = [
+      JSON.stringify({
+        items: ['불고기', '삼치구이', '칼국수'].map((name) => ({ name, reason: '골고루 골랐어요.' })),
+        summary: '첫 추천',
+      }),
+    ];
+    const first = await svc.create('rec-u', { ...input, force: false }, TODAY);
+    expect(first.recommendation.items.map((i) => i.name)).toEqual(['불고기', '삼치구이', '칼국수']);
+    const candidatesOf = (prompt: string): string => prompt.split('[후보 목록]')[1] ?? '';
+    expect(candidatesOf(provider.calls[0]!.prompt)).toContain('- 불고기');
+
+    // 다시 추천 — 방금 보여 준 셋은 후보 목록에 없고, 모델이 그래도 고르면 버린다.
+    provider.calls = [];
+    provider.responses = [
+      JSON.stringify({
+        items: ['불고기', '오므라이스', '닭갈비', '김밥'].map((name) => ({ name, reason: '다른 걸로 골랐어요.' })),
+        summary: '다시 추천',
+      }),
+    ];
+    const again = await svc.create('rec-u', { ...input, force: true }, TODAY);
+    const shown = candidatesOf(provider.calls[0]!.prompt);
+    for (const name of ['불고기', '삼치구이', '칼국수']) expect(shown, name).not.toContain(`- ${name}`);
+    expect(shown).toContain('- 오므라이스');
+    expect(again.recommendation.items.map((i) => i.name)).toEqual(['오므라이스', '닭갈비', '김밥']);
+
+    // 캐시 키는 빼기 전 후보로 만든다 — 그냥 다시 열면(force 아님) 가장 최근 추천이 나오고 모델을 부르지 않는다.
+    provider.calls = [];
+    const reopened = await svc.create('rec-u', { ...input, force: false }, TODAY);
+    expect(reopened.cached).toBe(true);
+    expect(reopened.recommendation.id).toBe(again.recommendation.id);
+    expect(provider.calls).toHaveLength(0);
   });
 });
 
