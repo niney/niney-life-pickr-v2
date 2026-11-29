@@ -141,6 +141,10 @@ export const MealItemRow = ({
                 onChange({
                   name: c.name,
                   foodId: null,
+                  // 분류는 첫 후보의 것이다 — 풀어야 서버가 새 이름으로 다시 붙인다.
+                  dishType: null,
+                  mainIngredient: null,
+                  cuisine: null,
                   source: 'recognized',
                   selectedCandidateRank: item.candidates.findIndex((candidate) => candidate.name === c.name),
                   catalogMatchedBy: 'none',
