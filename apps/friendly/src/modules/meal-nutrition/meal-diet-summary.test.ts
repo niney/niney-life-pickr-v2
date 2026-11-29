@@ -198,14 +198,25 @@ describe('summarizeDiet', () => {
       text: '라면·부대찌개·김치찌개에서 나트륨의 35%가 왔어요. 국물을 남기면 가장 크게 줄어요.',
       nutrients: ['sodium'],
     });
+    // 나트륨을 많이 준 음식을 바꿔 본다 — 국물 요리인지는 조리형태와 이름으로 본다(soup-dish).
+    const withTop = (foods: [name: string, dishType: string | null][]): DietSummaryInput => ({
+      ...SALTY,
+      rows: SALTY.rows.map((r) =>
+        r.key === 'sodium' ? { ...r, topFoods: foods.map(([name], i) => ({ name, share: [0.16, 0.12, 0.07][i]!, count: 3 })) } : r,
+      ),
+      dishTypeByFood: new Map(foods),
+    });
     // 국물 요리와 아닌 것이 섞여 있으면 국물 요리만 짚는다(치킨에 국물을 남기라고 하지 않는다) — 조사는 받침에 맞춘다.
-    const mixed = summarizeDiet({ ...SALTY, dishTypeByFood: new Map([['라면', 'noodle'], ['부대찌개', 'stew'], ['김치찌개', 'fried']]) });
-    expect(mixed.focus?.text).toBe('라면·부대찌개·김치찌개에서 나트륨의 35%가 왔어요. 라면·부대찌개는 국물을 남기면 크게 줄어요.');
-    const one = summarizeDiet({ ...SALTY, dishTypeByFood: new Map([['라면', 'noodle']]) });
+    const mixed = summarizeDiet(withTop([['라면', 'noodle'], ['부대찌개', 'stew'], ['치킨', 'fried']]));
+    expect(mixed.focus?.text).toBe('라면·부대찌개·치킨에서 나트륨의 35%가 왔어요. 라면·부대찌개는 국물을 남기면 크게 줄어요.');
+    const one = summarizeDiet(withTop([['라면', 'noodle'], ['치킨', 'fried'], ['제육볶음', 'stir_fry']]));
     expect(one.focus?.text).toContain('라면은 국물을 남기면 크게 줄어요.');
-    // 국물 요리가 하나도 없으면 양·메뉴로 말한다.
-    const dry = summarizeDiet({ ...SALTY, dishTypeByFood: new Map() });
-    expect(dry.focus?.text).toContain('양을 줄이거나 덜 짠 메뉴로 바꾸면');
+    // 밥·분류 없음으로 적힌 국물 요리도 이름으로 안다.
+    const named = summarizeDiet(withTop([['돼지국밥', 'rice'], ['고추짬뽕면', null]]));
+    expect(named.focus?.text).toContain('국물을 남기면 가장 크게 줄어요.');
+    // 국물 요리가 하나도 없으면 양·메뉴로 말한다 — 면이어도 국물 없는 면·만두(비빔냉면·군만두)는 국물 요리가 아니다.
+    const dry = summarizeDiet(withTop([['치킨', 'fried'], ['비빔냉면', 'noodle'], ['군만두', 'noodle']]));
+    expect(dry.focus?.text).toBe('치킨·비빔냉면·군만두에서 나트륨의 35%가 왔어요. 양을 줄이거나 덜 짠 메뉴로 바꾸면 가장 크게 줄어요.');
   });
 
   it('하루 양이 이미 기준을 넘었으면 먹은 양 대비가 낮아도 그 배수로 본다', () => {

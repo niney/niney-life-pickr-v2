@@ -3,6 +3,7 @@ import { normalizeTerm } from '../../lib/text.js';
 import type { NutrientKey, NutrientsPer100g } from '../food/food-nutrients.js';
 import { isSaltyDiet } from '../meal-nutrition/meal-diet-summary.js';
 import { NUTRIENT_DEFS, isAdditiveNutrientSource } from '../meal-nutrition/meal-nutrition.defs.js';
+import { isSoupDish } from '../meal-nutrition/soup-dish.js';
 
 // 식단 추천의 영양 보정(2026-11-07) — 영양소 점검(최근 14일)이 이미 내린 판정에서 '나트륨 많음'과 '부족한 비타민·무기질'만
 // 뽑아, 추천 점수의 건강 항목을 그 사람에 맞게 조금 고치고 프롬프트에 한 줄로 알린다. 화면 검토에서 추천 이유가 전부 조리형태·
@@ -29,9 +30,6 @@ const SALTY_PENALTY = 0.25;
 const SOUP_PENALTY = 0.15;
 const LOW_SODIUM_SERVING_MG = 700;
 const LOW_SODIUM_BONUS = 0.05;
-const SOUP_DISH_TYPES = new Set(['soup', 'stew']);
-// 조리형태가 밥(국밥)·찜으로 분류된 국물 요리도 이름으로(영양 탭 한 끼 제안과 같은 규칙).
-const SOUP_NAME_RE = /(국밥|탕|찌개|전골|국)$/;
 
 export interface NutritionGap {
   key: string;
@@ -94,8 +92,8 @@ export const nutritionSignalsFrom = (
 export const nutritionSignalsKey = (s: NutritionSignals | null): string | null =>
   s ? `${s.sodiumHigh ? 'Na+' : ''}${s.gaps.map((g) => `${g.key}:${g.weight}`).join(',')}` : null;
 
-export const isSoupLike = (c: { dishType: string | null; nameNorm: string }): boolean =>
-  SOUP_DISH_TYPES.has(c.dishType ?? '') || SOUP_NAME_RE.test(c.nameNorm);
+/** 국물 요리 — 국·탕·찌개·전골과 국물째 내는 면(라면·짬뽕·칼국수…). 통계·영양 탭과 같은 판정(meal-nutrition/soup-dish). */
+export const isSoupLike = isSoupDish;
 
 /**
  * 나트륨이 많은 사람에게 짠 후보 — 1인분 나트륨 1,500mg 이상이거나 국물 요리. 이런 후보는 부족 영양소를 채운다는 근거로 쓰지

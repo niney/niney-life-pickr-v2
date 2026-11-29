@@ -7,6 +7,8 @@ import {
   type MealStatsNutrientKeyType,
   type MealStatsNutrientRowType,
 } from '@repo/api-contract';
+import { normalizeTerm } from '../../lib/text.js';
+import { isSoupDish } from './soup-dish.js';
 
 // 통계 '한눈에'(2026-11-27) — 영양소 줄 스물한 개를 다섯 축으로 접어 판정하고, 축마다 근거 두 줄을 붙인다. 순수 함수.
 //
@@ -58,8 +60,6 @@ export const isSaltyDiet = (
 const MIN_PRODUCE_MEMBERS = 3;
 // 근거 줄의 '많이 준 음식' 수.
 const FOCUS_FOODS = 3;
-// 국물을 남기라고 말할 조리 형태.
-const SOUPY = new Set(['soup', 'stew', 'noodle']);
 
 export interface DietCounts {
   /** 기간의 모든 끼니(기록) 수와 기록한 날 수. */
@@ -311,7 +311,10 @@ const focusOf = (
       const src = sourceText('sodium', '나트륨');
       // 많이 준 음식이 모두 국물 요리면 국물을 남기라고, 섞여 있으면 국물 요리만 짚어서(치킨에 국물을 남기라고 하지 않게),
       // 하나도 없으면 양·메뉴로 말한다.
-      const soups = src ? src.names.filter((n) => SOUPY.has(ctx.dishTypeByFood.get(n) ?? '')) : [];
+      // 면은 국물째 내는 것만(라면·짬뽕) — 조리형태로만 보면 군만두·비빔냉면에도 국물을 남기라고 한다.
+      const soups = src
+        ? src.names.filter((n) => isSoupDish({ dishType: ctx.dishTypeByFood.get(n) ?? null, nameNorm: normalizeTerm(n) }))
+        : [];
       const leaveBroth = '국물을 남기면 가장 크게 줄어요.';
       const lessSalty = '양을 줄이거나 덜 짠 메뉴로 바꾸면 가장 크게 줄어요.';
       const how = !src

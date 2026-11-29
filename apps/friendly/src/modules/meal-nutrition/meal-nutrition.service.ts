@@ -40,6 +40,7 @@ import {
 } from './kdri.js';
 import { COMMON_SIDE_PORTION_G, commonSideNorms } from './common-sides.js';
 import { isSaltyDiet } from './meal-diet-summary.js';
+import { isSoupDish } from './soup-dish.js';
 import { NOT_MEASURED_NUTRIENTS, NUTRIENT_DEFS, isAdditiveNutrientSource, type NutrientDef } from './meal-nutrition.defs.js';
 
 // 영양소 점검 — 최근 N일 식단 기록의 하루 평균 섭취를 2020 한국인 영양소 섭취기준과 견준다(결정적, LLM 없음).
@@ -73,9 +74,6 @@ const SUGGESTION_MIN_SHARE = 0.25;
 const SUGGESTION_MAX_SODIUM_MG = 1500;
 // 나트륨을 이미 많이 먹는 사람에겐 더 엄격히 — 국물 요리는 빼고 1인분 나트륨도 낮춘다("국물을 줄이세요"와 모순되지 않게).
 const SUGGESTION_MAX_SODIUM_MG_WHEN_HIGH = 800;
-const SOUP_DISH_TYPES = new Set(['soup', 'stew']);
-// 조리형태가 밥(국밥)·찜(닭볶음탕 등)으로 분류된 국물 요리도 이름으로 거른다.
-const SOUP_NAME_RE = /(국밥|탕|찌개|전골|국)$/;
 // 100g당 열량이 이 이상인 무거운 음식(족발·장어구이·튀김…)도 뺀다 — 끼니 추천 건강 점수의 고밀도 기준과 같다.
 const SUGGESTION_MAX_KCAL_PER_100G = 200;
 // 곁들임 제안(common-sides: 과일·나물·유제품…) — 양이 적어 한 끼보다 문턱을 낮추고, 1회 열량·나트륨으로 무거운 것을 뺀다.
@@ -988,7 +986,7 @@ export class MealNutritionService {
         !hitsUserAllergen(c.allergen, allergens) &&
         !isExcluded(c.excludeKey, avoid) &&
         (c.serving.sodiumMg ?? 0) < sodiumCap &&
-        !(opts.sodiumHigh && (SOUP_DISH_TYPES.has(c.dishType ?? '') || SOUP_NAME_RE.test(c.nameNorm))),
+        !(opts.sodiumHigh && isSoupDish(c)),
     );
     return rankSuggestions(servings, targets, SUGGESTION_MIN_SHARE);
   }

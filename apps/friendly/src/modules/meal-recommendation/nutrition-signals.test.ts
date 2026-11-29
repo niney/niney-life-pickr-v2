@@ -139,6 +139,13 @@ describe('nutritionFit', () => {
     expect(isSoupLike({ dishType: 'rice', nameNorm: '순대국밥' })).toBe(true);
     expect(nutritionFit({ dishType: 'rice', nameNorm: '순대국밥', sodiumMg: null }, SIGNALS).delta).toBeCloseTo(-0.15);
     expect(nutritionFit({ dishType: 'grill', nameNorm: '삼치구이', sodiumMg: 434 }, SIGNALS).delta).toBeCloseTo(0.05);
+    // 국물째 내는 면도 국물 요리다 — 1,500mg 에 못 미쳐도(짬뽕 1,448mg) 감점하고, 보충 근거로 쓰지 않는다. 국물 없는 면은 아니다.
+    expect(nutritionFit({ dishType: 'noodle', nameNorm: '짬뽕', sodiumMg: 1448 }, SIGNALS).delta).toBeCloseTo(-0.15);
+    expect(
+      supportedGapKeys({ dishType: 'noodle', nameNorm: '짬뽕', sodiumMg: 1448, servingNutrients: { calciumMg: 300 } }, SIGNALS).size,
+    ).toBe(0);
+    expect(isSoupLike({ dishType: 'noodle', nameNorm: '비빔냉면' })).toBe(false);
+    expect(nutritionFit({ dishType: 'noodle', nameNorm: '비빔냉면', sodiumMg: 912 }, SIGNALS).delta).toBe(0);
     // 나트륨이 많지 않으면 나트륨으로는 보정하지 않는다.
     expect(nutritionFit({ dishType: 'noodle', nameNorm: '짬뽕', sodiumMg: 1800 }, { ...SIGNALS, sodiumHigh: false }).delta).toBe(0);
   });
