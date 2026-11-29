@@ -99,9 +99,14 @@ export const MealItemInputRow = ({
           onChange={(event) => {
             setOpen(true);
             setActive(-1);
+            // 이름을 고치면 앞서 고른 음식의 분류도 함께 푼다 — 서버는 보낸 분류를 그대로 믿어(인식·자동완성 값을 덮지 않으려고)
+            // 남겨 두면 다른 음식의 분류로 저장된다(짬뽕을 골랐다가 비빔밥으로 고친 기록이 '면·해산물'로 남았다).
             onChange({
               name: event.target.value,
               foodId: null,
+              dishType: null,
+              mainIngredient: null,
+              cuisine: null,
               catalogMatchedBy: 'none',
               catalogMatchScore: null,
               selectedCandidateRank: null,
@@ -226,6 +231,10 @@ export const MealItemInputRow = ({
                 onChange({
                   name: candidate.name,
                   foodId: null,
+                  // 분류는 첫 후보의 것이다 — 풀어야 서버가 새 이름으로 다시 붙인다.
+                  dishType: null,
+                  mainIngredient: null,
+                  cuisine: null,
                   source: 'recognized',
                   // 품질 집계가 몇 번째 후보를 골랐는지 본다.
                   selectedCandidateRank: item.candidates.findIndex((c) => c.name === candidate.name),

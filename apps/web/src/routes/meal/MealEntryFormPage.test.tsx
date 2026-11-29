@@ -302,6 +302,38 @@ describe('MealEntryFormPage', () => {
     expect(useMealDraftStore.getState().eatenDate).toBe('');
   });
 
+  // 회귀: 고른 음식의 이름을 다른 음식으로 고치면 앞 음식의 분류가 남아, 서버가 그대로 믿고 저장했다(비빔밥이 '면·해산물').
+  it('고른 음식의 이름을 고치면 연결뿐 아니라 분류도 풀어 보낸다', async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.get(FOOD_SEARCH_URL, () =>
+        HttpResponse.json({
+          items: [
+            { id: 'f1', name: '김치찌개', repName: null, dishType: 'stew', mainIngredient: 'pork', cuisine: 'korean', popularity: 10 },
+          ],
+        }),
+      ),
+      http.post(ENTRIES_URL, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(savedEntry({ id: 'new-9', source: 'manual', photos: [] }), { status: 201 });
+      }),
+    );
+    renderAt('/meal/new');
+
+    const name = await screen.findByLabelText('음식 이름');
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: '김치' } });
+    fireEvent.click(await screen.findByRole('option', { name: /김치찌개/ }));
+    expect(name).toHaveValue('김치찌개');
+    fireEvent.change(name, { target: { value: '비빔밥' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(body).not.toBeNull());
+    expect((body as unknown as { items: unknown[] }).items).toEqual([
+      expect.objectContaining({ name: '비빔밥', foodId: null, dishType: null, mainIngredient: null, cuisine: null }),
+    ]);
+  });
+
   // 회귀: 키 입력마다 자동완성 요청이 나갔다("김치찌개" 하나에 여섯 번, 절반은 한글 조합 중간 상태).
   it('자동완성 — 타이핑이 멈춘 뒤 한 번만 묻고, 조합 중인 끝 낱자모는 떼고 묻는다', async () => {
     const asked: (string | null)[] = [];
@@ -543,6 +575,9 @@ describe('MealEntryFormPage', () => {
       expect.objectContaining({
         name: '청국장',
         foodId: null,
+        // 첫 후보(된장찌개)의 분류는 풀고 보낸다 — 서버가 새 이름으로 다시 붙인다.
+        dishType: null,
+        cuisine: null,
         source: 'recognized',
         recognitionDishId: 'd1',
         selectedCandidateRank: 1,
