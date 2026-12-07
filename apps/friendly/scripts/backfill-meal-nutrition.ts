@@ -4,7 +4,8 @@
 //
 // 실행: pnpm --filter friendly backfill:meal-nutrition [--dry-run] [--refresh] [--name=치킨,우유] [--estimate]
 //   --refresh: 이미 값이 있는 항목도 카탈로그·어휘 현재 값으로 다시 계산한다(카탈로그 영양을 고쳤거나,
-//              1인분 중량 규칙·어드민 "1인분 기준 중량" 어휘를 바꾼 뒤).
+//              1인분 중량 규칙·어드민 "1인분 기준 중량" 어휘를 바꾼 뒤). 이름 추정으로 채운 항목(카탈로그 행에 값이 없어
+//              다른 음식 기준으로 추정 — '소세지' ← 소시지)은 식단 저장과 같은 이름 추정을 다시 한다(캐시만, 묻지 않는다).
 //   --name: 그 이름의 항목만 본다(쉼표로 여럿). 카탈로그의 한 음식 값을 바로잡은 뒤 그 음식의 기록만 다시 계산할 때
 //           --refresh 와 함께 쓴다 — --refresh 만 쓰면 모든 사람의 모든 기록이 지금 카탈로그 값으로 바뀐다.
 //   --estimate: 카탈로그로도 못 채운 이름을 식단 저장과 같은 이름 추정(규칙 → LLM 매칭 → 웹 실측)으로 채운다.
@@ -61,13 +62,22 @@ const main = async (): Promise<void> => {
   });
   console.log(`${REFRESH ? '재계산 대상' : '영양이 빈 항목'} ${items.length}건`);
 
+  // 이름 추정(--refresh 의 추정 항목용) — 처음 필요할 때 만든다. lookup 은 캐시만 읽는다(LLM·웹에 묻지 않는다).
+  let estimator: MealNutritionEstimator | null = null;
+  const estimatorFor = (): MealNutritionEstimator => (estimator ??= buildEstimator(food));
+
   let changed = 0;
   // 카탈로그로 채운 항목 — --dry-run 이면 실제로 쓰지 않아 아래 이름 추정이 이들을 빈 항목으로 다시 세지 않게 뺀다.
   const filledByCatalog = new Set<string>();
   for (const item of items) {
     // 저장 당시 매칭된 행을 우선 보고, 없으면(삭제·비활성) 이름으로 다시 찾는다.
     const row = (item.foodId ? await food.getServingRow(item.foodId) : null) ?? (await food.matchFood(item.name));
-    const n = mealServingNutrition(row, { isMain: item.isMain }, lexicon);
+    let n = mealServingNutrition(row, { isMain: item.isMain }, lexicon);
+    // 이름 추정으로 채운 항목 — 기준 음식의 카탈로그 값이 바뀌었을 수 있다(소시지 770 → 72kcal, 2026-12-07).
+    if (n.basis === 'missing' && REFRESH && item.nutritionBasis === 'donor_estimate') {
+      const { estimate } = await estimatorFor().lookup(item.name, item.isMain);
+      if (estimate) n = estimate;
+    }
     // 카탈로그에도 근거가 없으면 기존 스냅샷을 지우지 않는다(카탈로그 행이 사라진 경우 등).
     if (n.basis === 'missing') continue;
 
@@ -99,6 +109,18 @@ const main = async (): Promise<void> => {
   await prisma.$disconnect();
 };
 
+// 식단 저장과 같은 이름 추정(규칙 → LLM 매칭 캐시 → 웹 실측 캐시).
+const buildEstimator = (food: FoodService): MealNutritionEstimator =>
+  new MealNutritionEstimator({
+    prisma,
+    food,
+    resolver: new MenuNutritionResolver(prisma),
+    llm: new MenuLlmMatchService(prisma, new AiConfigService(prisma, buildLlmProviderEnv()), {
+      model: env.OLLAMA_MENU_MATCH_MODEL,
+    }),
+    web: new FoodWebEstimateService(prisma),
+  });
+
 // 카탈로그로도 빈 이름 — 식단 저장과 같은 이름 추정. 묻는 건 이름당 LLM 한 번·웹 한 번(캐시는 맛집 메뉴와 같이 쓴다).
 const estimateMissing = async (food: FoodService, filledByCatalog: ReadonlySet<string>): Promise<void> => {
   const missing = (
@@ -110,15 +132,7 @@ const estimateMissing = async (food: FoodService, filledByCatalog: ReadonlySet<s
   const names = [...new Set(missing.map((m) => m.name.trim()))];
   console.log(`\n=== 이름 추정 — 열량이 빈 이름 ${names.length}개 ===`);
   if (names.length === 0) return;
-  const estimator = new MealNutritionEstimator({
-    prisma,
-    food,
-    resolver: new MenuNutritionResolver(prisma),
-    llm: new MenuLlmMatchService(prisma, new AiConfigService(prisma, buildLlmProviderEnv()), {
-      model: env.OLLAMA_MENU_MATCH_MODEL,
-    }),
-    web: new FoodWebEstimateService(prisma),
-  });
+  const estimator = buildEstimator(food);
   if (!DRY_RUN) await estimator.ask(names);
   for (const name of names) {
     const { estimate, askable } = await estimator.lookup(name, true);
