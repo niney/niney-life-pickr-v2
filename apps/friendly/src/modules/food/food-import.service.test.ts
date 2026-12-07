@@ -292,6 +292,40 @@ describe('upsertFoodSeeds + FoodService (격리 DB)', () => {
     isolated.restore();
   });
 
+  it('분류는 빈 칸만 채우고, 값 바로잡기(overwriteClassification)일 때만 다른 분류를 고친다', async () => {
+    // 운영 카탈로그의 '소시지'는 음식 DB 의 프랜차이즈 그릴소시지(350g 770kcal)이고 조리형태가 '회'였다.
+    await upsertFoodSeeds(app.prisma, [
+      {
+        name: '분류소시지',
+        source: 'mfds-nutrition',
+        sourceId: 'D227',
+        dishType: 'raw_fish',
+        mainIngredient: 'pork',
+        servingG: 350,
+        nutrition: { kcal: 770, carbG: null, proteinG: 52.5, fatG: null, sodiumMg: 2555, sugarG: null },
+        kcalPer100g: 220,
+      },
+    ]);
+    const fix = {
+      name: '분류소시지',
+      source: 'curated' as const,
+      dishType: 'other' as const,
+      mainIngredient: 'pork' as const,
+      servingG: 30,
+      nutrition: { kcal: 72, carbG: 1.9, proteinG: 4.2, fatG: 5.1, sodiumMg: 195, sugarG: 0.6 },
+      kcalPer100g: 241,
+    };
+    const row = () => app.prisma.foodItem.findUnique({ where: { nameNorm: '분류소시지' } });
+    // 값만 덮는 재적재는 분류를 건드리지 않는다.
+    await upsertFoodSeeds(app.prisma, [fix], { refreshNutrition: true });
+    expect(await row()).toMatchObject({ dishType: 'raw_fish', servingG: 30, kcal: 72, kcalPer100g: 241 });
+    await upsertFoodSeeds(app.prisma, [fix], { refreshNutrition: true, overwriteClassification: true });
+    // 출처는 그대로(공공 데이터 행을 바로잡은 것), 분류는 시드 값.
+    expect(await row()).toMatchObject({ dishType: 'other', mainIngredient: 'pork', source: 'mfds-nutrition', kcal: 72 });
+    // 같은 격리 DB 를 쓰는 아래 집계 테스트(adminStats)의 행 수에 끼지 않게 지운다.
+    await app.prisma.foodItem.delete({ where: { nameNorm: '분류소시지' } });
+  });
+
   it('비타민·무기질은 새 행에 쓰고, 기존 행은 비어 있을 때만 채운다(빌려 온 행엔 빌려준 행 값을 채운다)', async () => {
     await upsertFoodSeeds(app.prisma, [
       { name: '나물비빔밥', source: 'mfds-nutrition', sourceId: 'N1', kcalPer100g: 140, nutrientsPer100g: { calciumMg: 31, vitaminCMg: 2 } },

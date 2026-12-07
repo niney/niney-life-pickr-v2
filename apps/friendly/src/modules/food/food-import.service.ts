@@ -770,6 +770,11 @@ export interface UpsertOptions {
    * 대표값 규칙(pickNutrientsPer100g)을 바꾼 뒤의 재적재용(2026-11-07, 운영 --refresh-nutrients).
    */
   refreshNutrients?: boolean;
+  /**
+   * 시드의 조리형태·주재료가 기존 행과 다르면 시드 값으로 바꾼다(기본은 빈 칸만). 큐레이션의 값 바로잡기(override) 전용 —
+   * 공공 데이터 행이 잘못 분류돼 있던 것(소시지 → 회, 2026-12-07)을 값과 함께 고친다.
+   */
+  overwriteClassification?: boolean;
 }
 
 export const upsertFoodSeeds = async (
@@ -874,8 +879,10 @@ export const upsertFoodSeeds = async (
 
       const data: Record<string, unknown> = {};
       if (!existing.repName && seedWithRules.repName) data.repName = seedWithRules.repName;
-      if (!existing.dishType && seedWithRules.dishType) data.dishType = seedWithRules.dishType;
-      if (!existing.mainIngredient && seedWithRules.mainIngredient) {
+      const takeClassification = (have: string | null, next: string | null | undefined): next is string =>
+        !!next && (!have || (opts.overwriteClassification === true && have !== next));
+      if (takeClassification(existing.dishType, seedWithRules.dishType)) data.dishType = seedWithRules.dishType;
+      if (takeClassification(existing.mainIngredient, seedWithRules.mainIngredient)) {
         data.mainIngredient = seedWithRules.mainIngredient;
       }
       if (!existing.cuisine && seedWithRules.cuisine) data.cuisine = seedWithRules.cuisine;

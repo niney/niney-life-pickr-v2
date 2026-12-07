@@ -155,7 +155,7 @@ describe('curatedSeeds', () => {
     // 1인분 값은 100g당 값을 한 컵으로 환산한다 — 칼슘은 100g당 118mg 그대로 둔다(영양소 점검이 먹은 양으로 곱한다).
     expect(milk.nutrition).toEqual({ kcal: 134, carbG: 9.7, proteinG: 6.2, fatG: 7.7, sodiumMg: 80, sugarG: 9.6 });
     expect(milk.nutrientsPer100g?.calciumMg).toBe(118);
-    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨', '닭갈비', '북엇국', '참치김밥', '칠리새우', '양념치킨', '등심돈가스']);
+    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨', '닭갈비', '북엇국', '참치김밥', '칠리새우', '양념치킨', '등심돈가스', '소시지']);
 
     for (const name of ['요구르트(호상)', '요구르트(액상)', '치즈']) {
       const s = seeds.find((x) => x.name === name)!;
@@ -166,9 +166,9 @@ describe('curatedSeeds', () => {
       // 열량이 다른 행에 붙으니 탄단지(열량 구성)는 싣지 않는다.
       expect(s.nutrientsPer100g?.carbG, name).toBeUndefined();
     }
-    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품·치킨·외식 한 끼는 그 분류가 아니다.
+    // 주류·음료만 영양소 점검이 0 으로 본다 — 유제품·치킨·외식 한 끼·가공식품은 그 분류가 아니다.
     expect(new Set(seeds.filter((s) => s.nutrientsPer100g).map((s) => s.sourceCategory))).toEqual(
-      new Set(['유제품', '치킨', '외식 한 끼']),
+      new Set(['유제품', '치킨', '외식 한 끼', '가공식품']),
     );
   });
 
@@ -205,6 +205,33 @@ describe('curatedSeeds', () => {
       ['등심돈가스', 'fried', 'pork'],
     ]);
     for (const s of fixed) expect(s.aliases, s.name).toEqual([]);
+  });
+
+  it('가공식품은 제품 중앙값을 1회 섭취참고량으로 싣고, 소시지만 프랜차이즈 값·회 분류를 바로잡는다', () => {
+    const seeds = curatedSeeds();
+    const processed = seeds.filter((s) => s.sourceCategory === '가공식품');
+    expect(processed.map((s) => [s.name, s.servingG])).toEqual([
+      ['소시지', 30],
+      ['햄', 30],
+      ['베이컨', 30],
+      ['어묵', 30],
+      ['두부', 80],
+    ]);
+    for (const s of processed) {
+      // 조리형태 '기타' — 통상 1인분 키가 없어 식단은 1회 섭취참고량, 메뉴 칼로리는 100g당으로만 보인다.
+      expect(s.dishType, s.name).toBe('other');
+      // 1인분 열량 = 100g당 × 1회 섭취참고량. 탄단지·나트륨도 같은 환산.
+      expect(s.nutrition?.kcal, s.name).toBe(Math.round((s.kcalPer100g! * s.servingG!) / 100));
+      expect(s.nutrition?.sodiumMg, s.name).toBeCloseTo((s.nutrientsPer100g!.sodiumMg! * s.servingG!) / 100, 1);
+      // 적은 제품이 드문 성분(칼슘·칼륨 …)은 싣지 않는다 — 빈 칸이면 다른 출처가 채운다.
+      expect(Object.keys(s.nutrientsPer100g!).sort(), s.name).toEqual(['carbG', 'fatG', 'proteinG', 'sodiumMg', 'sugarG']);
+    }
+    const sausage = processed.find((s) => s.name === '소시지')!;
+    // 프랜차이즈 그릴소시지(350g 770kcal)였던 행 → 소시지 한 번(30g) 72kcal.
+    expect(sausage.nutrition?.kcal).toBeLessThan(100);
+    expect(sausage.kcalPer100g).toBeGreaterThan(200);
+    expect(curatedOverrideNames().has('소시지')).toBe(true);
+    for (const name of ['햄', '베이컨', '어묵', '두부']) expect(curatedOverrideNames().has(name), name).toBe(false);
   });
 });
 

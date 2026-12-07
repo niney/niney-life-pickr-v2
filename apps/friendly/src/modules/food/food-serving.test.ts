@@ -31,6 +31,33 @@ describe('mealServingNutrition', () => {
     expect(r.sodiumMg).toBeCloseTo(550);
   });
 
+  it("조리형태 '기타'인 가공식품(1회 섭취참고량 30g)은 주식으로 적어도 통상 1인분으로 늘리지 않는다", () => {
+    // 가공식품 대표값 시드의 소시지 — 예전 행(프랜차이즈 그릴소시지 350g 770kcal, 조리형태 '회')이면 770kcal 이었다.
+    const sausage: ServingCatalogRow = {
+      name: '소시지',
+      source: 'mfds-nutrition',
+      sourceCategory: '수·조·어·육류',
+      dishType: 'other',
+      servingG: 30,
+      kcal: 72,
+      kcalPer100g: 241,
+      proteinG: 4.2,
+      sodiumMg: 195,
+      nutritionFrom: null,
+    };
+    for (const isMain of [true, false]) {
+      expect(mealServingNutrition(sausage, { isMain }, lex), String(isMain)).toEqual({
+        kcal: 72,
+        proteinG: 4.2,
+        sodiumMg: 195,
+        nutritionFrom: null,
+        basis: 'direct',
+      });
+    }
+    // 조리형태가 '회'로 남아 있으면 주식일 때 회 통상 1인분으로 늘어난다 — 그래서 값과 함께 분류도 바로잡는다.
+    expect(mealServingNutrition({ ...sausage, dishType: 'raw_fish' }, { isMain: true }, lex).basis).toBe('typical_portion');
+  });
+
   it('반찬은 원래 적은 양이 맞아 카탈로그 1인분을 그대로 쓴다', () => {
     const r = mealServingNutrition(jeyuk, { isMain: false }, lex);
     expect(r).toEqual({ kcal: 151, proteinG: 12.2, sodiumMg: 220, nutritionFrom: null, basis: 'direct' });

@@ -13,7 +13,8 @@
 //   - hansik800: 한식진흥원 800선 파일(--file 필수). XLSX 원본 그대로 또는 CSV 저장본 모두 가능.
 //   - raw: 원재료성식품 표준데이터(15100065) 파일 — 생고기 부위·수산물·채소 100g당(메뉴 칼로리 '100g당' 등급).
 //     `fetch:mfds-nutrition --pk=15100065` 로 받는다. 파일 없으면 건너뜀.
-//   - curated: 코드 내장 표(food-curated-seeds.ts — 주류·음료·공기밥). 파일·키 불필요.
+//   - curated: 코드 내장 표(food-curated-seeds.ts — 주류·음료·공기밥·유제품·가공식품 대표값). 파일·키 불필요.
+//     가공식품 대표값(food-processed-seeds.ts)은 build:processed-food-seeds 가 가공식품 DB 전체판에서 만든다.
 //   - all: nutrition → raw → curated → recipe → mafra → menu-canonical → hansik800
 //   - --file 을 안 주면 배포 파일은 표준 위치(data/open/food/)에서 찾는다 → 인자 없이 `load:food-catalog`
 //     만 돌려도 로컬 파일 기반 전체 재적재가 된다(공공 API 쿼터 소모 없음). 파일 출처는 docs/data-sources.md.
@@ -236,7 +237,8 @@ const runRaw = async (): Promise<void> => {
 
 const runCurated = async (): Promise<void> => {
   const seeds = curatedSeeds();
-  // 공공 데이터의 대표값이 어긋난 이름(우유 — 가공유가 섞인 값)은 내장 값으로 덮는다. 나머지는 다른 출처처럼 빈 칸만.
+  // 공공 데이터의 대표값이 어긋난 이름(우유 — 가공유가 섞인 값, 소시지 — 프랜차이즈 업체 값)은 내장 값으로 덮는다.
+  // 나머지는 다른 출처처럼 빈 칸만.
   const overrides = curatedOverrideNames();
   const fix = seeds.filter((s) => overrides.has(s.name));
   console.log(`\n[curated] 내장 표 ${seeds.length}건${fix.length > 0 ? ` (값 바로잡기 ${fix.length}건: ${fix.map((s) => s.name).join('·')})` : ''}`);
@@ -246,7 +248,8 @@ const runCurated = async (): Promise<void> => {
     console.log(`  (--dry-run) 바로잡을 시드:`, fix);
     return;
   }
-  const r = await upsertFoodSeeds(prisma, fix, { refreshNutrition: true });
+  // 값과 함께 분류도 바로잡는다 — 공공 데이터 행이 잘못 분류돼 있던 것(소시지 → 회).
+  const r = await upsertFoodSeeds(prisma, fix, { refreshNutrition: true, overwriteClassification: true });
   console.log(`  [curated 바로잡기] 신규 ${r.inserted} / 갱신 ${r.updated} / 건너뜀 ${r.skipped}`);
 };
 

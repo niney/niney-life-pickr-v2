@@ -16,9 +16,16 @@
 // 우유의 콜레스테롤만 같은 원본의 원재료 표준데이터(15100065). 우유는 값을 바로잡고(override), 요구르트(호상·액상)·치즈는
 // 열량·1인분은 그대로 두고 빈 무기질·비타민 칸만 채운다(치즈 1인분은 외식 메뉴 열량 추정이 쓰고 있어 건드리지 않는다).
 
+//
+// 가공식품(2026-12-07)은 식약처 가공식품 DB 전체판의 제품 중앙값과 1회 섭취참고량이다 — food-processed-seeds.ts(스크립트
+// build:processed-food-seeds 가 만든다). 식단에 곁들인 '소세지'가 음식 DB 의 프랜차이즈 그릴소시지(350g 770kcal)로 잡혀서
+// 넣었다. 조리형태는 '기타'라 식단은 1회 섭취참고량(소시지 30g)을 쓰고 메뉴 칼로리는 100g당으로만 보인다. 바로잡는(override)
+// 이름은 조리형태·주재료도 이 값으로 고친다(소시지가 '회'로 분류돼 있었다 — load-food-catalog 의 overwriteClassification).
+
 import type { FoodDishTypeType, FoodMainIngredientType } from '@repo/api-contract';
 import type { FoodSeed } from './food-import.service.js';
 import type { NutrientsPer100g } from './food-nutrients.js';
+import { PROCESSED_FOOD_REPS } from './food-processed-seeds.js';
 
 interface Curated {
   name: string;
@@ -49,6 +56,8 @@ const CHEDDAR_MICROS: NutrientsPer100g = {
   fiberG: 0, calciumMg: 626, ironMg: 0.09, magnesiumMg: 22, phosphorusMg: 857, potassiumMg: 62, zincMg: 2.37,
   vitaminAUg: 80, vitaminDUg: 0, thiaminMg: 0.059, riboflavinMg: 0.17, niacinMg: 0.079, vitaminCMg: 0.07, folateUg: 41,
 };
+
+const PROCESSED_CATEGORY = '가공식품';
 
 const CURATED: Curated[] = [
   // ── 주류(100ml당) ──
@@ -190,6 +199,20 @@ const CURATED: Curated[] = [
       riboflavinMg: 0.157, niacinMg: 4.144, vitaminCMg: 0.06,
     },
   },
+  // ── 가공식품(100g당 제품 중앙값, 1인분 = 1회 섭취참고량) — food-processed-seeds.ts ──
+  ...PROCESSED_FOOD_REPS.map(
+    (p): Curated => ({
+      name: p.name,
+      aliases: [],
+      per100: p.per100,
+      serving: p.serving,
+      category: PROCESSED_CATEGORY,
+      nutrients: p.nutrients,
+      dishType: p.dishType,
+      mainIngredient: p.mainIngredient,
+      override: p.override,
+    }),
+  ),
 ];
 
 const round1 = (v: number): number => Math.round(v * 10) / 10;
