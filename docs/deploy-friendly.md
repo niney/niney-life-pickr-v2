@@ -145,6 +145,15 @@ pm2 reload friendly                                                 # 어휘·�
   `pnpm --filter friendly backfill:meal-nutrition --refresh --name=치킨,닭갈비,북엇국,참치김밥,칠리새우,양념치킨,등심돈가스`
   (먼저 `--dry-run`. 로컬 운영 사본은 치킨 9건 외에 닭갈비 339→558, 칠리새우 116→297kcal 2건). 적재 뒤
   `pnpm --filter friendly check:common-meal-values` 로 남은 약한 값(값 없음·레시피 값·빌린 값)을 볼 수 있다 — 읽기 전용.
+- **가공식품 대표값(2026-12-07)** — 마이그레이션 없음. 식단에 곁들인 '소세지'가 카탈로그 '소시지' 행(음식 DB 의 프랜차이즈
+  그릴소시지 350g 770kcal, 조리형태 '회')으로 잡혔다. 가공식품 DB 제품 중앙값 + 1회 섭취참고량으로 소시지를 바로잡고(30g 72kcal,
+  분류도 '기타'로) 햄·베이컨·어묵·두부를 채운다(`food-processed-seeds.ts` — 운영에 CSV 는 필요 없다). 명령은 위와 같은
+  `load:food-catalog --source=curated` 한 번(바로잡기가 아홉으로 는다). 이어서
+  `pnpm --filter friendly backfill:meal-nutrition --refresh --name=소세지,소시지`(먼저 `--dry-run`. 로컬 운영 사본 2건: 770→72,
+  462→43kcal — '소세지'는 이름 추정 항목이라 이번 판부터 `--refresh` 가 추정도 다시 한다) 그리고 값이 비어 있던 기록 채우기
+  `backfill:meal-nutrition --name=두부,햄,베이컨,어묵`(로컬 사본 두부 1건). 맛집 메뉴는 소시지 메뉴가 1인분 770kcal → 100g당
+  241kcal 로 바뀌고, 두부·베이컨 메뉴에 값이 붙는다(로컬 사본 10개). `SELECT servingG, kcal, dishType FROM food_items WHERE
+  name='소시지'` 가 `30.0|72.0|other` 이면 된 것이다.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다

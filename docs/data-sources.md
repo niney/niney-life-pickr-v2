@@ -20,7 +20,7 @@
 | `food/mfds-nutrition-15100065.csv` | 식약처 전국통합식품영양성분정보(**원재료성식품**) — data.go.kr **15100065** (CSV 배포본) | 2.1MB | `pnpm --filter friendly load:food-catalog --source=raw` | 3,704행 → **867종**(생고기 부위·수산물·채소, 100g당만). 2026-11-07 부터 열량과 같은 행 묶음의 **영양소별 중앙값**도 싣는다(전에는 열량만) |
 | `food/YYYYMMDD_음식DB_*.xlsx` (예: `20260828_음식DB_19617건.xlsx`) | **K-FIND 식품영양성분 DB 전체판 '음식 DB'**(식약처) — [various.foodsafetykorea.go.kr › 영양성분 DB 내려받기 › DB 다운로드 받기](https://various.foodsafetykorea.go.kr/nutrient/general/down/list.do) | 12MB | `load:food-catalog --source=nutrition`(이 파일이 있으면 CSV 보다 **먼저** 쓴다 — 파일명 날짜가 가장 최근 것) | 19,617행 × **160열**. 15100070 CSV 의 열·값을 그대로 갖고(같은 식품코드 19,495행 값 일치, 2026-11-07 대조) **마그네슘·아연·엽산(μg DFE)** 열이 더 있다 → 점검 영양소 12→15 |
 | `food/식품성분표(N개정판).xlsx` (예: `식품성분표(10개정판).xlsx`) | **국가표준식품성분 DB**(농촌진흥청 국립식량과학원) — [nics.go.kr › 국가표준식품성분표](https://www.nics.go.kr/food/kfi/fct/fctIntro/list?menuId=PS03562) '국가표준식품성분 DB (Excel)다운로드' | 13MB | `load:food-catalog --source=raw` 가 있으면 함께 읽는다 | 시트 `국가표준식품성분 Database 10.4`(가장 높은 판) 3,366종 × 약 130성분. 원재료 행에 **마그네슘·아연·엽산**을 식품명으로 짝지어 보탠다(원재료 CSV 905/3,704행) |
-| (파일 없음) | 코드 내장 큐레이션 표 `food-curated-seeds.ts` — 주류·음료·공기밥 30종(제조사 표기 기준 근사값) | — | `pnpm --filter friendly load:food-catalog --source=curated` | **30종**(브랜드 별칭 포함) |
+| (파일 없음) | 코드 내장 큐레이션 표 `food-curated-seeds.ts` — 주류·음료·공기밥(제조사 표기 기준 근사값)·유제품·흔한 한 끼 바로잡기·가공식품 대표값(`food-processed-seeds.ts`, 가공식품 DB 제품 중앙값) | — | `pnpm --filter friendly load:food-catalog --source=curated` | **50종**(브랜드 별칭 포함) |
 | `food/hansik-800.xlsx` | 한식진흥원 한식메뉴 외국어표기 800선 — data.go.kr **15129784** | 0.5MB | `pnpm --filter friendly load:food-catalog --source=hansik800` | 800행 → **452종**(+348종 별칭 보강) |
 | `life/cctv.csv` | 지방행정인허가데이터개방 전국 CCTV 설치현황 (CP949) | 79MB | `pnpm --filter friendly load:life-cctv data/open/life/cctv.csv` | **377,243행** |
 | `life/toilet.csv` | 지방행정인허가데이터개방 전국 공중화장실 (CP949) | 16MB | `pnpm --filter friendly load:life-toilets data/open/life/toilet.csv` | **53,559행** |
@@ -99,6 +99,9 @@ API(`tn_pubr_public_nutri_food_info_api`)도 있지만 **쓰지 않는다** — 
 `pnpm --filter friendly build:processed-food-csv` 로 줄여 `food/mfds-processed-full.csv`(스토리가 읽는 20열 · 60MB · 약 20초)를
 만들고, 원고의 묶음 `db: "processed-full"` 이 그것을 읽는다. 시트가 커서 통째로 못 풀어 행 단위로 흘려 읽는다
 (`apps/friendly/src/lib/xlsx-stream.ts`). 받을 때 K-FIND 음식 DB 와 같은 활용정보 입력이 필요하다(사람이 받는다).
+같은 CSV 에서 `pnpm --filter friendly build:processed-food-seeds` 가 식단 카탈로그의 가공식품 대표값(소시지·햄·베이컨·어묵·두부 —
+제품 100g당 중앙값 + 1회 섭취참고량)을 `apps/friendly/src/modules/food/food-processed-seeds.ts` 로 적는다(2026-12-07). 결과 파일을
+커밋하고 `load:food-catalog --source=curated` 로 넣는다 — 운영에는 CSV 가 없어도 된다.
 
 판정 규칙·골든셋·어휘 편집은 [menu-calorie-engine.md](menu-calorie-engine.md).
 
