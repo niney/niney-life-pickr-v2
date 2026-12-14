@@ -1,6 +1,6 @@
 import { Composition } from 'remotion';
 import { StoryVideo, type StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
-import { variantChalkStory, variantMine, variantRouteStory, variantStory, variantTableStory } from '../../../apps/web/src/routes/meal-story/motion/storyFixture';
+import { variantChalkStory, variantMine, variantPixelStory, variantRouteStory, variantStory, variantTableStory } from '../../../apps/web/src/routes/meal-story/motion/storyFixture';
 import { FPS, H, W } from '../../../apps/web/src/routes/meal-story/motion/theme';
 import { buildTimeline } from '../../../apps/web/src/routes/meal-story/motion/timeline';
 import { POSTER, Poster } from './Poster';
@@ -83,6 +83,16 @@ export const Root = () => (
       fps={FPS}
       durationInFrames={buildTimeline(variantTableStory).total}
       defaultProps={{ story: variantTableStory, mine: variantMine, loggedIn: true, dark: false }}
+    />
+    {/* 도트 블록 그림체의 변형 점검 — 도트 블록이 그리는 장면과 칸 채우기의 여러 모양(따로 세는 판 여섯·판을 넘는 항목·쌓는 판·백 칸·값 없음). */}
+    <Composition
+      id="VariantsPixel"
+      component={StoryVideo}
+      width={W}
+      height={H}
+      fps={FPS}
+      durationInFrames={buildTimeline(variantPixelStory).total}
+      defaultProps={{ story: variantPixelStory, mine: variantMine, loggedIn: true, dark: false }}
     />
     {/* 그림 표지(가로 한 장) — 사진 표지가 없는 편의 목록 카드·공유 미리보기. npm run poster -- out/<slug>.json */}
     <Composition id="Poster" component={Poster} width={POSTER.w} height={POSTER.h} fps={FPS} durationInFrames={1} defaultProps={placeholder} />

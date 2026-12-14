@@ -6,6 +6,8 @@ import { Icon } from '../../../apps/web/src/routes/meal-story/motion/paper/Icon'
 import { Grain, Note, Paper, Patterns } from '../../../apps/web/src/routes/meal-story/motion/paper/kit';
 import { paperPalette } from '../../../apps/web/src/routes/meal-story/motion/paper/palette';
 import { tornRect } from '../../../apps/web/src/routes/meal-story/motion/paper/torn';
+import { Block, PixelGround, PixelHeap } from '../../../apps/web/src/routes/meal-story/motion/pixel/kit';
+import { BOARD_COLS, PIXEL, heapBlocks, heapSpots, pixelFrame } from '../../../apps/web/src/routes/meal-story/motion/pixel/pixelLayout';
 import { RouteBadge, RouteStation, RouteTrain } from '../../../apps/web/src/routes/meal-story/motion/route/kit';
 import { ROUTE } from '../../../apps/web/src/routes/meal-story/motion/route/routeLayout';
 import { TABLE, settingKinds } from '../../../apps/web/src/routes/meal-story/motion/table/tableLayout';
@@ -273,6 +275,40 @@ const TablePoster = ({ story, kicker, title }: { story: StoryVideoProps['story']
   );
 };
 
+// 도트 블록 — 왼쪽에 계단 테두리의 글 상자(머리말·제목), 오른쪽에 블록이 들쭉날쭉 쌓인 판: 이 편의 첫 칸 채우기 장면의 항목 색
+// (영상 표지와 같은 꾸밈 더미 — 값을 나타내지 않는다).
+const PIXEL_HEAP = { cell: 25, gap: 5, rows: 10 } as const;
+const PixelPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; kicker: string; title: string }) => {
+  // 목록 카드는 가운데 840 폭(x 180~1020)만 보인다 — 글 상자와 판을 그 안쪽에 조금 띄워 둔다.
+  // 글 상자의 테두리(8px)까지 x 184~670, 판의 테두리까지 x 682~1015.
+  const card = { x: 192, y: 92, w: 470, h: 446 };
+  const t = fitTitle(title, card.w - 80, [72, 64, 56, 50]);
+  const lineH = Math.round(t.size * 1.16);
+  const titleTop = card.y + 100 + Math.max(0, (card.h - 100 - 36 - t.lines.length * lineH) / 2);
+  const side = BOARD_COLS * PIXEL_HEAP.cell + (BOARD_COLS - 1) * PIXEL_HEAP.gap;
+  return (
+    <PixelGround>
+      <svg width={POSTER.w} height={POSTER.h} viewBox={`0 0 ${POSTER.w} ${POSTER.h}`} style={{ position: 'absolute', inset: 0 }}>
+        <PixelHeap x={701} y={(POSTER.h - side) / 2} cell={PIXEL_HEAP.cell} gap={PIXEL_HEAP.gap} rows={PIXEL_HEAP.rows} blocks={heapBlocks(story, heapSpots(PIXEL_HEAP.rows).length)} />
+      </svg>
+      <div style={{ position: 'absolute', left: card.x, top: card.y, width: card.w, height: card.h, backgroundColor: PIXEL.panel, ...pixelFrame() }} />
+      <div style={{ position: 'absolute', left: card.x + 40, top: card.y + 36, height: 52, display: 'flex', alignItems: 'center', gap: 14 }}>
+        <svg width={36} height={36} viewBox="0 0 36 36">
+          <Block x={0} y={0} size={36} color={PIXEL.yellow} />
+        </svg>
+        <span style={{ fontSize: 34, lineHeight: 1.2, fontWeight: 800, letterSpacing: '-0.02em', color: PIXEL.yellow, whiteSpace: 'nowrap' }}>{kicker}</span>
+      </div>
+      <div style={{ position: 'absolute', left: card.x + 40, top: titleTop, width: card.w - 80, fontSize: t.size, lineHeight: `${lineH}px`, fontWeight: 800, letterSpacing: '-0.05em', color: PIXEL.ink }}>
+        {t.lines.map((l, i) => (
+          <div key={i} style={{ whiteSpace: 'nowrap' }}>
+            {l}
+          </div>
+        ))}
+      </div>
+    </PixelGround>
+  );
+};
+
 /** 그림 표지 한 장 — 그 편의 그림체로. 입력은 영상과 같은 JSON(export:meal-story). */
 export const Poster = ({ story }: StoryVideoProps) => {
   const cover = story.scenes.find((s) => s.type === 'cover');
@@ -281,5 +317,6 @@ export const Poster = ({ story }: StoryVideoProps) => {
   if (story.look === 'chalk') return <ChalkPoster kicker={kicker} title={title} topic={story.topic?.nutrient ?? null} />;
   if (story.look === 'route') return <RoutePoster story={story} kicker={kicker} title={title} />;
   if (story.look === 'table') return <TablePoster story={story} kicker={kicker} title={title} />;
+  if (story.look === 'pixel') return <PixelPoster story={story} kicker={kicker} title={title} />;
   return <PaperPoster story={story} kicker={kicker} title={title} />;
 };
