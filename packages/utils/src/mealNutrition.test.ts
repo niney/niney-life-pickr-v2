@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mealMacroGapNote, mealNutritionLabel, summarizeMealNutrition } from './mealNutrition.js';
+import { mealMacroGapNote, mealNutritionLabel, mealNutritionLabelParts, summarizeMealNutrition } from './mealNutrition.js';
 
 describe('summarizeMealNutrition', () => {
   it('값이 있는 항목만 더하고 몇 개가 반영됐는지 남긴다', () => {
@@ -52,6 +52,23 @@ describe('summarizeMealNutrition', () => {
 
   it('isMain 을 안 넘기면 전부 주식으로 본다 — 기존 호출부 호환', () => {
     expect(mealNutritionLabel(summarizeMealNutrition([{ kcal: 300 }]))).toBe('약 300kcal');
+  });
+
+  it('문구를 열량과 덧말로 나눠 준다 — 일부만 반영된 사실은 덧말로, 추정은 열량 쪽에', () => {
+    expect(mealNutritionLabelParts(summarizeMealNutrition([{ kcal: 944 }, { kcal: null }]))).toEqual({
+      kcal: '약 944kcal',
+      partial: '2개 중 1개 반영',
+    });
+    expect(mealNutritionLabelParts(summarizeMealNutrition([{ kcal: 1180, nutritionFrom: '삼겹살구이' }]))).toEqual({
+      kcal: '약 1,180kcal (추정)',
+      partial: null,
+    });
+    expect(mealNutritionLabelParts(summarizeMealNutrition([{ kcal: 300 }]))).toEqual({ kcal: '약 300kcal', partial: null });
+    // 감추는 기준은 한 줄 문구와 같다.
+    expect(mealNutritionLabelParts(summarizeMealNutrition([{ kcal: null }]))).toBeNull();
+    expect(
+      mealNutritionLabelParts(summarizeMealNutrition([{ kcal: null, isMain: true }, { kcal: 2, isMain: false }])),
+    ).toBeNull();
   });
 });
 

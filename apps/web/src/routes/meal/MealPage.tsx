@@ -29,7 +29,7 @@ import {
   MEAL_TYPE_LABEL,
   MEAL_TYPES,
   mealDateLabel,
-  mealNutritionLabel,
+  mealNutritionLabelParts,
   monthRange,
   mealItemLabels,
   summarizeMealNutrition,
@@ -421,7 +421,9 @@ const MealEntryRow = ({ entry, siblings }: { entry: MealEntryType; siblings?: st
   const mains = labels.filter((_, i) => entry.items[i]!.isMain);
   const sides = labels.filter((_, i) => !entry.items[i]!.isMain);
   // 카탈로그에 영양이 없는 음식이 흔해서(외식 브랜드 메뉴 등) 값이 하나도 없으면 줄을 그리지 않는다.
-  const kcalText = mealNutritionLabel(summarizeMealNutrition(entry.items));
+  // 일부만 반영됐다는 덧말("7개 중 6개 반영")은 따로 그린다 — 넓은 화면의 열량 칸은 폭이 정해져 있어 덧말까지 한 줄에
+  // 두면 줄 밖으로 넘쳐 옆 단과 겹친다(.meal-entry-kcal 이 자리가 없으면 아래 줄로 내린다).
+  const kcal = mealNutritionLabelParts(summarizeMealNutrition(entry.items));
   return (
     <MealLink
       to={MEAL_PATH.entry(entry.id)}
@@ -448,7 +450,12 @@ const MealEntryRow = ({ entry, siblings }: { entry: MealEntryType; siblings?: st
       {entry.photos.length > 0 ? (
         <MealPhotoImg token={entry.photos[0]!.token} className="meal-entry-photo" />
       ) : null}
-      {kcalText ? <span className="meal-entry-kcal">{kcalText}</span> : null}
+      {kcal ? (
+        <span className="meal-entry-kcal">
+          <span>{kcal.kcal}</span>
+          {kcal.partial ? <span className="meal-entry-kcal-note">{kcal.partial}</span> : null}
+        </span>
+      ) : null}
     </MealLink>
   );
 };

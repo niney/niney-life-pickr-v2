@@ -75,18 +75,35 @@ export const summarizeMealNutrition = (items: MealNutritionItem[]): MealNutritio
   };
 };
 
+export interface MealNutritionLabelParts {
+  /** "약 530kcal" — 전부 반영됐고 추정이 섞였으면 "약 324kcal (추정)". */
+  kcal: string;
+  /** 일부만 반영됐다는 덧말 "4개 중 2개 반영". 전부 반영됐으면 null. */
+  partial: string | null;
+}
+
 /**
- * 카드 한 줄용 문구. 값이 없으면 null 을 돌려주고 화면은 아무것도 그리지 않는다.
- * 일부만 반영됐으면 그 사실을 붙인다 — "약 530kcal · 4개 중 2개 반영".
+ * mealNutritionLabel 의 문구를 열량과 덧말로 나눠 준다 — 화면이 덧말을 따로 놓을 때 쓴다(폭이 정해진 칸에서는
+ * 덧말까지 한 줄에 못 들어가 아래 줄로 내린다). 감추는 기준은 mealNutritionLabel 과 같다.
  */
-export const mealNutritionLabel = (s: MealNutritionSummary): string | null => {
+export const mealNutritionLabelParts = (s: MealNutritionSummary): MealNutritionLabelParts | null => {
   if (s.kcal === null) return null;
   // 주식이 있는데 반영된 게 곁들임뿐이면 합계를 감춘다. 실측(시뮬레이터): 양념치킨+단무지+맥주에서
   // 단무지만 값이 있어 "약 2kcal"이 떴는데, 이건 정보가 아니라 오해를 부르는 잡음이다.
   if (s.hasMain && s.countedMain === 0) return null;
   const base = `약 ${s.kcal.toLocaleString('ko-KR')}kcal`;
-  if (s.counted < s.total) return `${base} · ${s.total}개 중 ${s.counted}개 반영`;
-  return s.hasEstimate ? `${base} (추정)` : base;
+  if (s.counted < s.total) return { kcal: base, partial: `${s.total}개 중 ${s.counted}개 반영` };
+  return { kcal: s.hasEstimate ? `${base} (추정)` : base, partial: null };
+};
+
+/**
+ * 카드 한 줄용 문구. 값이 없으면 null 을 돌려주고 화면은 아무것도 그리지 않는다.
+ * 일부만 반영됐으면 그 사실을 붙인다 — "약 530kcal · 4개 중 2개 반영".
+ */
+export const mealNutritionLabel = (s: MealNutritionSummary): string | null => {
+  const parts = mealNutritionLabelParts(s);
+  if (!parts) return null;
+  return parts.partial ? `${parts.kcal} · ${parts.partial}` : parts.kcal;
 };
 
 /**
