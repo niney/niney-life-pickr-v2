@@ -91,6 +91,16 @@ const textFields = (s: LoadedMealStory): TextField[] => {
           add(`그릇 ${k + 1} 옆 글`, d.sub, true);
         });
         break;
+      case 'board':
+        add('제목', sc.title);
+        add('잣대', sc.basis);
+        add('덧말', sc.note);
+        add('기준 이름', sc.limit.label, true);
+        sc.items.forEach((it, k) => {
+          add(`항목 ${k + 1} 이름`, it.label, true);
+          add(`항목 ${k + 1} 옆 글`, it.sub, true);
+        });
+        break;
       case 'list':
         add('제목', sc.title);
         add('덧말', sc.note);
@@ -155,7 +165,7 @@ export const motionLimitWarnings = (s: LoadedMealStory): string[] => {
   s.script.scenes.forEach((sc, i) => {
     const w = `장면 ${i + 1}`;
     // 표지·마무리는 큰 카드라 세 줄도 괜찮다 — 머리 제목 띠를 쓰는 장면만.
-    if ((sc.type === 'stat' || sc.type === 'bars' || sc.type === 'lineup' || sc.type === 'journey' || sc.type === 'spread' || sc.type === 'list' || sc.type === 'nutrition') && textUnits(sc.title) > MOTION_LIMIT.headingUnits) {
+    if ((sc.type === 'stat' || sc.type === 'bars' || sc.type === 'lineup' || sc.type === 'journey' || sc.type === 'spread' || sc.type === 'board' || sc.type === 'list' || sc.type === 'nutrition') && textUnits(sc.title) > MOTION_LIMIT.headingUnits) {
       out.push(`${w} 제목: '${sc.title}' — 영상에서 세 줄이 되어 글씨가 작아진다(두 줄은 한글 약 16자까지)`);
     }
     if (sc.type === 'journey') {
@@ -252,6 +262,14 @@ export const checkMealStory = (
     if (sc.type !== 'journey') return;
     if (s.script.topic?.direction === 'increase') errors.push(`장면 ${i + 1}(journey): 따라가기는 기준을 넘는 순간을 빨갛게 그린다 — 채우기(increase) 주제에는 쓰지 않는다`);
     if (!sc.basis.includes('예시')) warnings.push(`장면 ${i + 1} 잣대: '${sc.basis}' — 따라가기는 지어낸 하루다. 잣대에 '예시'라고 밝힌다`);
+  });
+  // 칸 채우기 — 판은 넘지 않으려는 기준이다(넘친 칸을 빨갛게 그린다). 채우기 주제에는 쓰지 않고, 한 판에 쌓는 조합은 지어낸
+  // 것이라 예시임을 밝힌다. 쌓는 판은 영상의 이름표 자리가 넷까지다.
+  scenes.forEach((sc, i) => {
+    if (sc.type !== 'board') return;
+    if (s.script.topic?.direction === 'increase') errors.push(`장면 ${i + 1}(board): 칸 채우기의 판은 넘지 않으려는 기준이다 — 채우기(increase) 주제에는 쓰지 않는다`);
+    if (sc.stack && !sc.basis.includes('예시')) warnings.push(`장면 ${i + 1} 잣대: '${sc.basis}' — 한 판에 쌓는 조합은 지어낸 것이다. 잣대에 '예시'라고 밝힌다`);
+    if (sc.stack && sc.items.length > 4) warnings.push(`장면 ${i + 1}: 쌓는 판에 항목이 ${sc.items.length}개 — 영상에서 이름표 글씨가 작아진다(넷까지 권장)`);
   });
   // 한 상 — 지어낸 상차림이라 예시임을 밝혀야 한다(주제의 방향은 가리지 않는다 — 몫을 나눌 뿐이다).
   scenes.forEach((sc, i) => {
@@ -355,6 +373,22 @@ export const checkMealStory = (
     const parts = sc.dishes.map((d) => `${d.label} ${amount(d.figure.value)}${d.share === null ? '' : `(${d.share}%)`}`).join(' · ');
     const top = sc.top === null ? '' : ` — 가장 큰 몫은 ${sc.dishes[sc.top]?.label}`;
     review.push(`장면 ${i + 1} '${sc.title}': ${parts} = ${amount(sc.total)}${top}${sc.versus ? ` · 견주는 상 '${sc.versus.label}' ${amount(sc.versus.total)}` : ''}`);
+  }
+
+  // 사람 확인 목록 — 칸 채우기는 서버가 낸 칸 수와 기준 대비 %를 화면이 그리고 말로 옮긴다. 항목마다 찍어 맞춰 보게 한다.
+  for (const [i, sc] of s.story.scenes.entries()) {
+    if (sc.type !== 'board') continue;
+    const unit = sc.limit.figure.unit;
+    const amount = (v: number | null): string => (v === null ? '값 없음' : `${v.toLocaleString('ko-KR')}${unit}`);
+    const cells = (n: number | null): string => (n === null ? '칸 수 없음' : `${n}칸`);
+    const head = `장면 ${i + 1} '${sc.title}': ${sc.limit.label} ${amount(sc.limit.figure.value)} = ${sc.cells}칸(한 칸 ${amount(sc.cell)})`;
+    if (!sc.stack) {
+      review.push(`${head} — ${sc.items.map((it) => `${it.label} ${amount(it.figure.value)} ${cells(it.cells)}${it.percent === null ? '' : `(${it.percent}%)`}`).join(' · ')}`);
+      continue;
+    }
+    const path = sc.items.map((it) => `${it.label} +${amount(it.figure.value)} ${cells(it.cells)} → ${amount(it.total)}${it.percent === null ? '' : `(${it.percent}%)`}`).join(' · ');
+    const cross = sc.crossAt === null ? '끝까지 판 안' : `${sc.items[sc.crossAt]?.label}에서 처음 넘친다`;
+    review.push(`${head} — ${path} — ${cross}${sc.multiple === null ? '' : ` · 끝은 '약 ${sc.multiple}배'`}`);
   }
 
   // 사람 확인 목록 — 값마다 어디서 왔는지.

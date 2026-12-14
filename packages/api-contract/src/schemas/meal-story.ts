@@ -316,6 +316,40 @@ export const MealStoryScene = z.discriminatedUnion('type', [
     versus: z.object({ label: z.string(), total: z.number() }).nullable(),
     note: z.string().nullable(),
   }),
+  // 칸 채우기(2026-11-30) — 기준(하루 기준)을 칸으로 나눈 판에 항목이 몇 칸을 채우는지 센다('간식 하나가 하루 판의 몇 칸').
+  // 하나씩 따로 세거나(stack false — 항목마다 판 하나), 한 판에 차례로 쌓는다(stack true — 넘치는 순간을 보인다).
+  // 영상은 도트 블록 그림체(look pixel)만 그린다.
+  z.object({
+    type: z.literal('board'),
+    title: z.string(),
+    // 무엇을 올렸는지('빵 한 개씩 · 제품들의 가운데 값') — 쌓는 판은 지어낸 조합이라 예시임을 밝힌다.
+    basis: z.string(),
+    // 판 전체가 뜻하는 기준(하루 기준). label 은 한 줄 말에도 쓴다.
+    limit: z.object({ label: z.string(), figure: MealStoryFigure }),
+    // 판의 칸 수(10의 배수 — 한 줄에 열 칸).
+    cells: z.number().int(),
+    // 한 칸의 양(기준 ÷ 칸 수, 기준과 같은 단위) — 기준을 모르면 null.
+    cell: z.number().nullable(),
+    stack: z.boolean(),
+    items: z.array(
+      z.object({
+        label: z.string(),
+        sub: z.string().nullable(),
+        figure: MealStoryFigure,
+        // 이 항목이 채우는 칸 수(반올림) — 쌓는 판에서는 여기까지 쌓인 칸에서 앞 항목까지를 뺀 수(합이 어긋나지 않게). 값을 모르면 null.
+        cells: z.number().int().nullable(),
+        // 기준의 몇 %(반올림) — 쌓는 판에서는 여기까지 쌓인 값의 %. 값이나 기준을 모르면 null.
+        percent: z.number().int().nullable(),
+        // 쌓는 판: 여기까지 쌓인 값(화면에 보이는 값들의 합). 따로 세는 판이거나 값을 모르면 null.
+        total: z.number().nullable(),
+      }),
+    ),
+    // 쌓는 판: 쌓인 값이 기준을 처음 넘는 항목의 차례(0부터). 안 넘거나 따로 세는 판이면 null.
+    crossAt: z.number().int().nullable(),
+    // 쌓는 판: 끝까지 쌓인 값이 기준의 '약 N배'로 말해도 될 때(N ≥ 2, 서버 어림). 아니면 null.
+    multiple: z.number().int().nullable(),
+    note: z.string().nullable(),
+  }),
   z.object({
     type: z.literal('list'),
     title: z.string(),
@@ -363,11 +397,12 @@ export const MealStorySourceRef = z.object({
 /**
  * 영상의 그림체(2026-11-13) — paper = 종이 오리기(기본), chalk = 칠판 메뉴판(식당 칠판에 분필로 쓴 메뉴판 — 메뉴를 줄 세워
  * 고르는 편), route = 노선도(2026-11-26 — 밝은 바탕의 노선·역명판, 끼니를 따라가며 더하는 편), table = 밥상(2026-11-29 —
- * 위에서 내려다본 한 상, 그릇 크기가 곧 양. 한 상의 몫을 나누는 편). 영상으로 보기만 달라지고 글로 보기·목록은 같다.
- * chalk·route·table 은 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만, 한 상(spread)은
- * table 만 그린다.
+ * 위에서 내려다본 한 상, 그릇 크기가 곧 양. 한 상의 몫을 나누는 편), pixel = 도트 블록(2026-11-30 — 짙은 바탕에 네모 블록이
+ * 떨어져 판의 칸을 채운다. 기준을 칸으로 세는 편). 영상으로 보기만 달라지고 글로 보기·목록은 같다.
+ * chalk·route·table·pixel 은 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만, 한 상(spread)은
+ * table 만, 칸 채우기(board)는 pixel 만 그린다.
  */
-export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table']);
+export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel']);
 export type MealStoryLookType = z.infer<typeof MealStoryLook>;
 
 export const MealStory = z.object({

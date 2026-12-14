@@ -195,6 +195,42 @@ export const MealStoryScriptScene = z.discriminatedUnion('type', [
       note: text(90).optional(),
     })
     .strict(),
+  // 칸 채우기 — 기준(limit)을 칸으로 나눈 판에 항목 둘~여섯이 몇 칸을 채우는지 센다. stack 을 켜면 한 판에 차례로 쌓아 넘치는
+  // 순간을 보인다(지어낸 조합 — 잣대에 예시임을 밝힌다). 칸 수·기준 대비 %·쌓인 값은 서버가 낸다(resolve).
+  // 영상은 도트 블록(look pixel)만 그린다.
+  z
+    .object({
+      type: z.literal('board'),
+      title: text(32),
+      basis: text(24),
+      // 판 전체가 뜻하는 기준 — 이름은 한 줄 말에 들어간다('하루 기준의 54%'). 값은 섭취기준(kdri)이나 출처 있는 고정값.
+      limit: z.object({ label: text(8), value: MealStoryValueRef }).strict(),
+      // 판의 칸 수 — 안 적으면 50(넣은 당 50g 이면 한 칸 1g). 한 줄에 열 칸이라 10의 배수.
+      cells: z
+        .number()
+        .int()
+        .min(10)
+        .max(100)
+        .refine((n) => n % 10 === 0, { message: 'cells 는 10의 배수(한 줄에 열 칸)' })
+        .optional(),
+      stack: z.boolean().optional(),
+      items: z
+        .array(
+          z
+            .object({
+              // 무엇을('크림빵') — 영상의 판 이름표라 짧게.
+              label: text(8),
+              // 옆 글('한 개') — 양은 서버가 가리킴에서 붙인다(식품 100g).
+              sub: text(12).optional(),
+              value: MealStoryValueRef,
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(6),
+      note: text(90).optional(),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('list'),
@@ -341,8 +377,9 @@ export const MealStoryScript = z
     title: text(32),
     summary: text(90),
     topic: MealStoryTopic.strict().optional(),
-    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)·table(밥상)은 레시피 장면을 못 그리고,
-    // 따라가기 장면은 route 만, 한 상 장면은 table 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES).
+    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)·table(밥상)·pixel(도트 블록)은 레시피 장면을
+    // 못 그리고, 따라가기는 route 만, 한 상은 table 만, 칸 채우기는 pixel 만 그린다(점검이 막는다 — meal-story.defs 의
+    // MEAL_STORY_LOOK_SCENES).
     look: MealStoryLook.optional(),
     publishedAt: DateString,
     reviewedAt: DateString.nullable(),

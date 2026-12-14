@@ -48,6 +48,10 @@ const figureLines = (story: MealStoryType): string[] => {
       s.stops.forEach((st) => out.push(`${w} · ${st.label} ${st.name}${st.sub ? `(${st.sub})` : ''}: ${fig(st.figure)}`));
     }
     if (s.type === 'spread') s.dishes.forEach((d) => out.push(`${w} · ${d.label}${d.sub ? `(${d.sub})` : ''}: ${fig(d.figure)}`));
+    if (s.type === 'board') {
+      out.push(`${w} · ${s.limit.label}(판 전체): ${fig(s.limit.figure)}`);
+      s.items.forEach((it) => out.push(`${w} · ${it.label}${it.sub ? `(${it.sub})` : ''}: ${fig(it.figure)}`));
+    }
     if (s.type === 'nutrition') s.rows.forEach((r) => out.push(`${w} · ${r.label}: ${fig(r.figure)}`));
   });
   return out;

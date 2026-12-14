@@ -12551,7 +12551,8 @@
                         "paper",
                         "chalk",
                         "route",
-                        "table"
+                        "table",
+                        "pixel"
                       ]
                     },
                     "scenes": {
@@ -13707,6 +13708,290 @@
                               "unit",
                               "top",
                               "versus",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "board"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "basis": {
+                                "type": "string"
+                              },
+                              "limit": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "figure": {
+                                    "type": "object",
+                                    "properties": {
+                                      "value": {
+                                        "type": "number",
+                                        "nullable": true
+                                      },
+                                      "unit": {
+                                        "type": "string"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "detail": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "sources": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "my": {
+                                        "type": "string",
+                                        "enum": [
+                                          "kcal",
+                                          "carb",
+                                          "sugar",
+                                          "fat",
+                                          "saturatedFat",
+                                          "cholesterol",
+                                          "protein",
+                                          "fiber",
+                                          "calcium",
+                                          "iron",
+                                          "potassium",
+                                          "vitaminA",
+                                          "vitaminD",
+                                          "thiamin",
+                                          "riboflavin",
+                                          "niacin",
+                                          "vitaminC",
+                                          "sodium",
+                                          "magnesium",
+                                          "zinc",
+                                          "folate"
+                                        ],
+                                        "nullable": true
+                                      },
+                                      "equivalent": {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "value": {
+                                            "type": "number",
+                                            "nullable": true
+                                          },
+                                          "unit": {
+                                            "type": "string"
+                                          },
+                                          "per": {
+                                            "type": "number",
+                                            "exclusiveMinimum": true,
+                                            "minimum": 0
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "value",
+                                          "unit",
+                                          "per"
+                                        ],
+                                        "additionalProperties": false,
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "value",
+                                      "unit",
+                                      "basis",
+                                      "detail",
+                                      "sources",
+                                      "my",
+                                      "equivalent"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "figure"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "cells": {
+                                "type": "integer"
+                              },
+                              "cell": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "stack": {
+                                "type": "boolean"
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "sub": {
+                                      "type": "string",
+                                      "nullable": true
+                                    },
+                                    "figure": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true
+                                        },
+                                        "unit": {
+                                          "type": "string"
+                                        },
+                                        "basis": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "detail": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "my": {
+                                          "type": "string",
+                                          "enum": [
+                                            "kcal",
+                                            "carb",
+                                            "sugar",
+                                            "fat",
+                                            "saturatedFat",
+                                            "cholesterol",
+                                            "protein",
+                                            "fiber",
+                                            "calcium",
+                                            "iron",
+                                            "potassium",
+                                            "vitaminA",
+                                            "vitaminD",
+                                            "thiamin",
+                                            "riboflavin",
+                                            "niacin",
+                                            "vitaminC",
+                                            "sodium",
+                                            "magnesium",
+                                            "zinc",
+                                            "folate"
+                                          ],
+                                          "nullable": true
+                                        },
+                                        "equivalent": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "value": {
+                                              "type": "number",
+                                              "nullable": true
+                                            },
+                                            "unit": {
+                                              "type": "string"
+                                            },
+                                            "per": {
+                                              "type": "number",
+                                              "exclusiveMinimum": true,
+                                              "minimum": 0
+                                            }
+                                          },
+                                          "required": [
+                                            "label",
+                                            "value",
+                                            "unit",
+                                            "per"
+                                          ],
+                                          "additionalProperties": false,
+                                          "nullable": true
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "unit",
+                                        "basis",
+                                        "detail",
+                                        "sources",
+                                        "my",
+                                        "equivalent"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "cells": {
+                                      "type": "integer",
+                                      "nullable": true
+                                    },
+                                    "percent": {
+                                      "type": "integer",
+                                      "nullable": true
+                                    },
+                                    "total": {
+                                      "type": "number",
+                                      "nullable": true
+                                    }
+                                  },
+                                  "required": [
+                                    "label",
+                                    "sub",
+                                    "figure",
+                                    "cells",
+                                    "percent",
+                                    "total"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "crossAt": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "multiple": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "note": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "title",
+                              "basis",
+                              "limit",
+                              "cells",
+                              "cell",
+                              "stack",
+                              "items",
+                              "crossAt",
+                              "multiple",
                               "note"
                             ],
                             "additionalProperties": false

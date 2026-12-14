@@ -473,6 +473,54 @@ export const resolveMealStory = (
           note: s.note ?? null,
         };
       }
+      case 'board': {
+        // 칸 채우기 — 기준을 칸으로 나눈 판에 항목이 몇 칸을 채우는지. 따로 세는 판은 항목마다 그 값의 칸 수, 쌓는 판은 차례로
+        // 더해 가며 '여기까지의 칸 수'에서 앞 항목까지를 뺀다(항목마다 따로 반올림하면 합과 칸 수가 어긋난다).
+        // 값을 모르거나 단위가 기준과 다르면 그 항목(쌓는 판은 그 뒤 모두)의 칸 수를 비운다.
+        if ('my' in s.limit.value) issues.push(`${where} 기준: 내 기록(my)은 기준으로 쓸 수 없다`);
+        const limit = valueFigure(s.limit.value, `${where} 기준`);
+        const limitValue = limit.my ? null : limit.value;
+        const cells = s.cells ?? 50;
+        const cell = limitValue !== null && limitValue > 0 ? limitValue / cells : null;
+        const stack = s.stack ?? false;
+        const cellsOf = (value: number): number | null => (cell === null ? null : Math.max(value > 0 ? 1 : 0, Math.round(value / cell)));
+        const percentOf = (value: number): number | null => (limitValue !== null && limitValue > 0 ? Math.round((value / limitValue) * 100) : null);
+        let sum: number | null = 0;
+        let filled = 0;
+        const items = s.items.map((it, k) => {
+          const w = `${where} 항목 ${k + 1}`;
+          if ('my' in it.value || 'kdri' in it.value) issues.push(`${w}: 판에 올리는 값은 식품·음식·레시피·고정값으로 가리킨다(섭취기준·내 기록은 안 된다)`);
+          const f = valueFigure(it.value, w);
+          const usable = f.value !== null && !f.my && f.unit === limit.unit;
+          if (f.value !== null && !f.my && f.unit !== limit.unit) issues.push(`${w}: 단위(${f.unit})가 기준(${limit.unit})과 다르다`);
+          const head = { label: it.label, sub: withAmount(it.sub, it.value), figure: f };
+          if (!stack) {
+            const value = usable ? (f.value ?? 0) : null;
+            return { ...head, cells: value === null ? null : cellsOf(value), percent: value === null ? null : percentOf(value), total: null };
+          }
+          sum = sum === null || !usable ? null : Math.round((sum + (f.value ?? 0)) * 10) / 10;
+          const total = sum === null ? null : roundForUnit(sum, limit.unit);
+          const upto = total === null ? null : cellsOf(total);
+          const own = upto === null ? null : Math.max(0, upto - filled);
+          if (upto !== null) filled = Math.max(filled, upto);
+          return { ...head, cells: own, percent: total === null ? null : percentOf(total), total };
+        });
+        const end = stack ? (items[items.length - 1]?.total ?? null) : null;
+        const crossed = !stack || limitValue === null ? -1 : items.findIndex((it) => it.total !== null && it.total > limitValue);
+        return {
+          type: 'board',
+          title: s.title,
+          basis: s.basis,
+          limit: { label: s.limit.label, figure: limit },
+          cells,
+          cell,
+          stack,
+          items,
+          crossAt: crossed < 0 ? null : crossed,
+          multiple: end !== null && limitValue !== null && end > limitValue ? fractionOf(limitValue, end) : null,
+          note: s.note ?? null,
+        };
+      }
       case 'list':
         return {
           type: 'list',

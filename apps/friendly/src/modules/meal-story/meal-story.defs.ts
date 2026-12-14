@@ -46,6 +46,8 @@ export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly
   chalk: ['cover', 'stat', 'bars', 'lineup', 'list', 'outro'],
   route: ['cover', 'stat', 'journey', 'list', 'outro'],
   table: ['cover', 'stat', 'spread', 'list', 'outro'],
+  // 도트 블록 — 칸 채우기(board)는 이 그림체만 그린다(웹 motion/pixel/pixelLayout.ts 의 pixelDraws 와 같은 목록).
+  pixel: ['cover', 'stat', 'board', 'list', 'outro'],
 };
 
 // 그림 표지의 그림을 바꾸면(tools/meal-motion 의 Poster) 이 숫자를 올린다 — 모든 편의 그림 표지를 다시 만들게 된다.
@@ -68,6 +70,9 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   // 밥상의 그림 표지는 첫 한 상 장면의 그릇(모습·값)을 그린다 — 같은 까닭으로 한 상이 있는 편에만 더한다.
   const spread = story.scenes.find((s) => s.type === 'spread');
   if (spread?.type === 'spread') drawn.push(spread.dishes.map((d) => [d.kind, d.figure.value]));
+  // 도트 블록의 그림 표지는 첫 칸 채우기 장면의 블록(항목마다의 칸 수)을 쌓아 그린다.
+  const board = story.scenes.find((s) => s.type === 'board');
+  if (board?.type === 'board') drawn.push([board.cells, board.items.map((it) => it.cells)]);
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 

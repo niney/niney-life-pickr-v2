@@ -715,6 +715,151 @@ describe('한 상(spread)', () => {
   });
 });
 
+describe('칸 채우기(board)', () => {
+  const kcal = (food: string, grams: number) => ({ food, nutrient: 'kcal', grams }) as const;
+  const limit = { label: '한 끼 기준', value: { value: 500, unit: 'kcal', source: 'my-book' } } as const;
+  /** 칸 채우기 장면만 든 원고(레시피 없음, 도트 블록). */
+  const blocks = (boards: MealStoryScriptType['scenes'], over: Partial<MealStoryScriptType> = {}) =>
+    base({
+      look: 'pixel',
+      recipe: undefined,
+      scenes: [{ type: 'cover', kicker: '시험', title: '시험 표지' }, ...boards, { type: 'outro', title: '끝', actions: ['share'] }],
+      ...over,
+    });
+  const apart: MealStoryScriptType['scenes'][number] = {
+    type: 'board',
+    title: '하나씩 세면',
+    basis: '한 그릇씩',
+    limit,
+    items: [
+      { label: '국수', sub: '한 그릇', value: kcal('noodle', 100) },
+      { label: '소스', value: kcal('sauce', 150) },
+      { label: '허브', value: kcal('herb', 10) },
+    ],
+  };
+  const piled: MealStoryScriptType['scenes'][number] = {
+    type: 'board',
+    title: '같이 먹으면',
+    basis: '어느 한 끼 · 예시',
+    stack: true,
+    limit,
+    items: [
+      { label: '국수', value: kcal('noodle', 100) },
+      { label: '소스', value: kcal('sauce', 150) },
+      { label: '국수 더', value: kcal('noodle', 100) },
+    ],
+  };
+  const boards = (scenes: MealStorySceneType[]) => scenes.filter((s): s is Extract<MealStorySceneType, { type: 'board' }> => s.type === 'board');
+
+  it('따로 세는 판 — 기준을 쉰 칸으로 나누고 항목마다 칸 수와 기준 대비 %를 낸다(값이 있으면 적어도 한 칸). 옆 글 뒤에 가리킴의 양을 붙인다', () => {
+    const { story, issues } = resolveMealStory(blocks([apart]), foods, imageUrl);
+    expect(issues).toEqual([]);
+    const [board] = boards(story.scenes);
+    expect(board).toMatchObject({ cells: 50, cell: 10, stack: false, crossAt: null, multiple: null, basis: '한 그릇씩', limit: { label: '한 끼 기준', figure: { value: 500, unit: 'kcal' } } });
+    // 국수 100g 350kcal = 35칸 · 소스 150g 105kcal = 10.5 → 11칸 · 허브 10g 3kcal = 0.3칸이지만 한 칸.
+    expect(board!.items.map((it) => [it.label, it.sub, it.figure.value, it.cells, it.percent, it.total])).toEqual([
+      ['국수', '한 그릇 · 100g', 350, 35, 70, null],
+      ['소스', '150g', 105, 11, 21, null],
+      ['허브', '10g', 3, 1, 1, null],
+    ]);
+    // 칸 수는 원고가 고른다(열 칸 단위) — 한 칸의 값이 따라 바뀐다.
+    const fine = boards(resolveMealStory(blocks([{ ...apart, cells: 100 }]), foods, imageUrl).story.scenes)[0]!;
+    expect(fine).toMatchObject({ cells: 100, cell: 5 });
+    expect(fine.items.map((it) => it.cells)).toEqual([70, 21, 1]);
+    expect(() => blocks([{ ...apart, cells: 55 }])).toThrow();
+  });
+
+  it('쌓는 판 — 차례로 더한 값에서 칸 수를 낸다(항목마다 따로 반올림하지 않아 합과 칸 수가 맞는다). 처음 넘는 항목과 약 N배', () => {
+    const { story, issues } = resolveMealStory(blocks([piled]), foods, imageUrl);
+    expect(issues).toEqual([]);
+    const [board] = boards(story.scenes);
+    // 350 → 35칸(70%) · 455 → 45.5 → 46칸까지라 11칸(91%) · 805 → 80.5 → 81칸까지라 35칸(161%).
+    expect(board!.items.map((it) => [it.figure.value, it.cells, it.percent, it.total])).toEqual([
+      [350, 35, 70, 350],
+      [105, 11, 91, 455],
+      [350, 35, 161, 805],
+    ]);
+    expect(board!.items.reduce((s, it) => s + (it.cells ?? 0), 0)).toBe(81);
+    // 805 는 500 의 1.6배 — 정수배에 가깝지 않아 배수를 말하지 않는다. 1,050 이면 약 2배.
+    expect(board).toMatchObject({ stack: true, crossAt: 2, multiple: null });
+    const triple = boards(resolveMealStory(blocks([{ ...piled, items: [piled.items[0]!, piled.items[0]!, piled.items[0]!] }]), foods, imageUrl).story.scenes)[0]!;
+    expect(triple).toMatchObject({ crossAt: 1, multiple: 2 });
+    expect(triple.items.map((it) => it.total)).toEqual([350, 700, 1050]);
+    // 끝까지 안 넘으면 넘는 곳도 배수도 없다.
+    expect(boards(resolveMealStory(blocks([{ ...piled, items: piled.items.slice(0, 2) }]), foods, imageUrl).story.scenes)[0]).toMatchObject({ crossAt: null, multiple: null });
+  });
+
+  it('값을 모르거나 단위가 기준과 다르면 그 항목의 칸을 비운다 — 쌓는 판은 그 뒤 모두(반쪽 합으로 쌓지 않는다). 섭취기준·내 기록은 판에 올리는 값이 아니다', () => {
+    const sodium = (food: string, grams: number) => ({ food, nutrient: 'sodiumMg', grams }) as const;
+    const mg = { label: '하루 기준', value: { value: 1000, unit: 'mg', source: 'my-book' } } as const;
+    const items = [
+      { label: '소스', value: sodium('sauce', 100) },
+      { label: '허브', value: sodium('herb', 10) },
+      { label: '국수', value: sodium('noodle', 100) },
+    ];
+    const broken = resolveMealStory(blocks([{ ...piled, limit: mg, items }]), foods, imageUrl);
+    expect(boards(broken.story.scenes)[0]!.items.map((it) => [it.figure.value, it.cells, it.percent, it.total])).toEqual([
+      [600, 30, 60, 600],
+      [null, null, null, null],
+      [5, null, null, null],
+    ]);
+    expect(boards(broken.story.scenes)[0]).toMatchObject({ crossAt: null, multiple: null });
+    expect(broken.issues).toEqual([expect.stringContaining('항목 2: 허브 의 나트륨 값이 없다')]);
+    // 따로 세는 판은 모르는 항목만 비운다.
+    const apartBroken = resolveMealStory(blocks([{ ...apart, limit: mg, items }]), foods, imageUrl);
+    expect(boards(apartBroken.story.scenes)[0]!.items.map((it) => [it.cells, it.percent])).toEqual([
+      [30, 60],
+      [null, null],
+      [1, 1],
+    ]);
+
+    const mixed = resolveMealStory(blocks([{ ...apart, limit: mg, items: [{ label: '국수', value: kcal('noodle', 100) }, { label: '기준', value: { kdri: 'sodium' } }] }]), foods, imageUrl);
+    expect(mixed.issues).toEqual(
+      expect.arrayContaining([expect.stringContaining('항목 1: 단위(kcal)가 기준(mg)과 다르다'), expect.stringContaining('항목 2: 판에 올리는 값은 식품·음식·레시피·고정값으로 가리킨다')]),
+    );
+    expect(boards(mixed.story.scenes)[0]!.items[0]).toMatchObject({ cells: null, percent: null });
+    // 내 기록은 판의 기준이 될 수 없다.
+    expect(resolveMealStory(blocks([{ ...apart, limit: { label: '내 평균', value: { my: 'sodium' } } }]), foods, imageUrl).issues).toEqual(
+      expect.arrayContaining([expect.stringContaining('기준: 내 기록(my)은 기준으로 쓸 수 없다')]),
+    );
+  });
+
+  it('점검 — 도트 블록(pixel)만 그린다, 줄이기 주제에만. 쌓는 판은 예시임을 밝히지 않으면 경고. 칸 수와 %를 사람 확인 목록에 찍는다', () => {
+    const check = (script: MealStoryScriptType) => checkMealStory({ ...resolveMealStory(script, foods, imageUrl), script, dir: '/x' });
+    const ok = check(blocks([apart, piled]));
+    expect(ok.errors).toEqual([]);
+    expect(ok.warnings).toEqual([]);
+    expect(ok.review).toEqual(
+      expect.arrayContaining([
+        "장면 2 '하나씩 세면': 한 끼 기준 500kcal = 50칸(한 칸 10kcal) — 국수 350kcal 35칸(70%) · 소스 105kcal 11칸(21%) · 허브 3kcal 1칸(1%)",
+        "장면 3 '같이 먹으면': 한 끼 기준 500kcal = 50칸(한 칸 10kcal) — 국수 +350kcal 35칸 → 350kcal(70%) · 소스 +105kcal 11칸 → 455kcal(91%) · 국수 더 +350kcal 35칸 → 805kcal(161%) — 국수 더에서 처음 넘친다",
+      ]),
+    );
+    // 다른 그림체에는 칸 채우기 틀이 없고, 도트 블록에는 견주기(막대)·따라가기·한 상·레시피 장면이 없다.
+    for (const look of ['paper', 'chalk', 'route', 'table'] as const) {
+      expect(check(blocks([apart], { look })).errors).toEqual([expect.stringContaining(`장면 2(board): 그림체 '${look}' 는 이 장면을 그리지 못한다`)]);
+    }
+    expect(check(base({ look: 'pixel' })).errors).toEqual(
+      expect.arrayContaining([expect.stringContaining("장면 3(bars): 그림체 'pixel'"), expect.stringContaining('장면 4(step)'), expect.stringContaining('장면 5(nutrition)')]),
+    );
+    // 판은 넘지 않으려는 기준 — 채우기 주제에는 쓰지 않는다.
+    expect(check(blocks([apart], { topic: { nutrient: 'protein', direction: 'increase' } })).errors).toEqual([expect.stringContaining('채우기(increase) 주제에는 쓰지 않는다')]);
+    // 쌓는 조합은 지어낸 것이라 예시임을 밝힌다(따로 세는 판은 묻지 않는다). 항목이 넷을 넘으면 이름표가 촘촘해진다.
+    expect(check(blocks([{ ...piled, basis: '어느 한 끼' }])).warnings).toEqual([expect.stringContaining("잣대에 '예시'라고 밝힌다")]);
+    expect(check(blocks([{ ...piled, items: [...piled.items, ...piled.items.slice(0, 2)] }])).warnings).toEqual([expect.stringContaining('쌓는 판에 항목이 5개')]);
+    // 글에 박힌 영양 값은 항목 이름에서도 막는다.
+    expect(check(blocks([{ ...apart, items: [{ label: '국수 5mg', value: kcal('noodle', 100) }, ...apart.items.slice(1)] }])).errors).toEqual([expect.stringContaining('장면 2 항목 1 이름')]);
+  });
+
+  it('그림 표지의 이름 — 판의 칸 수(항목의 값)가 바뀌면 달라지고, 그림에 없는 것(덧말)은 이름을 바꾸지 않는다', () => {
+    const name = (script: MealStoryScriptType) => mealStoryPosterName(resolveMealStory(script, foods, imageUrl).story);
+    const a = name(blocks([apart]));
+    expect(name(blocks([{ ...apart, note: '덧말' }]))).toBe(a);
+    expect(name(blocks([{ ...apart, items: [{ label: '국수', value: kcal('noodle', 50) }, ...apart.items.slice(1)] }]))).not.toBe(a);
+    expect(name(blocks([{ ...apart, cells: 100 }]))).not.toBe(a);
+  });
+});
+
 describe('buildMealStoryFoods', () => {
   it('묶음은 제품 중앙값(같은 제품 두 번은 한 번) — 값을 적은 제품이 묶음보다 적으면 그 수를, 최소 수보다 적으면 값을 비운다', () => {
     const row = (name: string, per100: MealStoryPer100Type, category = '면류'): FoodRow => ({
