@@ -119,6 +119,9 @@ describe('getStationArrivals — 정류소 도착정보 파싱', () => {
     expect(items[0]).toEqual({
       busRouteId: '100100020',
       rtNm: '141',
+      busRouteAbrv: '141',
+      adirection: '도봉산',
+      routeType: '3',
       staOrd: 65,
       vehId1: '109042241',
       arrmsg1: '곧 도착',
@@ -127,6 +130,7 @@ describe('getStationArrivals — 정류소 도착정보 파싱', () => {
     });
     // vehId '0'(도착예정 차량 없음) → null 정규화는 서비스 책임 — 어댑터는 원문 보존.
     expect(items[1]).toMatchObject({ vehId1: '0', arrmsg1: '운행종료', staOrd: 71 });
+    expect(items[2]).toMatchObject({ busRouteAbrv: '6411', adirection: '신정동', routeType: '4' });
   });
 
   it('arsId 가 쿼리스트링에 실린다', async () => {

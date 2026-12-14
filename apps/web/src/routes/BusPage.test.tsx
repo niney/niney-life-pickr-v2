@@ -48,6 +48,9 @@ const arrivalsBody = (arsId: string, routeName: string): BusArrivalsResultType =
     {
       busRouteId: '100100001',
       routeName,
+      routeAbbr: routeName,
+      direction: null,
+      routeType: null,
       staOrd: 12,
       first: { vehId: '111', message: '3분후[2번째 전]' },
       second: null,

@@ -69,6 +69,9 @@ const rawStation = (over: Partial<RawBusStation> = {}): RawBusStation => ({
 const rawArrival = (over: Partial<RawStationArrival> = {}): RawStationArrival => ({
   busRouteId: '100100020',
   rtNm: '141',
+  busRouteAbrv: '141',
+  adirection: '도봉산',
+  routeType: '3',
   staOrd: 65,
   vehId1: '109042241',
   arrmsg1: '곧 도착',
@@ -601,6 +604,9 @@ describe('GET /api/v1/bus/stations/:arsId/arrivals', () => {
     expect(body.items[0]).toEqual({
       busRouteId: '100100020',
       routeName: '141',
+      routeAbbr: '141',
+      direction: '도봉산',
+      routeType: '3',
       staOrd: 65,
       first: { vehId: '109042241', message: '곧 도착' },
       second: { vehId: '109042059', message: '8분후[2번째 전]' },
@@ -616,6 +622,32 @@ describe('GET /api/v1/bus/stations/:arsId/arrivals', () => {
     expect(mocks.getStationArrivals).toHaveBeenCalledWith('23278', {
       serviceKey: expect.any(String) as string,
     });
+  });
+
+  it('짧은 노선 번호·방면·노선 유형 — 경기 노선은 routeName(rtNm)과 routeAbbr 가 다르고, 비면 null', async () => {
+    mocks.getStationArrivals.mockResolvedValueOnce([
+      // rtNm·busRouteAbrv 짝은 2026-12-14 강남역(22009) 실응답에서 본 것(경기 노선은 rtNm 에 지역이 붙는다).
+      // busRouteId·방면·유형은 합성값, 앞뒤 공백은 다듬기 확인용.
+      rawArrival({
+        busRouteId: '234000016',
+        rtNm: '5001(예약)용인',
+        busRouteAbrv: ' 5001예 ',
+        adirection: '용인',
+        routeType: '6',
+      }),
+      rawArrival({ busRouteId: '100100290', busRouteAbrv: null, adirection: '  ', routeType: '' }),
+    ]);
+
+    const res = await app.inject({ url: arrivalsUrl('22009') });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { items: unknown[] };
+    expect(body.items[0]).toMatchObject({
+      routeName: '5001(예약)용인',
+      routeAbbr: '5001예',
+      direction: '용인',
+      routeType: '6',
+    });
+    expect(body.items[1]).toMatchObject({ routeAbbr: null, direction: null, routeType: null });
   });
 
   it("arsId '0'(가상정류장) → 400, 업스트림 미호출", async () => {

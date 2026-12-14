@@ -1017,7 +1017,7 @@ WGS84 zod 범위(`lat 33~39` / `lng 124~132`)** 로 강제돼, 서버가 GRS80 T
 | `BusStationItem` | `{ stId(9자리 PK), arsId(5자리 표지판번호, '0'=가상정류장), name, lat(33~39), lng(124~132) }`. **`arsId` 는 '0' 중복이라 식별자 못 씀** — PK 는 `stId` |
 | `BusStationSearchResult` | `{ items: BusStationItem[](100 절단), total(절단 전), fetchedAt(ISO), source: 'cache'\|'api'\|'stale' }`. `stale` = API 실패로 만료 캐시라도 반환(가용성 우선) |
 | `BusArrivalsParams` | `{ arsId: regex(/^\d{1,5}$/).refine(≠'0') }`. 가상정류장('0')은 도착정보 불가 → 라우트 400 |
-| `BusArrivalEntry` / `BusArrivalItem` | Entry `{ vehId(nullable — 업스트림 '0'→null), message }`. Item `{ busRouteId, routeName(rtNm), staOrd(int\|null — null 이면 위치 조회 불가), first/second: BusArrivalEntry\|null }` |
+| `BusArrivalEntry` / `BusArrivalItem` | Entry `{ vehId(nullable — 업스트림 '0'→null), message }`. Item `{ busRouteId, routeName(rtNm), routeAbbr(busRouteAbrv\|null — 경기·광역 등은 rtNm 과 다름, 노선 상세 routeName 과 같은 표기), direction(adirection\|null), routeType(원문 코드 문자열\|null — 노선 상세 routeType 과 같은 코드표), staOrd(int\|null — null 이면 위치 조회 불가), first/second: BusArrivalEntry\|null }` |
 | `BusArrivalsResult` | `{ arsId, items: BusArrivalItem[], fetchedAt }` |
 | `BusNearbyQuery` | `{ lat(coerce 33~39), lng(coerce 124~132), radius(coerce int 50~1000, def 500) }`. 범위 밖 좌표는 서울시 API 호출 전 400 |
 | `BusNearbyItem` | `BusStationItem.extend({ dist: int≥0 })`. 요청 좌표 거리(m), 오름차순 정렬 계약(서버가 셀 캐시와 무관하게 쿼리 지점 기준 재계산) |

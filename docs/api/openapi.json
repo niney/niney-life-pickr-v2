@@ -4937,6 +4937,18 @@
                           "routeName": {
                             "type": "string"
                           },
+                          "routeAbbr": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "direction": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "routeType": {
+                            "type": "string",
+                            "nullable": true
+                          },
                           "staOrd": {
                             "type": "integer",
                             "minimum": 1,
@@ -4982,6 +4994,9 @@
                         "required": [
                           "busRouteId",
                           "routeName",
+                          "routeAbbr",
+                          "direction",
+                          "routeType",
                           "staOrd",
                           "first",
                           "second"

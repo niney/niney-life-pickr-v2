@@ -79,8 +79,15 @@ export type BusArrivalEntryType = z.infer<typeof BusArrivalEntry>;
 
 export const BusArrivalItem = z.object({
   busRouteId: z.string().min(1),
-  // rtNm — 노선 번호 표기('141', '6411', 'N61').
+  // rtNm — 노선 번호 표기('141', '6411', 'N61'). 경기·광역 등은 지역이 붙는다('5001(예약)용인', '1005광주').
   routeName: z.string(),
+  // busRouteAbrv — 짧은 노선 번호('141', '5001예', '1005'). 서울 노선은 routeName 과 같다.
+  // 노선 상세 info.routeName 과 같은 표기. 원문이 비면 null.
+  routeAbbr: z.string().nullable(),
+  // adirection — 이 정류장에서 향하는 방면('도봉산'). 노선 상세 stations[].direction 과 같은 표기. 비면 null.
+  direction: z.string().nullable(),
+  // 원문 노선 유형 코드('3') — 노선 상세 info.routeType 과 같은 코드표. 비면 null.
+  routeType: z.string().nullable(),
   // 이 정류장의 노선 내 순번 — 버스 위치 구간 조회(startOrd/endOrd)의 입력.
   // null 이면 위치 조회 불가(FE 가 해당 노선의 지도 표시를 비활성).
   staOrd: z.number().int().min(1).nullable(),
@@ -220,7 +227,7 @@ export const BusRouteStationItem = z.object({
 export type BusRouteStationItemType = z.infer<typeof BusRouteStationItem>;
 
 export const BusRouteInfo = z.object({
-  // busRouteAbrv 우선('141', 'N61') — 도착정보 routeName 과 같은 표기.
+  // busRouteAbrv 우선('141', 'N61') — 도착정보 routeAbbr 와 같은 표기.
   routeName: z.string(),
   // 원문 노선 유형 코드 보존 — 1 공항/2 마을/3 간선/4 지선/5 순환/6 광역/
   // 7 인천/8 경기/0 공용. FE 가 폴리라인 색으로 매핑한다.

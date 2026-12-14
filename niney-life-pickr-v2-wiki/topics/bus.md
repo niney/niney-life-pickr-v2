@@ -73,7 +73,7 @@ aliases: [BUS_QUOTA_LIMITS, BusQuotaBucket, 버스-쿼터-버킷, search-60, arr
 |---|---|---|---|
 | **정류소정보조회 15000303** | `stationinfo/getStationByName` | `stId`(9자리)·`arsId`(5자리)·좌표 | 키워드 검색 |
 | | `stationinfo/getStationByPos` | 위 + `dist` | 좌표 기반 주변 정류장 |
-| | `stationinfo/getStationByUid` | `busRouteId`·`staOrd`·`vehId`·도착메시지 | 실시간 도착정보 |
+| | `stationinfo/getStationByUid` | `busRouteId`·`rtNm`·`busRouteAbrv`·`adirection`·`routeType`·`staOrd`·`vehId`·도착메시지 | 실시간 도착정보 |
 | **버스위치정보조회 15000332** | `buspos/getBusPosByRouteSt` | 구간 차량 `tmX/tmY`·`sectOrd`·`stopFlag` | 구간 차량 위치 |
 | | `buspos/getBusPosByRtid` | 노선 전체 차량(+`gpsX/gpsY`) | 노선 전체 차량 |
 | **노선정보조회 15000193** | `busRouteInfo/getRoutePath` | 형상 점 `no`+좌표 | 노선 폴리라인 |

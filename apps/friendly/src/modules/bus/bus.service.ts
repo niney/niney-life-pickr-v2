@@ -602,6 +602,9 @@ export class BusService {
       items: data.map((r) => ({
         busRouteId: r.busRouteId,
         routeName: r.rtNm ?? '',
+        routeAbbr: trimOrNull(r.busRouteAbrv),
+        direction: trimOrNull(r.adirection),
+        routeType: trimOrNull(r.routeType),
         staOrd: r.staOrd,
         first: toArrivalEntry(r.vehId1, r.arrmsg1),
         second: toArrivalEntry(r.vehId2, r.arrmsg2),

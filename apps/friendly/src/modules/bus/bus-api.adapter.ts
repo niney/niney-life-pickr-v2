@@ -277,6 +277,12 @@ export interface RawBusStation {
 export interface RawStationArrival {
   busRouteId: string;
   rtNm: string | null;
+  // 짧은 노선 번호('5001예') — 경기·광역 노선은 rtNm('5001(예약)용인')과 다르다.
+  busRouteAbrv: string | null;
+  // 이 정류소에서 향하는 방면('도봉산').
+  adirection: string | null;
+  // 노선 유형 코드 원문('3') — getRouteInfo 의 routeType 과 같은 코드표.
+  routeType: string | null;
   // 해당 정류소의 노선 내 순번 — getBusPosByRouteSt 구간 조회에 사용.
   staOrd: number | null;
   vehId1: string | null;
@@ -367,6 +373,9 @@ const toRawStationArrival = (raw: Record<string, unknown>): RawStationArrival | 
   return {
     busRouteId,
     rtNm: coerceStrOrNull(raw['rtNm']),
+    busRouteAbrv: coerceStrOrNull(raw['busRouteAbrv']),
+    adirection: coerceStrOrNull(raw['adirection']),
+    routeType: coerceStrOrNull(raw['routeType']),
     staOrd: numOrNull(raw['staOrd']),
     vehId1: coerceStrOrNull(raw['vehId1']),
     arrmsg1: coerceStrOrNull(raw['arrmsg1']),

@@ -2,7 +2,8 @@
 <!-- 실응답 기반: 2026-07-02 probe:bus arsId=23278(getStationByUid) 덤프 발췌
      (4개 노선 중 3개, 파싱 대상 필드만). 두 번째 항목(242)은 실덤프에 없던
      '도착예정 차량 없음' 케이스를 위해 vehId1·vehId2 를 '0', arrmsg 를
-     '운행종료' 로 바꾼 합성값 — 나머지는 원문 그대로. -->
+     '운행종료' 로 바꾼 합성값 — 나머지는 원문 그대로. busRouteAbrv·routeType 은
+     2026-12-14 같은 노선의 실값(노선 상세 getRouteInfo 와 같은 코드표). -->
 <ServiceResult>
   <comMsgHeader/>
   <msgHeader>
@@ -17,6 +18,8 @@
       <arsId>23278</arsId>
       <busRouteId>100100020</busRouteId>
       <rtNm>141</rtNm>
+      <busRouteAbrv>141</busRouteAbrv>
+      <routeType>3</routeType>
       <staOrd>65</staOrd>
       <vehId1>109042241</vehId1>
       <arrmsg1>곧 도착</arrmsg1>
@@ -30,6 +33,8 @@
       <arsId>23278</arsId>
       <busRouteId>104000006</busRouteId>
       <rtNm>242</rtNm>
+      <busRouteAbrv>242</busRouteAbrv>
+      <routeType>3</routeType>
       <staOrd>71</staOrd>
       <vehId1>0</vehId1>
       <arrmsg1>운행종료</arrmsg1>
@@ -43,6 +48,8 @@
       <arsId>23278</arsId>
       <busRouteId>100100290</busRouteId>
       <rtNm>6411</rtNm>
+      <busRouteAbrv>6411</busRouteAbrv>
+      <routeType>4</routeType>
       <staOrd>60</staOrd>
       <vehId1>103055031</vehId1>
       <arrmsg1>1분후[1번째 전]</arrmsg1>
