@@ -1,0 +1,348 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "muffin": {
+      "per100": {
+        "kcal": 403,
+        "carbG": 47.01,
+        "proteinG": 6.05,
+        "fatG": 20,
+        "sugarG": 24.41,
+        "fiberG": 2.4,
+        "sodiumMg": 240,
+        "potassiumMg": 96,
+        "calciumMg": 48.5,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '머핀 > 빵류 · 포장 70~140g' 제품 248개의 중앙값 · 포장 무게 중앙값 100g · 1회 섭취참고량 70g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 248,
+        "names": [
+          "건포도머핀",
+          "고구마 치즈머핀",
+          "고구마 크림 머핀",
+          "기내식 플레인머핀",
+          "냉동)더블 초콜릿 크럼블 머핀",
+          "냉동)블루베리 크럼블 머핀",
+          "녹차 머핀",
+          "녹차머핀",
+          "녹차쌀머핀",
+          "다크 브라우니 머핀"
+        ],
+        "counts": {
+          "fiberG": 8,
+          "potassiumMg": 6,
+          "calciumMg": 6,
+          "vitaminCMg": 6
+        }
+      }
+    },
+    "redbean": {
+      "per100": {
+        "kcal": 286.5,
+        "carbG": 51.31,
+        "proteinG": 7.29,
+        "fatG": 6,
+        "sugarG": 17.99,
+        "fiberG": 2.8,
+        "sodiumMg": 200,
+        "potassiumMg": 72,
+        "calciumMg": 19,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '단팥빵 > 빵류 · 포장 70~140g' 제품 270개의 중앙값 · 포장 무게 중앙값 100g · 1회 섭취참고량 70g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 270,
+        "names": [
+          "(더 온빵) 팥빵",
+          "(완제품)왕단팥빵",
+          "[G]호두통팥빵",
+          "3입 단팥빵",
+          "408시간 주종발효단팥크림빵",
+          "6가지 곡물단팥빵",
+          "6곡단팥빵_밤",
+          "6곡단팥빵_소보루",
+          "6곡단팥빵_앙버터",
+          "6곡단팥빵_유산균"
+        ],
+        "counts": {
+          "fiberG": 3,
+          "potassiumMg": 3,
+          "calciumMg": 4,
+          "vitaminCMg": 3
+        }
+      }
+    },
+    "soboro": {
+      "per100": {
+        "kcal": 364,
+        "carbG": 54.3,
+        "proteinG": 7.17,
+        "fatG": 12.42,
+        "sugarG": 18,
+        "fiberG": 2.6,
+        "sodiumMg": 269,
+        "potassiumMg": 99,
+        "calciumMg": 17.5,
+        "vitaminCMg": 0.59
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '소보로빵 > 빵류 · 포장 70~140g' 제품 210개의 중앙값 · 포장 무게 중앙값 100g · 1회 섭취참고량 70g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 210,
+        "names": [
+          "(완제품)소보로",
+          "3입 소보루",
+          "3입 크림소보루",
+          "가나슈 초코 소보루빵",
+          "갈릭소보로",
+          "검정콩 소보로빵",
+          "고구마 맘모스",
+          "고소한 소보로빵",
+          "고추잡채소보루",
+          "골든 크럼블"
+        ],
+        "counts": {
+          "fiberG": 5,
+          "potassiumMg": 4,
+          "calciumMg": 4,
+          "vitaminCMg": 4
+        }
+      }
+    },
+    "donut": {
+      "per100": {
+        "kcal": 378,
+        "carbG": 44.94,
+        "proteinG": 5.54,
+        "fatG": 20.27,
+        "sugarG": 17.21,
+        "fiberG": 2,
+        "sodiumMg": 204,
+        "potassiumMg": 97,
+        "calciumMg": 43,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '도넛 > 빵류 · 포장 50~110g' 제품 669개의 중앙값 · 포장 무게 중앙값 80g · 1회 섭취참고량 70g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 669,
+        "names": [
+          "48듬뿍도넛 초코생크림",
+          "50도넛 딸기쉘",
+          "50도넛 바바리안쉘",
+          "50도넛 초코링",
+          "감귤찬 도넛",
+          "경성 도너츠",
+          "고추장도넛",
+          "고향팥앙금꽈배기",
+          "구운 꽈배기빵(슈크림맛)",
+          "구운 꽈배기빵(초코크림)"
+        ],
+        "counts": {
+          "fiberG": 5,
+          "potassiumMg": 4,
+          "calciumMg": 4,
+          "vitaminCMg": 4
+        }
+      }
+    },
+    "cream": {
+      "per100": {
+        "kcal": 326,
+        "carbG": 43,
+        "proteinG": 5.88,
+        "fatG": 15,
+        "sugarG": 14.29,
+        "fiberG": 3.8,
+        "sodiumMg": 230,
+        "potassiumMg": 109,
+        "calciumMg": 37,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '크림빵 > 빵류 · 포장 70~140g' 제품 637개의 중앙값 · 포장 무게 중앙값 100g · 1회 섭취참고량 70g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 637,
+        "names": [
+          "[노티드] 저당 시그니처 우유생크림빵",
+          "[두두데이지] 저당 생크림빵",
+          "2000빠다크림빵",
+          "3입 단팥크림",
+          "3입 슈크림",
+          "408시간 주종발효슈크림빵",
+          "강원우유 딸기 생크림빵",
+          "강원우유 소금 생크림빵",
+          "강원우유 우유 생크림빵",
+          "강원우유 초코 생크림빵"
+        ],
+        "counts": {
+          "fiberG": 26,
+          "potassiumMg": 19,
+          "calciumMg": 23,
+          "vitaminCMg": 18
+        }
+      }
+    },
+    "cookie": {
+      "per100": {
+        "kcal": 480,
+        "carbG": 58.49,
+        "proteinG": 6.61,
+        "fatG": 24,
+        "sugarG": 22.89,
+        "fiberG": 4.5,
+        "sodiumMg": 198,
+        "potassiumMg": 130,
+        "calciumMg": 107,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '비스킷/쿠키/크래커 > 과자 · 포장 50~130g' 제품 2,796개의 중앙값 · 포장 무게 중앙값 100g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 2796,
+        "names": [
+          "??빵빵 선인장 쿠키",
+          "(냉동)녹차 쿠키",
+          "(냉동)녹차 쿠키 B",
+          "(냉동)초코칩 쿠키",
+          "(냉동)초코칩 쿠키 B",
+          "(냉동)피스타치오&유자 쿠키",
+          "(냉동)피스타치오&유자 쿠키 B",
+          "(냉동)흑임자 쿠키",
+          "(냉동)흑임자 쿠키 B",
+          "(완제품)녹차르뱅쿠키"
+        ],
+        "counts": {
+          "fiberG": 90,
+          "potassiumMg": 11,
+          "calciumMg": 31,
+          "vitaminCMg": 9
+        }
+      }
+    },
+    "choco": {
+      "per100": {
+        "kcal": 498,
+        "carbG": 52.94,
+        "proteinG": 6.25,
+        "fatG": 26.19,
+        "sugarG": 30,
+        "fiberG": 3.9,
+        "sodiumMg": 97,
+        "potassiumMg": 325,
+        "calciumMg": 153,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '초콜릿과자 > 초콜릿가공품 · 포장 30~70g' 제품 773개의 중앙값 · 포장 무게 중앙값 50g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 773,
+        "names": [
+          "“초코캣” 초코 팝스",
+          "“폼폼푸린” 카라멜 푸딩 크런치",
+          "[밀라)코코아코팅밀크웨이퍼",
+          "[세디타)넛티피넛밀크웨이퍼",
+          "[세디타)넛티피넛웨이퍼",
+          "[세디타)넛티헤이즐넛웨이퍼",
+          "2x2 초콜릿 웨이퍼",
+          "3D입체퍼즐이들어있는별의여신초코퐁",
+          "5K PRICE초코링",
+          "가나 초코바"
+        ],
+        "counts": {
+          "fiberG": 43,
+          "potassiumMg": 15,
+          "calciumMg": 31,
+          "vitaminCMg": 7
+        }
+      }
+    },
+    "snack": {
+      "per100": {
+        "kcal": 491,
+        "carbG": 64,
+        "proteinG": 6.63,
+        "fatG": 22.4,
+        "sugarG": 6.28,
+        "fiberG": 5,
+        "sodiumMg": 441,
+        "potassiumMg": 157,
+        "calciumMg": 38,
+        "vitaminCMg": 2
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '스낵과자 > 과자 · 포장 50~125g' 제품 1,403개의 중앙값 · 포장 무게 중앙값 82g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 1403,
+        "names": [
+          "100%우리쌀로만든이장님쌀과자",
+          "108겹 프로틴 페스츄리칩",
+          "21곡 국수과자",
+          "3가지 떡볶이 스낵",
+          "88서울 로제 떡볶이 스낵",
+          "88서울 핫칠리라임 떡볶이 스낵",
+          "9가지 야채가 들어간 베지칩",
+          "9회말2아웃 팝칩 버터갈릭맛",
+          "가루다 필러스 미고랭",
+          "가루비감자칩 야키니쿠맛"
+        ],
+        "counts": {
+          "fiberG": 97,
+          "potassiumMg": 21,
+          "calciumMg": 31,
+          "vitaminCMg": 10
+        }
+      }
+    },
+    "soda": {
+      "per100": {
+        "kcal": 42,
+        "carbG": 10.6,
+        "proteinG": 0,
+        "fatG": 0,
+        "sugarG": 10,
+        "fiberG": 0,
+        "sodiumMg": 3,
+        "potassiumMg": 1,
+        "calciumMg": 1.5,
+        "vitaminCMg": 0
+      },
+      "basis": "100ml",
+      "provenance": "식약처 가공식품 DB 전체판 '탄산음료 > 탄산음료 · 콜라|사이다' 제품 147개의 중앙값 · 포장 용량 중앙값 355ml · 1회 섭취참고량 200ml",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 147,
+        "names": [
+          "1945 라임사이다",
+          "1945 레몬콜라",
+          "815사이다",
+          "815콜라",
+          "갈바니나 노카페인 유기농 콜라",
+          "갈바니나유기농콜라",
+          "갈배사이다",
+          "광씨 비닝 레몬맛 사이다",
+          "광씨 청바오 오렌지맛 사이다",
+          "나랑드사이다"
+        ],
+        "counts": {
+          "fiberG": 6,
+          "sodiumMg": 146,
+          "potassiumMg": 4,
+          "calciumMg": 4,
+          "vitaminCMg": 3
+        }
+      }
+    }
+  }
+}

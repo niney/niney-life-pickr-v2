@@ -1,0 +1,97 @@
+{
+  "slug": "sugar-snack-blocks",
+  "status": "draft",
+  "title": "칸으로 세는 간식 당류",
+  "summary": "하루 넣은 당 기준을 쉰 칸짜리 판으로 놓고, 빵·과자·음료 하나가 몇 칸을 채우는지 세어 봤어요. 같이 먹으면 판이 넘치기도 해요.",
+  "topic": { "nutrient": "sugar", "direction": "reduce" },
+  "look": "pixel",
+  "publishedAt": "2026-11-30",
+  "reviewedAt": null,
+  "poster": "poster-65dc2174.jpg",
+  "sources": [],
+  "foods": [
+    { "id": "muffin", "label": "머핀", "group": { "db": "processed-full", "rep": "머핀", "sub": "빵류", "weight": { "min": 70, "max": 140 }, "none": ["잉글리시", "잉글리쉬"] } },
+    { "id": "redbean", "label": "단팥빵", "group": { "db": "processed-full", "rep": "단팥빵", "sub": "빵류", "weight": { "min": 70, "max": 140 } } },
+    { "id": "soboro", "label": "소보로빵", "group": { "db": "processed-full", "rep": "소보로빵", "sub": "빵류", "weight": { "min": 70, "max": 140 } } },
+    { "id": "donut", "label": "도넛", "group": { "db": "processed-full", "rep": "도넛", "sub": "빵류", "weight": { "min": 50, "max": 110 } } },
+    { "id": "cream", "label": "크림빵", "group": { "db": "processed-full", "rep": "크림빵", "sub": "빵류", "weight": { "min": 70, "max": 140 } } },
+    { "id": "cookie", "label": "쿠키·비스킷", "group": { "db": "processed-full", "rep": "비스킷/쿠키/크래커", "sub": "과자", "weight": { "min": 50, "max": 130 } } },
+    { "id": "choco", "label": "초콜릿 과자", "group": { "db": "processed-full", "rep": "초콜릿과자", "sub": "초콜릿가공품", "weight": { "min": 30, "max": 70 } } },
+    { "id": "snack", "label": "스낵 과자", "group": { "db": "processed-full", "rep": "스낵과자", "sub": "과자", "weight": { "min": 50, "max": 125 } } },
+    {
+      "id": "soda",
+      "label": "콜라·사이다",
+      "group": { "db": "processed-full", "rep": "탄산음료", "sub": "탄산음료", "any": ["콜라", "사이다"], "none": ["제로", "ZERO", "Zero", "zero", "라이트", "무설탕"] }
+    }
+  ],
+  "scenes": [
+    {
+      "type": "cover",
+      "kicker": "간식 당류 줄이기",
+      "title": "칸으로 세는 간식 당류",
+      "subtitle": "하루 기준을 판으로 놓고 한 칸씩 채워 봤어요"
+    },
+    {
+      "type": "stat",
+      "title": "넣은 당, 하루 이 안으로",
+      "figures": [{ "label": "넣은 당 하루 기준", "value": { "kdri": "sugar" } }],
+      "note": "이 편에서는 이 기준을 쉰 칸짜리 판으로 놓아요. 블록 한 칸이 당류 한 그램이에요."
+    },
+    {
+      "type": "board",
+      "title": "빵 한 개가 채우는 칸",
+      "basis": "한 개씩 · 제품들의 가운데 값",
+      "limit": { "label": "하루 기준", "value": { "kdri": "sugar" } },
+      "items": [
+        { "label": "머핀", "sub": "한 개", "value": { "food": "muffin", "nutrient": "sugarG", "grams": 100 } },
+        { "label": "단팥빵", "sub": "한 개", "value": { "food": "redbean", "nutrient": "sugarG", "grams": 100 } },
+        { "label": "소보로빵", "sub": "한 개", "value": { "food": "soboro", "nutrient": "sugarG", "grams": 100 } },
+        { "label": "도넛", "sub": "한 개", "value": { "food": "donut", "nutrient": "sugarG", "grams": 80 } },
+        { "label": "크림빵", "sub": "한 개", "value": { "food": "cream", "nutrient": "sugarG", "grams": 100 } }
+      ],
+      "note": "종류마다 제품 수백 개의 가운데 값이에요. 성분표의 당류에는 재료에 원래 든 당도 조금 들어 있어요."
+    },
+    {
+      "type": "board",
+      "title": "과자와 음료는",
+      "basis": "한 봉지·한 캔 · 가운데 값",
+      "limit": { "label": "하루 기준", "value": { "kdri": "sugar" } },
+      "items": [
+        { "label": "콜라·사이다", "sub": "한 캔", "value": { "food": "soda", "nutrient": "sugarG", "grams": 355 } },
+        { "label": "쿠키·비스킷", "sub": "한 봉지", "value": { "food": "cookie", "nutrient": "sugarG", "grams": 100 } },
+        { "label": "초콜릿 과자", "sub": "한 개", "value": { "food": "choco", "nutrient": "sugarG", "grams": 50 } },
+        { "label": "스낵 과자", "sub": "한 봉지", "value": { "food": "snack", "nutrient": "sugarG", "grams": 80 } }
+      ],
+      "note": "짠맛 스낵은 칸을 적게 채우지만 나트륨은 따로 봐야 해요. 제품마다 차이가 커서 성분표를 보고 골라요."
+    },
+    {
+      "type": "board",
+      "title": "같이 먹으면 판이 넘쳐요",
+      "basis": "어느 날의 간식 · 예시",
+      "stack": true,
+      "limit": { "label": "하루 기준", "value": { "kdri": "sugar" } },
+      "items": [
+        { "label": "크림빵", "sub": "한 개", "value": { "food": "cream", "nutrient": "sugarG", "grams": 100 } },
+        { "label": "쿠키·비스킷", "sub": "한 봉지", "value": { "food": "cookie", "nutrient": "sugarG", "grams": 100 } },
+        { "label": "콜라·사이다", "sub": "한 캔", "value": { "food": "soda", "nutrient": "sugarG", "grams": 355 } }
+      ],
+      "note": "예시로 고른 간식이에요. 하나씩은 판 안에 들어도 겹치면 금세 넘어요."
+    },
+    {
+      "type": "list",
+      "title": "칸을 아끼는 요령",
+      "items": [
+        { "title": "음료부터 바꾸기", "text": "물이나 제로·무가당으로 바꾸면 칸이 가장 많이 남아요" },
+        { "title": "성분표의 당류 줄 보기", "text": "같은 종류도 제품마다 꽤 달라요" },
+        { "title": "한 번에 다 먹지 않기", "text": "한 봉지를 두 번에 나누면 칸도 반으로 줄어요" },
+        { "title": "단 간식은 겹치지 않게", "text": "빵을 먹은 날은 과자와 단 음료를 쉬어요" }
+      ]
+    },
+    {
+      "type": "outro",
+      "title": "오늘 간식도 세어 봐요",
+      "text": "먹은 것을 기록해 두면 통계에서 당류가 어떻게 달라지는지 보여요.",
+      "actions": ["log", "stats", "share"]
+    }
+  ]
+}
