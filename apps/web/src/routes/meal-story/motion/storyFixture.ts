@@ -346,6 +346,157 @@ export const variantTableStory: MealStoryType = {
   ],
 };
 
+type BoardItem = Extract<MealStoryType['scenes'][number], { type: 'board' }>['items'][number];
+const block = (label: string, value: number | null, cells: number | null, percent: number | null, over: Partial<BoardItem> = {}): BoardItem => ({
+  label,
+  sub: null,
+  figure: fig({ value, unit: 'g' }),
+  cells,
+  percent,
+  total: null,
+  ...over,
+});
+const sugarLimit = { label: '하루 기준', figure: fig({ value: 50, unit: 'g' }) };
+
+/**
+ * 도트 블록 그림체 점검 — 도트 블록이 그리는 다섯 장면. 큰 숫자는 셋(내 값이 있는 것, 값 없는 것, 판으로 놓는 기준 하나),
+ * 칸 채우기는 일곱: 따로 세는 판 셋(흔한 모양 다섯 · 여섯에 세 줄 제목·긴 덧말·판을 넘는 항목·아주 작은 값 · 셋뿐이고 값을 모르는
+ * 항목), 쌓는 판 넷(흔한 모양 — 마지막에서 넘는다 · 넷에 백 칸짜리 판·세 줄 제목·긴 덧말·그리는 줄보다 더 넘친다 · 둘뿐이고 끝까지
+ * 안 넘는 소수점 값 · 값을 모르는 항목).
+ */
+export const variantPixelStory: MealStoryType = {
+  ...variantStory,
+  slug: 'variants-pixel',
+  look: 'pixel',
+  topic: { nutrient: 'sugar', direction: 'reduce' },
+  scenes: [
+    routeScene('cover'),
+    routeScene('stat', 0),
+    routeScene('stat', 1),
+    {
+      type: 'stat',
+      title: '넣은 당, 하루 이 안으로',
+      figures: [{ label: '넣은 당 하루 기준', figure: fig({ value: 50, unit: 'g', detail: '하루 열량의 10% 이내' }) }],
+      note: '이 편에서는 이 기준을 쉰 칸짜리 판으로 놓아요.',
+    },
+    {
+      type: 'board',
+      title: '빵 한 개가 채우는 칸',
+      basis: '한 개씩 · 제품들의 가운데 값',
+      limit: sugarLimit,
+      cells: 50,
+      cell: 1,
+      stack: false,
+      items: [
+        block('머핀', 27, 27, 54, { sub: '한 개 · 110g' }),
+        block('단팥빵', 18, 18, 36, { sub: '한 개 · 100g' }),
+        block('소보로빵', 18, 18, 36, { sub: '한 개 · 100g' }),
+        block('도넛', 14, 14, 28, { sub: '한 개 · 80g' }),
+        block('크림빵', 14, 14, 28, { sub: '한 개 · 100g' }),
+      ],
+      crossAt: null,
+      multiple: null,
+      note: '종류마다 제품 수백 개의 가운데 값이에요.',
+    },
+    {
+      type: 'board',
+      title: '칸 채우기 제목이 한도까지 길어서 세 줄이 되는 가장 빽빽한 경우',
+      basis: '잣대가 한도까지 긴 어느 간식들의 예시 글',
+      limit: { label: '기준이름 여덟자', figure: fig({ value: 50, unit: 'g' }) },
+      cells: 50,
+      cell: 1,
+      stack: false,
+      items: [
+        block('이름여덟자인빵', 66, 66, 132, { sub: '옆 글도 한도까지 길다 · 1,000ml' }),
+        block('콜라', 36, 36, 72, { sub: '한 캔 · 355ml' }),
+        block('무가당 차', 0, 0, 0),
+        block('사탕 한 알', 0.4, 1, 1),
+        block('쿠키', 50, 50, 100),
+        block('스낵', 3.2, 3, 6, { sub: '한 봉지 · 80g' }),
+      ],
+      crossAt: null,
+      multiple: null,
+      note: LONG_NOTE,
+    },
+    {
+      type: 'board',
+      title: '값을 모르는 항목이 있을 때',
+      basis: '한 개씩',
+      limit: sugarLimit,
+      cells: 50,
+      cell: 1,
+      stack: false,
+      items: [block('머핀', 27, 27, 54, { sub: '한 개 · 110g' }), block('모르는 빵', null, null, null), block('단팥빵', 18, 18, 36)],
+      crossAt: null,
+      multiple: null,
+      note: null,
+    },
+    {
+      type: 'board',
+      title: '같이 먹으면 판이 넘쳐요',
+      basis: '어느 날의 간식 · 예시',
+      limit: sugarLimit,
+      cells: 50,
+      cell: 1,
+      stack: true,
+      items: [
+        block('크림빵', 14, 14, 28, { sub: '한 개 · 100g', total: 14 }),
+        block('쿠키·비스킷', 23, 23, 74, { sub: '한 봉지 · 100g', total: 37 }),
+        block('콜라·사이다', 36, 36, 146, { sub: '한 캔 · 355ml', total: 73 }),
+      ],
+      crossAt: 2,
+      multiple: null,
+      note: '예시로 고른 간식이에요.',
+    },
+    {
+      type: 'board',
+      title: '쌓는 판의 제목이 한도까지 길어서 세 줄이 되는 빽빽한 경우',
+      basis: '잣대가 한도까지 긴 어느 하루의 예시 글',
+      limit: { label: '기준이름 여덟자', figure: fig({ value: 2300 }) },
+      cells: 100,
+      cell: 23,
+      stack: true,
+      items: [
+        { label: '이름여덟자인국', sub: '옆 글도 한도까지 길다 · 1,000ml', figure: fig({ value: 1964 }), cells: 85, percent: 85, total: 1964 },
+        { label: '라면', sub: '한 봉 · 115g', figure: fig({ value: 1720 }), cells: 75, percent: 160, total: 3684 },
+        { label: '김밥', sub: null, figure: fig({ value: 1119 }), cells: 49, percent: 209, total: 4803 },
+        { label: '김치', sub: '한 접시 · 50g', figure: fig({ value: 310 }), cells: 13, percent: 222, total: 5113 },
+      ],
+      crossAt: 1,
+      multiple: 2,
+      note: LONG_NOTE,
+    },
+    {
+      type: 'board',
+      title: '둘뿐이고 안 넘을 때',
+      basis: '어느 날의 간식 · 예시',
+      limit: { label: '넣은 당 기준', figure: fig({ value: 25, unit: 'g' }) },
+      cells: 50,
+      cell: 0.5,
+      stack: true,
+      items: [block('라떼', 4.5, 9, 18, { sub: '한 컵 · 250ml', total: 4.5 }), block('요거트', 9.4, 19, 56, { total: 14 })],
+      crossAt: null,
+      multiple: null,
+      note: '덧말이 한 줄일 때.',
+    },
+    {
+      type: 'board',
+      title: '쌓다가 값을 모를 때',
+      basis: '어느 날의 간식 · 예시',
+      limit: sugarLimit,
+      cells: 50,
+      cell: 1,
+      stack: true,
+      items: [block('크림빵', 14, 14, 28, { total: 14 }), block('모르는 음료', null, null, null), block('콜라', 36, null, null, { sub: '한 캔 · 355ml' })],
+      crossAt: null,
+      multiple: null,
+      note: null,
+    },
+    routeScene('list'),
+    routeScene('outro'),
+  ],
+};
+
 /** 로그인한 사람의 값(예시) — 나트륨은 기준을 넘고, 식이섬유는 기록이 모자란 경우. */
 export const variantMine: MotionMine = {
   sodium: { value: 3120, unit: 'mg', percent: 136, standard: 2300, statusLabel: '많음', over: true, change: null },

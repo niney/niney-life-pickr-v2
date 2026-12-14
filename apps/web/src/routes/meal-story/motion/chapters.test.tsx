@@ -7,6 +7,8 @@ import {
   LINEUP,
   STAGE_BOTTOM,
   barsLayout,
+  boardSays,
+  boardScaleText,
   cardHeight,
   clipLines,
   fitSize,
@@ -27,7 +29,8 @@ import { PROP_FOR } from './paper/icons';
 import { paperPalette } from './paper/palette';
 import { JOURNEY_MAP, journeyLayout, routeHeading } from './route/routeLayout';
 import { Chapter } from './StoryVideo';
-import { variantChalkStory, variantMine, variantMineChanged, variantMineFiber, variantMineSenior, variantRouteStory, variantStory, variantTableStory } from './storyFixture';
+import { BOARD_HEAD, STACK, TILE, boardStackLayout, boardTilesLayout, heapBlocks, heapSpots, pixelHeading, stackBlocks, statBoard } from './pixel/pixelLayout';
+import { variantChalkStory, variantMine, variantMineChanged, variantMineFiber, variantMineSenior, variantPixelStory, variantRouteStory, variantStory, variantTableStory } from './storyFixture';
 import { SPREAD_MAP, settingKinds, spreadLayout, spreadScale } from './table/tableLayout';
 import { coverIcons, dishIcon, ingredientIcons } from './storyProps';
 import { TYPE } from './theme';
@@ -719,6 +722,205 @@ describe('밥상 그림체(look: table)', () => {
     expect(spreadScale({ scenes: [] }, 'g')).toEqual({ max: 0, rMax: 0 });
     // 처음 모습은 실제 상처럼 — 그릇이 모두 같은 크기.
     expect(new Set(a.even.map((s) => Math.round(s.r))).size).toBe(1);
+  });
+});
+
+describe('도트 블록 그림체(look: pixel)', () => {
+  type BoardScene = Extract<MealStorySceneType, { type: 'board' }>;
+  const scenes = variantPixelStory.scenes;
+  const last = (scene: MealStorySceneType, viewer: Viewer = VIEWERS[0]!) => draw(scene, viewer, chapterFrames(variantPixelStory, scene) - 1, 'c0', variantPixelStory);
+  const boards = scenes.filter((s): s is BoardScene => s.type === 'board');
+  const [tiles, dense, unknown, stack, stackDense, stackUnder, stackUnknown] = boards as [BoardScene, BoardScene, BoardScene, BoardScene, BoardScene, BoardScene, BoardScene];
+
+  it('도트 블록이 그리는 다섯 장면은 모두 도트 블록으로 — 어느 프레임·어느 사람에게도 예외·NaN 없이', () => {
+    expect(scenes.map((s) => s.type)).toEqual(['cover', 'stat', 'stat', 'stat', 'board', 'board', 'board', 'board', 'board', 'board', 'board', 'list', 'outro']);
+    for (const scene of scenes) {
+      const end = chapterFrames(variantPixelStory, scene);
+      for (const viewer of VIEWERS) {
+        for (const frame of [0, 9, 31, 78, 140, Math.round(end / 2), end - 13, end - 1]) {
+          const markup = draw(scene, viewer, frame, 'c0', variantPixelStory);
+          expect(markup, `${scene.type} · ${viewer.name} · ${frame}`).toContain('data-look="pixel"');
+          expect(markup, `${scene.type} · ${viewer.name} · ${frame}`).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+      // 칸 채우기는 블록이 떨어져 쌓이는 내내 그려 본다.
+      if (scene.type === 'board') {
+        for (let frame = 0; frame < end; frame += 7) {
+          expect(draw(scene, VIEWERS[0]!, frame, 'c0', variantPixelStory), `${scene.title} · ${frame}`).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+    }
+  });
+
+  it('읽는 글은 각주 하한(30px)보다 작지 않다 — 판이 여섯이고 제목·덧말이 한도까지 차도, 내 값 쪽지가 다 붙어도', () => {
+    for (const viewer of [VIEWERS[0]!, VIEWERS[5]!]) {
+      for (const scene of scenes) {
+        const small = textSizes(last(scene, viewer)).filter((t) => t.size < TYPE.foot - 0.01);
+        expect(small, `${'title' in scene ? scene.title : scene.type} · ${viewer.name}`).toEqual([]);
+      }
+    }
+  });
+
+  it('따로 세는 판 — 항목마다 이름·값과 한 줄 말은 서버가 준 % 그대로, 채운 블록 수는 서버가 준 칸 수(판을 넘는 항목은 판까지만)', () => {
+    expect(boardSays(tiles)).toEqual({ items: ['하루 기준의 54%', '하루 기준의 36%', '하루 기준의 36%', '하루 기준의 28%', '하루 기준의 28%'], end: null });
+    expect(boardScaleText(tiles)).toBe('한 칸 = 1g · 50칸 = 하루 기준 50g');
+    const a = last(tiles);
+    for (const text of ['한 개씩 · 제품들의 가운데 값', '한 칸 = 1g · 50칸 = 하루 기준 50g', '머핀', '한 개 · 110g', '27', '하루 기준의 54%', '하루 기준의 28%', '크림빵']) expect(a, text).toContain(text);
+    // 블록은 항목의 칸 수만큼(27+18+18+14+14) — 블록마다 밝은 윗면 하나.
+    expect(a.match(/rgba\(255,255,255,0\.4\)/g)).toHaveLength(27 + 18 + 18 + 14 + 14 + 1);
+    // 판을 넘는 항목(66칸)은 판의 쉰 칸까지만 채우고, 한 줄 말은 서버의 % 그대로.
+    const d = last(dense);
+    expect(d).toContain('기준이름 여덟자의 132%');
+    expect(d.match(/rgba\(255,255,255,0\.4\)/g)).toHaveLength(50 + 36 + 0 + 1 + 50 + 3 + 1);
+    // 값을 모르는 항목 — 값 없음이고 한 줄 말·블록이 없다.
+    const u = last(unknown);
+    expect(u.match(/값 없음/g)).toHaveLength(1);
+    expect(boardSays(unknown).items).toEqual(['하루 기준의 54%', null, '하루 기준의 36%']);
+    expect(u.match(/rgba\(255,255,255,0\.4\)/g)).toHaveLength(27 + 18 + 1);
+  });
+
+  it('쌓는 판 — 항목마다 여기까지의 말, 처음 넘는 항목과 다 더한 말은 서버가 준 값 그대로. 넘친 블록은 빨간 테', () => {
+    expect(boardSays(stack)).toEqual({ items: ['여기까지 하루 기준의 28%', '여기까지 하루 기준의 74%', '콜라·사이다에서 하루 기준을 넘었어요'], end: '모두 더하면 하루 기준의 146%' });
+    const a = last(stack);
+    for (const text of ['어느 날의 간식 · 예시', '하루 기준 50g', '크림빵', '쿠키·비스킷', '한 봉지 · 100g', '36g', '여기까지 하루 기준의 74%', '콜라·사이다에서 하루 기준을 넘었어요', '모두 더하면', '하루 기준의 146%', '73', '/ 50g']) expect(a, text).toContain(text);
+    // 블록 73개(판 50 + 넘친 23) + 이름표의 색 표식 3 + 머리말 표식 1, 넘친 블록 23개에 빨간 테.
+    expect(a.match(/rgba\(255,255,255,0\.4\)/g)).toHaveLength(73 + 3 + 1);
+    expect(a.match(/fill="none" stroke="#ff5263"/g)).toHaveLength(23);
+    // 첫 항목만 떨어졌을 때 — 뒤 항목의 이름과 다 더한 말은 아직 없다.
+    const early = draw(stack, VIEWERS[0]!, 60, 'c0', variantPixelStory);
+    expect(early).toContain('크림빵');
+    expect(early).not.toContain('콜라·사이다');
+    expect(early).not.toContain('모두 더하면');
+    // 약 N배 — 서버가 준 배수로 말한다. 그리는 줄(셋)보다 더 넘친 블록은 '+N칸'.
+    expect(boardSays(stackDense).end).toBe('모두 더하면 기준이름 여덟자의 약 2배');
+    const d = last(stackDense);
+    expect(d).toContain('라면에서 기준이름 여덟자를 넘었어요');
+    expect(d).toContain(`+${(85 + 75 + 49 + 13 - 130).toLocaleString('ko-KR')}칸 더`);
+    // 끝까지 안 넘으면 '모두 더해도 …', 빨간 테가 없다. 소수점 값은 그대로.
+    expect(boardSays(stackUnder).end).toBe('모두 더해도 넣은 당 기준의 56%');
+    const under = last(stackUnder);
+    for (const text of ['4.5g', '9.4g', '/ 25g', '모두 더해도', '한 칸 = 0.5g · 50칸 = 넣은 당 기준 25g']) expect(under, text).toContain(text);
+    expect(under).not.toContain('stroke="#ff5263"');
+    // 값을 모르는 항목이 끼면 그 뒤는 쌓지 않는다 — 합은 값 없음, 다 더한 말도 없다(반쪽 합을 보이지 않는다).
+    const u = last(stackUnknown);
+    expect(boardSays(stackUnknown)).toEqual({ items: ['여기까지 하루 기준의 28%', null, null], end: null });
+    expect(u.match(/값 없음/g)).toHaveLength(2);
+    expect(u).not.toContain('모두 더');
+    expect(u.match(/rgba\(255,255,255,0\.4\)/g)).toHaveLength(14 + 3 + 1);
+  });
+
+  it('큰 숫자 — 다른 그림체와 같은 글자. 이 편의 판이 그 기준을 놓은 것이면 숫자 아래에 빈 판을 곁들인다', () => {
+    const stats = scenes.filter((s) => s.type === 'stat');
+    expect(isSaltSpoonScene(variantPixelStory, stats[0]!)).toBe(false);
+    const mine = last(stats[0]!, VIEWERS[2]!);
+    for (const text of ['소금 약 5.8g', '소금 약 7.8g', '기준의 136%', '많음', '65~74세 2,100mg · 75세 이상 1,700mg']) expect(mine, text).toContain(text);
+    expect(last(stats[0]!, VIEWERS[0]!)).toContain('로그인하면 내 값도 보여요');
+    expect(last(stats[0]!, { name: '65세 이상', mine: variantMineSenior, loggedIn: true })).toContain('내 기준 2,100mg의 105%');
+    expect(last(stats[1]!).match(/값 없음/g)).toHaveLength(1);
+    // 기준 숫자 하나(50g)가 판의 기준과 같다 — 빈 칸 쉰 개와 판의 잣대 한 줄.
+    expect(statBoard(variantPixelStory, stats[2] as Extract<MealStorySceneType, { type: 'stat' }>)?.cells).toBe(50);
+    const board = last(stats[2]!);
+    expect(board).toContain('한 칸 = 1g · 50칸 = 하루 기준 50g');
+    expect(board.match(/fill="rgba\(255,255,255,0\.11\)"/g)).toHaveLength(50);
+    // 숫자가 여럿이거나 판의 기준과 다르면 곁들이지 않는다.
+    expect(statBoard(variantPixelStory, stats[0] as Extract<MealStorySceneType, { type: 'stat' }>)).toBeNull();
+    expect(last(stats[0]!)).not.toContain('rgba(255,255,255,0.11)');
+  });
+
+  it('표지·마무리 — 사진이 있으면 판 대신 사진, 없으면 첫 칸 채우기의 항목 색으로 블록 더미를 쌓는다(없는 편은 꾸밈 더미)', () => {
+    const cover = scenes[0]!;
+    expect(last(cover)).toContain('<img');
+    const bare = last({ ...cover, image: null } as MealStorySceneType);
+    expect(bare).not.toContain('<img');
+    const spots = heapSpots(5);
+    expect(spots).toHaveLength(38);
+    expect(bare.match(/rgba\(255,255,255,0\.4\)/g)).toHaveLength(spots.length + 1);
+    // 더미의 색 띠는 첫 판의 칸 수 비율 — 다섯 항목이 모두 나온다. 판이 없는 편은 세 가지 색.
+    expect(new Set(heapBlocks(variantPixelStory, 38))).toEqual(new Set([0, 1, 2, 3, 4]));
+    expect(heapBlocks(variantPixelStory, 38).filter((i) => i === 0)).toHaveLength(Math.round((38 * 27) / 91));
+    expect(new Set(heapBlocks({ scenes: [] }, 22))).toEqual(new Set([0, 1, 2]));
+    expect(heapSpots(3)).toHaveLength(22);
+  });
+
+  it('칸 채우기는 다른 그림체의 원고에 섞여 와도 도트 블록으로, 도트 블록이 못 그리는 장면(막대)은 종이 오리기로 그린다', () => {
+    expect(draw(stack, VIEWERS[0]!, 60, 'c0', variantStory)).toContain('data-look="pixel"');
+    expect(draw(tiles, VIEWERS[0]!, 60, 'c0', variantTableStory)).toContain('data-look="pixel"');
+    const bars = variantStory.scenes.find((s) => s.type === 'bars')!;
+    const markup = draw(bars, VIEWERS[0]!, 60, 'c0', variantPixelStory);
+    expect(markup).not.toContain('data-look="pixel"');
+    expect(markup).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it('시간표 — 장면마다 길이가 있고, 쌓는 판은 항목이 많을수록 길다(항목마다 머문다)', () => {
+    const timeline = buildTimeline(variantPixelStory);
+    expect(timeline.chapters).toHaveLength(scenes.length);
+    for (const c of timeline.chapters) expect(c.duration).toBeGreaterThan(60);
+    const bare = { ...stack, note: null };
+    expect(chapterFrames(variantPixelStory, bare)).toBeGreaterThan(chapterFrames(variantPixelStory, { ...bare, items: bare.items.slice(0, 2), crossAt: null }));
+    expect(chapterFrames(variantPixelStory, { ...tiles, note: null })).toBeGreaterThan(chapterFrames(variantPixelStory, { ...tiles, note: null, items: tiles.items.slice(0, 2) }));
+  });
+
+  it('자리 — 판은 머리 아래 잣대 줄과 아래 덧말 사이에 들어가고, 타일·이름표·합계 상자가 서로 겹치지 않는다', () => {
+    for (const scene of boards) {
+      const head = pixelHeading(scene.title);
+      const top = head.bottom + BOARD_HEAD.scaleDy + BOARD_HEAD.scaleH;
+      if (scene.stack) {
+        const L = boardStackLayout(scene, head.bottom);
+        // 넘친 블록의 위 끝('+N칸 더' 글이 있으면 그 글까지)이 잣대 줄 아래, 판 아래에 이름표, 그 아래 합계 상자, 그 아래 덧말.
+        expect(L.overTop - (L.hidden > 0 ? STACK.moreH : 0), scene.title).toBeGreaterThanOrEqual(top);
+        expect(L.board.y + L.board.h, scene.title).toBeLessThan(L.legendTop);
+        expect(L.legendTop + scene.items.length * L.legendRowH, scene.title).toBeLessThanOrEqual(L.panelTop - 8);
+        expect(L.panelTop + STACK.panelH + 8, scene.title).toBeLessThanOrEqual(L.note.h ? L.note.top : 1880);
+        expect(L.board.x, scene.title).toBeGreaterThanOrEqual(40);
+        expect(L.board.x + L.board.w, scene.title).toBeLessThanOrEqual(1040);
+        expect(L.board.cell, scene.title).toBeGreaterThanOrEqual(20);
+        // 블록 자리 — 판의 칸은 판 안에, 넘친 칸은 띠 위에.
+        expect(L.spot(0).y + L.board.cell).toBeCloseTo(L.board.y + L.board.h, 5);
+        expect(L.spot(scene.cells - 1).y).toBeCloseTo(L.board.y, 5);
+        expect(L.spot(scene.cells).y + L.board.cell).toBeCloseTo(L.board.y - L.board.gap - STACK.band, 5);
+        expect(L.drawn + L.hidden).toBe(L.blocks.length);
+      } else {
+        const L = boardTilesLayout(scene, head.bottom);
+        const n = scene.items.length;
+        expect(L.cols, scene.title).toBe(n <= 3 ? 1 : 2);
+        const spots = scene.items.map((_, i) => L.tile(i));
+        spots.forEach((a, i) => {
+          expect(a.y - 8, scene.title).toBeGreaterThanOrEqual(top);
+          expect(a.y + L.tileH + 8, scene.title).toBeLessThanOrEqual(L.note.h ? L.note.top : 1880);
+          expect(a.x - 8, scene.title).toBeGreaterThanOrEqual(40);
+          expect(a.x + L.tileW + 8, scene.title).toBeLessThanOrEqual(1040);
+          // 타일끼리 겹치지 않는다(테두리 8px 씩을 두고).
+          for (const b of spots.slice(i + 1)) {
+            const apart = Math.abs(b.x - a.x) >= L.tileW + 16 || Math.abs(b.y - a.y) >= L.tileH + 16;
+            expect(apart, scene.title).toBe(true);
+          }
+        });
+        // 작은 판과 글이 타일 안에 든다.
+        expect(L.board.w, scene.title).toBeLessThanOrEqual(L.tileW - TILE.pad * 2);
+        expect(L.board.h + TILE.pad * 2 + (L.cols === 2 ? TILE.name + TILE.sub + 10 + 12 + TILE.says : 0), scene.title).toBeLessThanOrEqual(L.tileH + 0.5);
+        expect(L.board.cell, scene.title).toBeGreaterThanOrEqual(20);
+      }
+    }
+    // 넷은 자리가 되면 한 줄에 하나씩(판이 크다), 제목·덧말이 길어 모자라면 두 칸씩 — 어느 쪽이든 타일이 자리 안에 든다.
+    for (const scene of [
+      { ...tiles, items: tiles.items.slice(0, 4) },
+      { ...dense, items: dense.items.slice(0, 4) },
+    ]) {
+      const head = pixelHeading(scene.title);
+      const L = boardTilesLayout(scene, head.bottom);
+      expect(L.cols, scene.title).toBe(scene === undefined ? 0 : scene.title === tiles.title ? 1 : 2);
+      expect(L.tile(0).y - 8, scene.title).toBeGreaterThanOrEqual(head.bottom + BOARD_HEAD.scaleDy + BOARD_HEAD.scaleH);
+      expect(L.tile(3).y + L.tileH + 8, scene.title).toBeLessThanOrEqual(L.note.top);
+      if (L.cols === 1) expect(L.tileH, scene.title).toBeGreaterThanOrEqual(TILE.pad * 2 + TILE.name + TILE.sub + TILE.value + TILE.says);
+      expect(draw(scene, VIEWERS[0]!, chapterFrames(variantPixelStory, scene) - 1, 'c0', variantPixelStory)).not.toMatch(/NaN|undefined|Infinity/);
+    }
+    // 홀로 남은 마지막 타일(다섯째)은 가운데에.
+    const five = boardTilesLayout(tiles, pixelHeading(tiles.title).bottom);
+    expect(five.tile(4).x + five.tileW / 2).toBeCloseTo(540, 5);
+    // 쌓는 판의 블록 차례 — 항목 차례대로 칸 수만큼.
+    expect(stackBlocks(stack)).toHaveLength(73);
+    expect(stackBlocks(stack).slice(13, 15)).toEqual([0, 1]);
+    expect(stackBlocks(stackUnknown)).toHaveLength(14);
   });
 });
 

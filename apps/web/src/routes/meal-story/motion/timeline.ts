@@ -1,5 +1,5 @@
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
-import { journeySays, spreadTopText } from './layout';
+import { boardSays, journeySays, spreadTopText } from './layout';
 import type { Span } from './saltPose';
 import { TEMPO } from './theme';
 
@@ -97,6 +97,18 @@ export const spreadTiming = (dishes: number, versus: boolean) => {
   return { enter, morphAt, sayAt, versusAt, end: (versusAt ?? sayAt) + 24 };
 };
 
+/**
+ * 칸 채우기 — 따로 세는 판은 작은 판들이 차례로 놓이며(tile) 블록이 찬다(fill). 쌓는 판은 항목마다 블록이 떨어져 쌓이고(drop)
+ * 이름표를 읽을 동안 머문 뒤(pause) 다음 항목, 끝에서 다 더한 말.
+ */
+export const BOARD = { first: 30, tile: 16, fill: 34, drop: 30, pause: 56, say: 12 } as const;
+export const boardTiming = (items: number, stack: boolean) => {
+  const start = (i: number) => BOARD.first + i * (stack ? BOARD.drop + BOARD.pause : BOARD.tile);
+  const landed = (i: number) => start(i) + (stack ? BOARD.drop : BOARD.fill);
+  const endAt = landed(Math.max(0, items - 1)) + BOARD.say;
+  return { start, landed, endAt, end: endAt + 20 };
+};
+
 /** 목록 — 항목마다 크게 들어와(beat) 작아지며 쌓이고(move), 다 쌓이면 덧말. */
 export const LIST = { first: 50, beat: 60, move: 18 } as const;
 // 다 쌓인 목록을 한 번 훑어보는 시간(실제 프레임).
@@ -184,6 +196,13 @@ export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): num
       const labels = readFrames(...scene.dishes.map((d) => d.label));
       const read = readFrames(spreadTopText(scene), scene.note, scene.versus?.label) + Math.round(labels * 0.5);
       return chapterLength(t.end, (t.versusAt ?? t.sayAt) + 10, read);
+    }
+    case 'board': {
+      const t = boardTiming(scene.items.length, scene.stack);
+      // 따로 세는 판은 판마다 이름·값을 읽는다. 쌓는 판은 항목이 머무는 동안 읽으니 끝에서는 다 더한 말과 덧말만.
+      const labels = readFrames(...scene.items.map((it) => `${it.label}${it.sub ?? ''}`));
+      const read = readFrames(boardSays(scene).end, scene.note) + (scene.stack ? 0 : labels);
+      return chapterLength(t.end, t.endAt + 10, read);
     }
     case 'list': {
       const end = LIST.first + scene.items.length * LIST.beat;

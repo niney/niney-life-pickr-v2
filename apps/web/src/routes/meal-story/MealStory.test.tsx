@@ -674,6 +674,79 @@ describe('건강식단 스토리 — 주소', () => {
     expect(screen.queryByText(/가장 큰 몫/)).not.toBeInTheDocument();
   });
 
+  it('칸 채우기 장면 — 항목마다 칸 줄과 한 줄 말(서버가 준 칸 수·% 그대로). 쌓는 판은 앞 항목의 칸을 옅게, 넘친 칸을 따로 칠하고 다 더한 말. 값을 모르면 칸 줄이 없다', async () => {
+    type Board = Extract<MealStoryType['scenes'][number], { type: 'board' }>;
+    const item = (label: string, value: number | null, cells: number | null, percent: number | null, total: number | null = null): Board['items'][number] => ({
+      label,
+      sub: label === '머핀' ? '한 개 · 110g' : null,
+      figure: fig({ value, unit: 'g' }),
+      cells,
+      percent,
+      total,
+    });
+    const apart: Board = {
+      type: 'board',
+      title: '빵 한 개가 채우는 칸',
+      basis: '한 개씩 · 가운데 값',
+      limit: { label: '하루 기준', figure: fig({ value: 50, unit: 'g' }) },
+      cells: 50,
+      cell: 1,
+      stack: false,
+      items: [item('머핀', 27, 27, 54), item('도넛', 14, 14, 28), item('모르는 빵', null, null, null)],
+      crossAt: null,
+      multiple: null,
+      note: '제품들의 가운데 값이에요.',
+    };
+    const withBoard: MealStoryType = { ...story, look: 'pixel', scenes: [story.scenes[0]!, apart, story.scenes[3]!] };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(withBoard)));
+    const view = renderAt(`/meal/stories/${story.slug}?s=2`);
+    expect(await screen.findByRole('heading', { name: '빵 한 개가 채우는 칸' })).toBeInTheDocument();
+    expect(screen.getByText('한 개씩 · 가운데 값')).toBeInTheDocument();
+    expect(screen.getByText('한 칸 = 1g · 50칸 = 하루 기준 50g')).toBeInTheDocument();
+    expect(screen.getByText('한 개 · 110g')).toBeInTheDocument();
+    expect(screen.getByText('27g')).toBeInTheDocument();
+    expect(screen.getByText('하루 기준의 54% · 27칸')).toBeInTheDocument();
+    expect(screen.getByText('하루 기준의 28% · 14칸')).toBeInTheDocument();
+    // 칸 줄은 값을 아는 항목에만 — 판의 칸 수(50)만큼 나누고 서버가 준 칸 수만큼 칠한다.
+    const rows = view.container.querySelectorAll('.mss-board .mss-cells');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.querySelectorAll('i')).toHaveLength(50);
+    expect(rows[0]!.querySelectorAll('i.is-on')).toHaveLength(27);
+    expect(rows[1]!.querySelectorAll('i.is-on')).toHaveLength(14);
+    expect(view.container.querySelectorAll('.mss-cells i.is-over')).toHaveLength(0);
+    expect(screen.getAllByText('값 없음')).toHaveLength(1);
+    expect(screen.queryByText(/모두 더/)).not.toBeInTheDocument();
+    view.unmount();
+
+    const piled: Board = {
+      ...apart,
+      title: '같이 먹으면 판이 넘쳐요',
+      basis: '어느 날의 간식 · 예시',
+      stack: true,
+      items: [item('크림빵', 14, 14, 28, 14), item('쿠키', 23, 23, 74, 37), item('콜라', 36, 36, 146, 73)],
+      crossAt: 2,
+    };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json({ ...withBoard, scenes: [story.scenes[0]!, piled, story.scenes[3]!] })));
+    const again = renderAt(`/meal/stories/${story.slug}?s=2`);
+    expect(await screen.findByRole('heading', { name: '같이 먹으면 판이 넘쳐요' })).toBeInTheDocument();
+    expect(screen.getByText('여기까지 하루 기준의 74% · 23칸')).toBeInTheDocument();
+    expect(screen.getByText('콜라에서 하루 기준을 넘었어요 · 36칸')).toBeInTheDocument();
+    expect(screen.getByText(/모두 더하면 하루 기준의 146%/)).toBeInTheDocument();
+    expect(screen.getByText('73g')).toBeInTheDocument();
+    // 칸 줄의 길이는 다 쌓은 칸 수(73) — 줄마다 앞 항목의 칸은 옅게, 이 항목의 칸은 먹색, 판(50칸)을 넘은 칸은 따로.
+    const piledRows = again.container.querySelectorAll('.mss-board .mss-cells');
+    expect(piledRows).toHaveLength(3);
+    expect(piledRows[2]!.querySelectorAll('i')).toHaveLength(73);
+    expect(piledRows[1]!.querySelectorAll('i.is-before')).toHaveLength(14);
+    expect(piledRows[1]!.querySelectorAll('i.is-on')).toHaveLength(23);
+    expect(piledRows[2]!.querySelectorAll('i.is-before')).toHaveLength(37);
+    expect(piledRows[2]!.querySelectorAll('i.is-on')).toHaveLength(13);
+    expect(piledRows[2]!.querySelectorAll('i.is-over')).toHaveLength(23);
+    expect(piledRows[2]!.querySelectorAll('i.is-limit')).toHaveLength(1);
+    expect(screen.getByText('콜라').closest('li')).toHaveClass('is-over');
+    expect(screen.getByText('쿠키').closest('li')).not.toHaveClass('is-over');
+  });
+
   it('막대 장면 — 값마다 서버가 단 덧말(표시한 제품 수)은 막대 아래에 한 번만', async () => {
     const detail = '통밀 스파게티의 식이섬유 값은 표시한 제품 4개의 중앙값이에요';
     const withDetail: MealStoryType = {

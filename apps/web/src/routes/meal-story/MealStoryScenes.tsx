@@ -5,7 +5,7 @@ import { useAuthStore } from '@repo/shared';
 import { cn } from '~/lib/utils';
 import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
 import { AmountText, EquivalentText, FigureValue, PlainAmount } from './MealStoryFigure';
-import { fractionText, journeySays, spreadTopText } from './motion/layout';
+import { boardSays, boardScaleText, fractionText, journeySays, spreadTopText } from './motion/layout';
 import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
 
 // 장면 틀 11종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
@@ -296,6 +296,83 @@ const Spread = ({ scene }: { scene: Scene<'spread'> }) => {
   );
 };
 
+// 칸 채우기 — 기준을 칸으로 나눈 판에 항목이 몇 칸을 채우는지. 항목마다 칸 줄 하나: 따로 세는 판은 그 항목의 칸, 쌓는 판은
+// 여기까지 쌓인 칸(앞 항목의 칸은 옅게, 이 항목의 칸은 먹색)이고 판을 넘은 칸은 '많음' 색으로 기준의 금 뒤에 붙는다.
+// 칸 수·기준 대비 %·처음 넘는 항목·약 N배는 서버가 준 값이고, 말은 영상과 같은 규칙(boardSays·boardScaleText)이다.
+const Board = ({ scene }: { scene: Scene<'board'> }) => {
+  const says = boardSays(scene);
+  const scale = boardScaleText(scene);
+  // 줄마다 채운 칸의 범위 — [앞 항목까지의 칸, 이 항목까지의 칸]. 칸 수를 모르는 항목부터는 그리지 않는다(쌓는 판).
+  const spans: ([number, number] | null)[] = [];
+  let upto: number | null = 0;
+  for (const it of scene.items) {
+    if (it.cells === null) {
+      if (scene.stack) upto = null;
+      spans.push(null);
+    } else if (!scene.stack) spans.push([0, it.cells]);
+    else if (upto === null) spans.push(null);
+    else {
+      spans.push([upto, upto + it.cells]);
+      upto += it.cells;
+    }
+  }
+  // 칸 줄의 길이 — 판의 칸 수, 넘친 줄이 있으면 가장 많이 넘친 만큼 더.
+  const extent = Math.max(scene.cells, ...spans.map((s) => s?.[1] ?? 0));
+  const last = scene.items[scene.items.length - 1];
+  return (
+    <div className="mss mss-board">
+      <h2 className="mss-title msp-rise">{scene.title}</h2>
+      <div className="mss-journey-head msp-rise" style={order(1)}>
+        <p className="mss-sub">{scene.basis}</p>
+        {scale ? <p className="mss-board-scale">{scale}</p> : null}
+      </div>
+      <ul className="mss-linelist">
+        {scene.items.map((it, i) => {
+          const span = spans[i] ?? null;
+          const over = span !== null && span[1] > scene.cells;
+          return (
+            <li key={i} className={cn('mss-line msp-rise', over && 'is-over')} style={order(i + 2)}>
+              <div className="mss-line-head">
+                <span className="mss-line-label">
+                  {it.label}
+                  {it.sub ? <span className="mss-line-sub">{it.sub}</span> : null}
+                </span>
+                <span className="mss-stop-add">
+                  {scene.stack && it.figure.value !== null ? '+' : null}
+                  <AmountText figure={it.figure} />
+                </span>
+              </div>
+              {span ? (
+                <div className="mss-cells" aria-hidden>
+                  {Array.from({ length: extent }, (_, k) => (
+                    <i key={k} className={cn(k < span[1] && (k >= scene.cells ? 'is-over' : k >= span[0] ? 'is-on' : 'is-before'), k === scene.cells && 'is-limit')} />
+                  ))}
+                </div>
+              ) : null}
+              {says.items[i] ? (
+                <p className="mss-stop-total">
+                  {says.items[i]}
+                  {it.cells !== null ? ` · ${it.cells.toLocaleString('ko-KR')}칸` : null}
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {says.end && last && last.total !== null ? (
+        <p className="mss-journey-end msp-rise" style={order(scene.items.length + 2)}>
+          {says.end} · <PlainAmount value={last.total} unit={scene.limit.figure.unit} />
+        </p>
+      ) : null}
+      {scene.note ? (
+        <p className="mss-note msp-rise" style={order(scene.items.length + 3)}>
+          {scene.note}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 const List = ({ scene }: { scene: Scene<'list'> }) => (
   <div className="mss mss-list-scene">
     <h2 className="mss-title msp-rise">{scene.title}</h2>
@@ -448,6 +525,8 @@ export const MealStorySceneView = ({ scene, story }: { scene: MealStorySceneType
       return <Journey scene={scene} />;
     case 'spread':
       return <Spread scene={scene} />;
+    case 'board':
+      return <Board scene={scene} />;
     case 'list':
       return <List scene={scene} />;
     case 'ingredients':

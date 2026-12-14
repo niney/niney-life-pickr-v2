@@ -1,5 +1,5 @@
 import type { MealStorySceneType } from '@repo/api-contract';
-import { TYPE } from './theme';
+import { TYPE, formatAmount } from './theme';
 
 // 장면들이 함께 쓰는 자리·글 배치 계산(컴포넌트 없음 — 테스트하기 쉽고, 빠른 새로고침이 컴포넌트 파일만 다시 그리게).
 
@@ -141,15 +141,35 @@ export const journeySays = (scene: Extract<MealStorySceneType, { type: 'journey'
     st.percent === null ? null : i === scene.crossAt ? `${st.label}에 ${limit}${objectParticle(limit)} 넘었어요` : `${st.label}까지 ${limit}의 ${st.percent}%`,
   );
   const last = scene.stops[scene.stops.length - 1];
-  const end =
-    !last || last.percent === null
-      ? null
-      : scene.crossAt === null
-        ? `모두 더해도 ${limit}의 ${last.percent}%`
-        : scene.multiple !== null
-          ? `모두 더하면 ${limit}의 약 ${scene.multiple}배`
-          : `모두 더하면 ${limit}의 ${last.percent}%`;
-  return { stops, end };
+  return { stops, end: !last || last.percent === null ? null : sumEndText(limit, last.percent, scene.crossAt !== null, scene.multiple) };
+};
+
+/** 다 더한 말 — 기준을 넘었으면 '모두 더하면 …의 약 N배'(정수배가 아니면 %로), 끝까지 안 넘었으면 '모두 더해도 …의 N%'. */
+const sumEndText = (limit: string, percent: number, crossed: boolean, multiple: number | null): string =>
+  !crossed ? `모두 더해도 ${limit}의 ${percent}%` : multiple !== null ? `모두 더하면 ${limit}의 약 ${multiple}배` : `모두 더하면 ${limit}의 ${percent}%`;
+
+/**
+ * 칸 채우기 장면의 한 줄 말 — 서버가 준 값(기준 대비 %·처음 넘는 항목·약 N배)을 말로 옮길 뿐이다. 글로 보기와 영상이 같이 쓴다.
+ * 따로 세는 판은 항목마다 '하루 기준의 54%', 쌓는 판은 항목마다 '여기까지 하루 기준의 74%'(처음 넘는 항목은 '콜라·사이다에서
+ * 하루 기준을 넘었어요')와 끝의 다 더한 말. 값을 모르면 null.
+ */
+export const boardSays = (scene: Extract<MealStorySceneType, { type: 'board' }>): { items: (string | null)[]; end: string | null } => {
+  const limit = scene.limit.label;
+  if (!scene.stack) return { items: scene.items.map((it) => (it.percent === null ? null : `${limit}의 ${it.percent}%`)), end: null };
+  const items = scene.items.map((it, i) =>
+    it.percent === null ? null : i === scene.crossAt ? `${it.label}에서 ${limit}${objectParticle(limit)} 넘었어요` : `여기까지 ${limit}의 ${it.percent}%`,
+  );
+  const last = scene.items[scene.items.length - 1];
+  return { items, end: !last || last.percent === null ? null : sumEndText(limit, last.percent, scene.crossAt !== null, scene.multiple) };
+};
+
+/**
+ * 칸 채우기 판의 잣대 한 줄 — '한 칸 = 1g · 50칸 = 하루 기준 50g'. 서버가 준 한 칸의 값을 옮길 뿐이다(기준 값을 모르면 null).
+ * 글로 보기와 영상이 같이 쓴다.
+ */
+export const boardScaleText = (scene: Extract<MealStorySceneType, { type: 'board' }>): string | null => {
+  const { value, unit } = scene.limit.figure;
+  return scene.cell === null || value === null ? null : `한 칸 = ${formatAmount(scene.cell, unit)}${unit} · ${scene.cells}칸 = ${scene.limit.label} ${formatAmount(value, unit)}${unit}`;
 };
 
 /**

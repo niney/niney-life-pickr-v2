@@ -15,6 +15,7 @@ import { PREV_ZONE, STORY_ASIDE_QUERY, SWIPE_PX, TAP_PX, focusOnMount, isInterac
 import { StoryVideo, type StoryVideoProps } from './motion/StoryVideo';
 import { CHALK } from './motion/chalk/chalkLayout';
 import { paperPalette } from './motion/paper/palette';
+import { PIXEL } from './motion/pixel/pixelLayout';
 import { ROUTE } from './motion/route/routeLayout';
 import { TABLE } from './motion/table/tableLayout';
 import { FPS, H, W } from './motion/theme';
@@ -142,7 +143,7 @@ const MealStoryMotion = ({ story, index, inShell = false }: { story: MealStoryTy
   );
   const chapter = usePlayerValue(player, FRAME_EVENTS, (p) => chapterAt(timeline, p.getCurrentFrame()), chapterAt(timeline, initialFrame));
   const paper =
-    story.look === 'chalk' ? CHALK.wood : story.look === 'route' ? ROUTE.bg : story.look === 'table' ? TABLE.bg : paperPalette(story.topic?.nutrient ?? null, dark).bg;
+    story.look === 'chalk' ? CHALK.wood : story.look === 'route' ? ROUTE.bg : story.look === 'table' ? TABLE.bg : story.look === 'pixel' ? PIXEL.bg : paperPalette(story.topic?.nutrient ?? null, dark).bg;
   // 글꼴 조각을 다 받은 뒤(또는 잠깐 기다린 뒤) 재생기를 붙인다 — 도는 중에 제목 글꼴이 바뀌지 않게.
   const fontsReady = useStoryFontsReady(story);
   const narrow = useMediaQuery('(max-width: 39.99rem)', false);
