@@ -15,6 +15,8 @@
 | `engine.ts` | `MenuNutritionEngine` — 인덱스·어휘를 들고 동기로 판정. DB·LLM·웹 의존 없음. |
 
 `menu-nutrition.ts` 는 호환 파사드(re-export + Prisma 로 인덱스·어휘를 읽는 `MenuNutritionResolver`).
+엔진 **앞**에는 프랜차이즈 업체 제공 값·버거 세트·치킨 조각 수 규칙(`brand-food.ts`)이 있다 — 식당 이름이 그 업체일 때(조각 수는 어디서나).
+소스·사리·추가·구성을 모르는 박스는 `menu-ask-rules.ts` 가 걸러 LLM·웹에 묻지 않는다(식단과 같은 규칙).
 LLM 매칭·웹 실측은 엔진 **뒤** 계층이고, LLM 표준명은 다시 엔진에 넣어 판정한다(등급 규칙이 한 곳에만).
 규칙이 못 잡은 이름(no_match·fuzzy_rejected)과 **영양 없는 행에서 끝난 이름(no_kcal)** 이 LLM 단계로 간다 — no_kcal 은
 2026-11-08 전엔 막다른 길이라 운영 사본 맛집 메뉴 이름 6,056종의 23.5%(1,426종: 칠리새우·청국장·후라이드치킨·편육…)가
