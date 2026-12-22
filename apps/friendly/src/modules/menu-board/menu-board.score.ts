@@ -58,7 +58,7 @@ export const coreName = (text: string): string => normalizeName(text.normalize('
 // 괄호 속과 '|' 뒤 수식어('(12p)', '| 등심')를 뺀 핵심 이름 — 수식어를 붙여 쓴 건 오독이 아니다.
 export const headName = (text: string): string => coreName(text.split('|')[0] ?? '');
 
-const levenshtein = (a: string[], b: string[]): number => {
+export const levenshtein = (a: string[], b: string[]): number => {
   const [long, short] = a.length >= b.length ? [a, b] : [b, a];
   let previous = Array.from({ length: short.length + 1 }, (_, i) => i);
   for (let i = 1; i <= long.length; i += 1) {
@@ -125,8 +125,15 @@ export const nameScore = (truth: string, name: string): number => nameScoreKeys(
 
 const PRICE = /(\d{1,3}(?:[,.]\d{3})+|\d+(?:[.,]\d)?)\s*(만\s*원|천\s*원|원|won|₩|k)?/iu;
 
+// 세 자리 정수('500')를 적힌 그대로 원으로 볼지 — 원 표시가 있거나 백 원 단위면 그렇다. 예전엔 1,000 미만을 모두 천 원
+// 단위로 봐서 소스 '500' 이 500,000원으로 공개됐다(2026-12 실측 — 읽은 사진 251장의 세 자리 가격은 전부 원 단위였고,
+// 천 원 단위로 줄여 적은 것은 '59'·'11.0' 처럼 두 자리이거나 소수점이 있었다). '120' 같은 나머지는 천 원 단위로 둔다.
+const WON_MARK = /원|won|₩/iu;
+const isPlainWon = (digits: string, text: string): boolean =>
+  /^\d{3}$/u.test(digits) && (WON_MARK.test(text) || digits.endsWith('00'));
+
 // '10,000' '11.0' '9.5' '25,9' '12000원' '1만5천' 같은 표기를 원 단위 정수로. 1,000 미만은 천 원 단위(메뉴판 관례 —
-// '25,9'·'25.9' 는 25,900원).
+// '25,9'·'25.9' 는 25,900원) — 단 '500'·'800원' 은 적힌 그대로(isPlainWon).
 export const parsePrice = (text: string | null | undefined): number | null => {
   if (!text) return null;
   const s = String(text).normalize('NFKC').replace(/ /g, '');
@@ -141,7 +148,7 @@ export const parsePrice = (text: string | null | undefined): number | null => {
     value = Number(digits.replace(/[,.]/g, ''));
   } else {
     value = Number(digits.replace(',', '.'));
-    if (value < 1000) value *= 1000;
+    if (value < 1000 && !isPlainWon(digits, s)) value *= 1000;
     value = Math.round(value);
   }
   return value >= 100 && value <= 5_000_000 ? value : null;
@@ -165,7 +172,8 @@ const namesOf = (item: TruthItem): string[] => [item.name, ...item.alt];
 
 // 정답 메뉴 번호 → 항목 번호(유사도 높은 순 1:1). 이름 유사도가 같으면 가격이 맞는 쪽 — '왕새우 후라이 (3p) 29,000'·사이드
 // '왕새우 후라이 (1p) 8,000' 처럼 같은 이름이 두 번 나오는 메뉴판. 이름 준비물(정답 메뉴마다 [이름, ...alt])·가격(parsePrice)은
-// 호출측이 한 번 만들어 넘긴다 — 등록 메뉴 짝짓기(menu-board.naver-match)는 지어낸 항목을 셀 필요가 없어 이것만 쓴다.
+// 호출측이 한 번 만들어 넘긴다. 네이버 등록 메뉴와의 짝(menu-board.naver-match)은 규칙이 달라 따로 둔다 — 여기는 같은 사진의
+// 정답과 견주는 채점이라 이름만 비슷하면 되지만, 거기는 가격까지 봐야 다른 메뉴를 하나로 묶지 않는다.
 export const pairTruthKeyed = (
   truthKeys: readonly (readonly NameKeys[])[],
   truthPrices: readonly (number | null)[],

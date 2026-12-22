@@ -74,6 +74,92 @@ describe('buildMenuBoardMenus — 구분값 origin', () => {
     ]);
   });
 
+  // 2026-12 최근 등록 가게의 사진을 눈으로 대조해 고른 사례 — [등록 메뉴, 사진 항목, 같은 메뉴로 보는가].
+  it.each([
+    // 용량·크기·꾸밈말·표기만 다르면 같은 메뉴(예전엔 '등록 메뉴에 없는 메뉴' 로 나왔다)
+    ['청수갈비 22000', '청수갈비 250g 22,000', true],
+    ['불닭치킨 16000', '불닭 16,000', true],
+    ['스윗갈릭치킨 16000', '스위트갈릭치킨 16,000', true],
+    ['반반반치킨(3가지맛) 23000', '반반반(크리+양념+간장)순살변경가능+4500원 23,000', true],
+    ['소갈비 전골 大 1,200g 🐂 85000', '소갈비 수육전골 (大) 85,0', true],
+    ['30년 쉐프 전통의 맛 진국 닭한마리 29000', '닭한마리 (2인분 (1마리)) 29,000', true],
+    ['고소한 한끼 [들깨 된장전골]😊 11000', '들깨 된장전골 10,0', true],
+    ['낙지수구레-대 65000', '산낙지수구레 (대) 65,000', true],
+    ['찹살순대 5000', '찹쌀순대 5,000', true],
+    ['쇠고기 쌀국수 8000', '소고기쌀국수 6,000', true],
+    ['生삼겹살 15000', '생 삼겹살 15.0', true],
+    // 이름이 겹쳐도 가격이 다르거나 말이 다르면 다른 메뉴(예전엔 등록 메뉴로 묶여 숨었다)
+    ['라멘 11000', '냉라멘 10,000', false],
+    ['족발 41000', '불족발 (대) 54,000', false],
+    ['파뱅이치킨 25000', '파뱅이 11,900', false],
+    ['치즈떡볶이 6000', '치즈라볶이 5,000', false],
+    ['물냉면 9000', '불냉면 10,000', false],
+    ['감자튀김 3500', '탄산음료+감자튀김 4,100', false],
+  ])('%s ↔ %s → %s', (reg, photo, same) => {
+    const split = (text: string): [string, string] => {
+      const at = text.lastIndexOf(' ');
+      return [text.slice(0, at), text.slice(at + 1)];
+    };
+    const [regName, regPrice] = split(reg);
+    const [name, price] = split(photo);
+    const [menu] = buildMenuBoardMenus(
+      [{ name: regName, price: regPrice }],
+      [image('https://x/a.png', null, [item(name, price)])],
+    );
+    expect(menu!.origin).toBe(same ? 'registered' : 'menu-board');
+    expect(menu!.registeredName).toBe(same ? regName : null);
+  });
+
+  it("묶어 적은 등록 메뉴('파스타')에는 낱개 메뉴를 잇지 않고, 묶어 적은 사진 이름('냉면')은 등록 메뉴로 본다", () => {
+    const pasta = buildMenuBoardMenus(
+      [{ name: '파스타', price: '8900' }],
+      [image('https://x/a.png', null, [item('버섯크림파스타', '8,900'), item('트러플오일파스타', '8,900'), item('관자크림파스타', '11,900')])],
+    );
+    expect(pasta.map((m) => m.origin)).toEqual(['menu-board', 'menu-board', 'menu-board']);
+    const noodle = buildMenuBoardMenus(
+      [{ name: '물냉면', price: '8000' }, { name: '비빔냉면', price: '8000' }],
+      [image('https://x/a.png', null, [item('냉면', '8.0')])],
+    );
+    expect(noodle.map((m) => [m.origin, m.priceCheck])).toEqual([['registered', null]]);
+  });
+
+  it('가격 없이 한 번 더 적힌 이름은 등록 메뉴의 되풀이로 본다', () => {
+    const menus = buildMenuBoardMenus(
+      [{ name: '야들보들 등심꽃살보쌈', price: '30000' }],
+      [image('https://x/a.png', null, [item('등심꽃살보쌈 (중)', '30,000'), item('등심꽃살보쌈 한상')])],
+    );
+    expect(menus[0]!.origin).toBe('registered');
+    expect(menus.filter((m) => m.origin === 'menu-board').map((m) => m.name)).toEqual(['등심꽃살보쌈 한상']);
+    const repeat = buildMenuBoardMenus(
+      [{ name: '꽃육사시미와 육회셋트', price: '45000' }],
+      [image('https://x/a.png', null, [item('꽃육사시미와 육회셋트', '45.0'), item('꽃육사시미와 육회')])],
+    );
+    expect(repeat.map((m) => m.origin)).toEqual(['registered', 'registered']);
+  });
+
+  it('다른 사진에 설명만 달리 한 번 더 적힌 메뉴는 최근 사진 것만 — 가격이 다르거나 같은 사진이면 그대로', () => {
+    const menus = buildMenuBoardMenus(
+      [],
+      [
+        image('https://x/old.png', '2026-02-28', [item('모듬 사리(떡볶이+만두)', '4,000'), item('닭죽 (특)', '5,000')]),
+        image('https://x/new.png', '2026-12-09', [item('모듬사리', '4,000'), item('닭죽', '3,000'), item('냉면(물)', '9,000'), item('냉면(비빔)', '9,000')]),
+      ],
+    );
+    expect(menus.map((m) => m.name)).toEqual(['모듬사리', '닭죽', '냉면(물)', '냉면(비빔)', '닭죽 (특)']);
+  });
+
+  it('외국어 번역판은 빼고, 가격이 겹치지 않는 외국어 목록(와인)은 남긴다', () => {
+    const menus = buildMenuBoardMenus(
+      [{ name: '숙성 목살', price: '17000' }],
+      [
+        image('https://x/ko.png', '2026-01-01', [item('숙성 삼겹살', '17,0'), item('미나리전', '12,0')]),
+        image('https://x/en.png', '2026-01-01', [item('pork belly', '17,0'), item('Water parsley pancake', '12,0')]),
+        image('https://x/wine.png', '2026-01-01', [item('E.Guigal, Condrieu Blanc', '180,000'), item('Pinot Noir', '95,000')]),
+      ],
+    );
+    expect(menus.map((m) => m.name)).toEqual(['숙성 삼겹살', '미나리전', 'E.Guigal, Condrieu Blanc', 'Pinot Noir']);
+  });
+
   it('읽은 사진이 없으면 빈 목록', () => {
     expect(buildMenuBoardMenus([{ name: 'a', price: null }], [image('https://x/a.png', null)])).toEqual([]);
   });
@@ -149,6 +235,12 @@ describe('toPublicMenuBoard — 공개 상세', () => {
     expect(toPublicMenuBoard({ menuBoardImages: images, menuBoardMenus: [different('2026-08-01')], menuUpdatedOn: '2026-07-16' })?.newerPrices).toEqual([
       { name: '북경짜장면', price: '7000', uploadedOn: '2026-08-01' },
     ]);
+  });
+
+  it('가격은 숫자로 — 500원짜리는 500, 주문 화면의 ₩0 은 가격 없음, 숫자가 아니면 그대로', () => {
+    const images = [image('https://x/a.png', null, [item('양념소스', '500'), item('치즈추가', '₩0'), item('도미', '시가')])];
+    const board = toPublicMenuBoard({ menuBoardImages: images, menuBoardMenus: buildMenuBoardMenus([], images) });
+    expect(board?.addedMenus.map((m) => m.price)).toEqual(['500', null, '시가']);
   });
 });
 

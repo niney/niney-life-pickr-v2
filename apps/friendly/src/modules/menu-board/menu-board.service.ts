@@ -63,7 +63,9 @@ const loadSharp = (): Promise<typeof Sharp> => (sharpModule ??= import('sharp').
 export const prepareMenuBoardImage = async (buffer: Buffer): Promise<PreparedMenuBoardImage> => {
   const sharp = await loadSharp();
   try {
-    const { data, info } = await sharp(buffer)
+    // failOn 'error' — 기본값(warning)은 헤더가 조금 어긋난 JPEG 도 거부한다. 다른 프로그램은 멀쩡히 여는 메뉴판 사진이 '읽을 수
+    // 없는 사진' 이 됐다(2026-12 포보 성균관대점, "Invalid SOS parameters"). 사진이 아니거나 잘린 파일은 그대로 실패한다.
+    const { data, info } = await sharp(buffer, { failOn: 'error' })
       .rotate()
       .resize({ width: MENU_BOARD_IMAGE_SIDE, height: MENU_BOARD_IMAGE_SIDE, fit: 'inside' })
       .flatten({ background: '#ffffff' })

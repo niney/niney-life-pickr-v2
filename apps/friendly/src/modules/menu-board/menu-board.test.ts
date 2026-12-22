@@ -72,6 +72,13 @@ describe('채점', () => {
     // 천 원 단위 소수 표기 — 쉼표도 소수점으로 쓰는 메뉴판이 많다.
     expect(parsePrice('25,9')).toBe(25900);
     expect(parsePrice('38,0')).toBe(38000);
+    expect(parsePrice('59')).toBe(59000);
+    // 세 자리는 적힌 그대로 원 — 소스 '500' 이 500,000원으로 공개되던 것(2026-12).
+    expect(parsePrice('500')).toBe(500);
+    expect(parsePrice('500원')).toBe(500);
+    expect(parsePrice('₩800')).toBe(800);
+    expect(parsePrice('150원')).toBe(150);
+    expect(parsePrice('120')).toBe(120000);
     expect(parsePrice('시가')).toBeNull();
     expect(parsePrice(null)).toBeNull();
   });
@@ -170,6 +177,17 @@ describe('MenuBoardService', () => {
     expect(data[0]).toBeGreaterThan(250);
     const small = await prepareMenuBoardImage(await png(420, 596));
     expect([small.width, small.height]).toEqual([1409, 2000]);
+  });
+
+  it('헤더가 조금 어긋난 JPEG 도 읽는다 — 잘린 파일은 거부', async () => {
+    const jpeg = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#a33' } }).jpeg().toBuffer();
+    // SOS 의 스펙트럼 끝(Se)을 0 으로 — 순차 JPEG 에서는 63 이어야 해서 libjpeg 가 경고한다(실제로 거부되던 사진과 같은 흠).
+    const odd = Buffer.from(jpeg);
+    const sos = odd.indexOf(Buffer.from([0xff, 0xda]));
+    odd[sos + 2 + odd.readUInt16BE(sos + 2) - 2] = 0;
+    await expect(sharp(odd).jpeg().toBuffer()).rejects.toThrow(/SOS/);
+    expect((await prepareMenuBoardImage(odd)).width).toBe(2000);
+    await expect(prepareMenuBoardImage(jpeg.subarray(0, 40))).rejects.toMatchObject({ code: 'invalid_image' });
   });
 
   it('사진 + 규칙 프롬프트로 한 번 부르고 생각 모드는 끈다', async () => {
