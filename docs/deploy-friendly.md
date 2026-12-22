@@ -154,6 +154,11 @@ pm2 reload friendly                                                 # 어휘·�
   `backfill:meal-nutrition --name=두부,햄,베이컨,어묵`(로컬 사본 두부 1건). 맛집 메뉴는 소시지 메뉴가 1인분 770kcal → 100g당
   241kcal 로 바뀌고, 두부·베이컨 메뉴에 값이 붙는다(로컬 사본 10개). `SELECT servingG, kcal, dishType FROM food_items WHERE
   name='소시지'` 가 `30.0|72.0|other` 이면 된 것이다.
+- **메뉴판 사진 읽기 바로잡기(2026-12-22)** — 마이그레이션 없음(`./deploy.sh 4`). 가격(500원 → 50만 원)은 배포만으로 고쳐진다.
+  등록 메뉴와의 짝은 저장된 값이라 한 번 다시 계산한다(모델 호출 0건, 로컬 운영 사본 460곳 2초):
+  `pnpm --filter friendly read:naver-menu-boards --rematch`. 이어서 한 번도 안 읽은 사진(2026-10-10 이전 크롤분, 사본 기준 약
+  1,050장)을 나눠 읽는다 — `pnpm --filter friendly read:naver-menu-boards --limit=50` 을 되풀이(장당 약 4초, 읽은 것은 건너뛴다.
+  ollama 한도를 식단·사주와 같이 쓰므로 한 번에 다 돌리지 않는다).
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다
