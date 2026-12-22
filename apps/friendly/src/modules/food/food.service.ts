@@ -26,7 +26,7 @@ import {
   type FoodSearchItemType,
   type FoodSourceType,
 } from '@repo/api-contract';
-import { haversineM } from '@repo/utils';
+import { guessDishTypeFromName, haversineM } from '@repo/utils';
 import { normalizeTerm } from '../../lib/text.js';
 import { DEFAULT_LEXICON, loadLexicon, synonymVariants, type Lexicon } from './engine/index.js';
 import { mealServingNutrition, type ServingCatalogRow } from './food-serving.js';
@@ -232,6 +232,17 @@ export const foodNameSimilarity = (aNorm: string, bNorm: string): number => {
   return Math.max(jaccard, contain);
 };
 
+// 앞부분만 같고 끝말이 다른 음식을 가리키는 행 — 한국어 메뉴명은 끝말이 음식이고 앞은 재료·꾸밈말이다. 닮음만 보면
+// '루꼴라피자' 가 루꼴라(채소 18kcal), '시금치킨' 이 시금치, '불고기버거' 가 불고기에 붙었다(2026-12-22). 정식·백반은 그 음식의
+// 상차림이라 그대로 둔다('김치찌개정식').
+const isOtherDish = (norm: string, row: Pick<PrismaFoodItem, 'nameNorm' | 'dishType' | 'source'>): boolean => {
+  if (norm.length <= row.nameNorm.length || !norm.startsWith(row.nameNorm)) return false;
+  const rest = norm.slice(row.nameNorm.length);
+  if (/^(?:정식|백반)$/u.test(rest)) return false;
+  const kind = guessDishTypeFromName(rest) ?? (row.source === 'mfds-raw' ? guessDishTypeFromName(norm) : null);
+  return kind !== null && kind !== row.dishType;
+};
+
 export interface FoodMatch {
   foodId: string;
   name: string;
@@ -354,7 +365,7 @@ const bestFuzzy = (
   let tied = false;
   for (const row of rows) {
     const score = foodNameSimilarity(norm, row.nameNorm);
-    if (score < FOOD_MATCH_FUZZY_MIN) continue;
+    if (score < FOOD_MATCH_FUZZY_MIN || isOtherDish(norm, row)) continue;
     if (!best || score > best.score || (score === best.score && row.popularity > best.row.popularity)) {
       best = { row, score };
       tied = false;
@@ -825,6 +836,7 @@ export class FoodService {
       const score = foodNameSimilarity(norm, row.nameNorm);
       if (
         score >= FOOD_MATCH_FUZZY_MIN &&
+        !isOtherDish(norm, row) &&
         (!best ||
           score > best.score ||
           (score === best.score && row.popularity > best.row.popularity))

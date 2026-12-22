@@ -18,13 +18,16 @@ import {
 // 묶음 매칭 — 카탈로그를 한 번 읽어 메모리에서 판정한 답이 이름마다 matchFood(DB)와 같아야 한다. 순서에 따라 답이
 // 갈릴 수 있는 이름(인기도가 같은 후보가 겹침)은 정하지 않고 DB 로 넘긴다.
 
-const row = (name: string, o: { popularity?: number; aliases?: string[] } = {}): FoodMatchRow => ({
+const row = (
+  name: string,
+  o: { popularity?: number; aliases?: string[]; dishType?: string; source?: string } = {},
+): FoodMatchRow => ({
   id: `f-${name}`,
   name,
   nameNorm: normalizeTerm(name),
   aliasNormsJson: JSON.stringify((o.aliases ?? []).map(normalizeTerm)),
   popularity: o.popularity ?? 0,
-  dishType: null,
+  dishType: o.dishType ?? null,
   mainIngredient: null,
   cuisine: null,
   kcal: null,
@@ -33,7 +36,7 @@ const row = (name: string, o: { popularity?: number; aliases?: string[] } = {}):
   servingG: null,
   kcalPer100g: null,
   nutritionFrom: null,
-  source: 'manual',
+  source: o.source ?? 'manual',
   sourceCategory: null,
 });
 
@@ -72,6 +75,17 @@ describe('matchInFoodIndex — 메모리 판정', () => {
     expect(judge('가나다라', [a, { ...b, popularity: 2 }])).toBe(FOOD_MATCH_UNDECIDED);
     // 더 닮은 음식이 있으면 인기도와 상관없이 그쪽.
     expect(nameOf(judge('가나다라', [a, b, row('가나다라면')]))).toBe('가나다라면');
+  });
+
+  it('퍼지 — 앞부분만 같고 끝말이 다른 음식이면 잇지 않는다. 정식·백반은 그 음식의 상차림이라 잇는다', () => {
+    const rows = [
+      row('루꼴라', { dishType: 'other', source: 'mfds-raw' }),
+      row('시금치', { dishType: 'other', source: 'mfds-raw' }),
+      row('불고기', { dishType: 'grill' }),
+      row('김치찌개', { dishType: 'stew' }),
+    ];
+    for (const name of ['루꼴라피자', '시금치킨', '불고기버거']) expect(judge(name, rows), name).toBeNull();
+    expect(nameOf(judge('김치찌개정식', rows))).toBe('김치찌개');
   });
 
   describe('퍼지 후보가 한도를 넘을 때(DB 는 인기순으로 한도까지만 본다)', () => {
@@ -116,6 +130,8 @@ describe('FoodService.matchFoods (격리 DB) — 이름마다 matchFood 와 같�
       { name: '완자전', source: 'manual' },
       { name: '돼지국밥', source: 'manual', aliases: ['국밥'], popularity: 2 },
       { name: '순대국밥', source: 'manual', aliases: ['국밥'], popularity: 2 },
+      { name: '루꼴라', source: 'mfds-raw', dishType: 'other' },
+      { name: '불고기', source: 'manual', dishType: 'grill' },
       { name: '가나다마', source: 'manual' },
       { name: '가나다바', source: 'manual' },
       // 퍼지 후보가 한도를 넘는 말('볶음')
@@ -146,6 +162,9 @@ describe('FoodService.matchFoods (격리 DB) — 이름마다 matchFood 와 같�
     '된장찌게',
     '피자',
     '순두부',
+    '루꼴라피자', // 앞부분만 같은 재료
+    '불고기버거',
+    '김치찌개정식',
     '가',
     '',
   ];
@@ -163,6 +182,9 @@ describe('FoodService.matchFoods (격리 DB) — 이름마다 matchFood 와 같�
     expect(many.get('동그랑땡')).toMatchObject({ name: '완자전', matchedBy: 'alias' });
     expect(many.get('김치찌게')).toMatchObject({ name: '김치찌개', matchedBy: 'fuzzy' });
     expect(many.get('피자')).toBeNull();
+    expect(many.get('루꼴라피자')).toBeNull();
+    expect(many.get('불고기버거')).toBeNull();
+    expect(many.get('김치찌개정식')).toMatchObject({ name: '김치찌개', matchedBy: 'fuzzy' });
   });
 
   it('이름이 몇 개 안 되면 카탈로그를 읽지 않고 하나씩 묻는다 — 답은 같다', async () => {
