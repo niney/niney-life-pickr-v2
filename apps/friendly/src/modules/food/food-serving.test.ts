@@ -58,6 +58,15 @@ describe('mealServingNutrition', () => {
     expect(mealServingNutrition({ ...sausage, dishType: 'raw_fish' }, { isMain: true }, lex).basis).toBe('typical_portion');
   });
 
+  it('찍어 먹는 소스는 한 종지 30g, 위스키는 한 잔 45g — 끼얹는 소스는 그대로', () => {
+    const row = (over: Partial<ServingCatalogRow>): ServingCatalogRow => ({ ...jeyuk, sourceCategory: null, dishType: 'other', ...over });
+    const dip = mealServingNutrition(row({ name: '칠리소스', servingG: 107, kcal: 200, kcalPer100g: 187, nutritionFrom: '소스 3종 중앙값' }), { isMain: true }, lex);
+    expect(dip).toMatchObject({ basis: 'donor_estimate', nutritionFrom: '소스 3종 중앙값 · 소스 한 종지 30g' });
+    expect(dip.kcal).toBeCloseTo(56.1);
+    expect(mealServingNutrition(row({ name: '카레소스', servingG: 386, kcal: 525, kcalPer100g: 136 }), { isMain: true }, lex).kcal).toBe(525);
+    expect(mealServingNutrition(row({ name: '위스키', dishType: 'alcohol', servingG: 100, kcal: 250, kcalPer100g: 250 }), { isMain: true }, lex).kcal).toBeCloseTo(112.5);
+  });
+
   it('반찬은 원래 적은 양이 맞아 카탈로그 1인분을 그대로 쓴다', () => {
     const r = mealServingNutrition(jeyuk, { isMain: false }, lex);
     expect(r).toEqual({ kcal: 151, proteinG: 12.2, sodiumMg: 220, nutritionFrom: null, basis: 'direct' });

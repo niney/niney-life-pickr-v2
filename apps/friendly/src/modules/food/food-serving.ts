@@ -100,12 +100,28 @@ export const kcalPer100gOf = (
   row.kcalPer100g ??
   (row.kcal !== null && row.servingG && row.servingG > 0 ? (row.kcal * 100) / row.servingG : null);
 
+// 찍어 먹는 소스 한 종지 — KFC 납품 소스(파이어칠리·그레이비)와 같은 30g. 카탈로그의 소스 행은 요리에 부은 양이거나(칠리소스
+// 107g 200kcal) 여러 소스의 중앙값이라 곁들인 소스로는 몇 배 크다. 끼얹어 먹는 소스(카레소스·크림소스)는 넣지 않는다.
+const DIP_SAUCE_G = 30;
+const DIP_SAUCE_NAME =
+  /^[\p{L}\p{N}\s]{0,8}(?:칠리|머스타드|머스터드|케첩|케찹|마요|마요네즈|타르타르|데리야끼|데리야키|바베큐|바비큐|갈릭|핫|살사|양념|디핑|랜치|어니언|허니)\s?소스$/u;
+
 export const mealServingNutrition = (
   row: ServingCatalogRow | null,
   opts: { isMain: boolean },
   lex: Lexicon,
 ): MealServingNutrition => {
   if (!row) return MISSING;
+  const dipKcal100 = row.name === '소스' || DIP_SAUCE_NAME.test(row.name) ? kcalPer100gOf(row) : null;
+  if (dipKcal100 !== null) {
+    return {
+      kcal: (dipKcal100 * DIP_SAUCE_G) / 100,
+      proteinG: null,
+      sodiumMg: null,
+      nutritionFrom: `${row.nutritionFrom ? `${row.nutritionFrom} · ` : ''}소스 한 종지 ${DIP_SAUCE_G}g`,
+      basis: row.nutritionFrom ? 'donor_estimate' : 'typical_portion',
+    };
+  }
   const catalog = (): MealServingNutrition =>
     [row.kcal, row.proteinG, row.sodiumMg].some((v) => v !== null)
       ? {
