@@ -204,6 +204,8 @@ describe('RestaurantService', () => {
       ['고량주', 'menu-board', null],
     ]);
     expect((await service.findNaverMenuBoardState(base.placeId))?.menuBoardImages?.[0]?.read).toEqual(read);
+    // 칼로리를 판정할 이름 — 등록 메뉴 다음에 사진에서 찾은 메뉴.
+    expect(await service.getPublicMenuNames(base.placeId)).toEqual({ placeName: base.name, names: ['짬뽕', '고량주'] });
 
     // 재크롤 — 사진 목록은 그대로(읽기 결과 없이 받음), 사장님이 고량주를 등록했다.
     await service.upsertRestaurantFromCrawl({

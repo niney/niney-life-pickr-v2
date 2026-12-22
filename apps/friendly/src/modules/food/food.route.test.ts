@@ -348,7 +348,7 @@ describe('food routes (격리 DB)', () => {
     expect(res.body).toContain('event: snapshot');
   });
 
-  // 공개 메뉴 칼로리 — 판정이 끝난 응답만 공용 캐시(Cloudflare·브라우저)가 10분 흡수한다. 판정 중(llmPending)
+  // 공개 메뉴 칼로리 — 판정이 끝난 응답만 공용 캐시(Cloudflare·브라우저)가 60초 흡수한다. 판정 중(llmPending)
   // 응답의 헤더 제외는 서비스 테스트의 백그라운드 흐름이 보장한다(여기서는 LLM 을 부르지 않게 메뉴 없는 식당).
   it('공개 메뉴 칼로리 — 판정이 끝난 응답에는 public 캐시 헤더, 없는 식당은 404', async () => {
     const canonical = await app.prisma.canonicalRestaurant.create({
@@ -369,7 +369,7 @@ describe('food routes (격리 DB)', () => {
     const res = await app.inject({ method: 'GET', url: Routes.Restaurant.publicMenuNutrition('place-mn') });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ placeId: 'place-mn', items: [], llmPending: false });
-    expect(res.headers['cache-control']).toBe('public, max-age=600');
+    expect(res.headers['cache-control']).toBe('public, max-age=60');
 
     const missing = await app.inject({ method: 'GET', url: Routes.Restaurant.publicMenuNutrition('no-such-place') });
     expect(missing.statusCode).toBe(404);

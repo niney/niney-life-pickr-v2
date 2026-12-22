@@ -25,8 +25,11 @@ export const MenuKcalMatchedBy = z.enum([
   'llm',
   // 카탈로그에 없는 음식 — 웹 실측(fatsecret.kr 검색 결과 복수 항목 중앙값) 추정. 100g당만.
   'web',
-  // 결합 기호 세트 — 구성요소(parts)를 각각 판정.
+  // 결합 기호 세트 — 구성요소(parts)를 각각 판정. 프랜차이즈 버거 세트(버거 + 감자튀김 + 콜라)도 이것.
   'set',
+  // 프랜차이즈 업체 제공 영양정보, 또는 조각 수로 셈한 치킨 — kcal 은 메뉴에 적힌 양 전체(한 개·N조각)라 '1인분'이 아니다.
+  // foodName 이 근거 문구('KFC 제공 영양정보 · 징거타워버거 303g')이고, 추정이면 nutritionFrom 에 무엇으로 추정했는지 담는다.
+  'brand',
 ]);
 export type MenuKcalMatchedByType = z.infer<typeof MenuKcalMatchedBy>;
 
@@ -51,7 +54,7 @@ export const RestaurantMenuKcalPortion = z.object({
 export type RestaurantMenuKcalPortionType = z.infer<typeof RestaurantMenuKcalPortion>;
 
 export const RestaurantMenuKcalItem = z.object({
-  // 상세 응답의 메뉴명과 문자 그대로 같다 — 클라이언트가 이름으로 join 한다.
+  // 상세 응답의 메뉴명(등록 메뉴, 메뉴판 사진에서 찾은 menuBoard.addedMenus)과 문자 그대로 같다 — 클라이언트가 이름으로 join 한다.
   name: z.string(),
   basis: MenuKcalBasis,
   // components 이고 구성 전부가 1인분이 아니면 null.

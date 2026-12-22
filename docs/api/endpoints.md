@@ -204,7 +204,7 @@
 | GET | `/api/v1/restaurants/public/:placeId` | 공개 |  |  | 공개 맛집 상세 — 네이버·다이닝코드·테이블링 병합 정보 + 리뷰 첫 10건 |
 | GET | `/api/v1/restaurants/public/:placeId/category-tree` | 공개 |  |  | 맛집 언급 메뉴의 카테고리 트리 — 전역 메뉴 분류 전이면 빈 배열 |
 | GET | `/api/v1/restaurants/public/:placeId/insights` | 공개 |  |  | 맛집 AI 리뷰 분석 집계 — 감성 분포·만족도·많이 언급된 메뉴·팁·키워드 |
-| GET | `/api/v1/restaurants/public/:placeId/menu-nutrition` | 공개 |  |  | 맛집 메뉴 칼로리 추정 — 식약처 식품영양성분 DB 매칭, 애매한 메뉴는 제외 |
+| GET | `/api/v1/restaurants/public/:placeId/menu-nutrition` | 공개 |  |  | 맛집 메뉴 칼로리 추정 — 등록 메뉴와 메뉴판 사진에서 찾은 메뉴, 식약처 식품영양성분 DB 매칭, 애매한 메뉴는 제외 |
 | GET | `/api/v1/restaurants/public/:placeId/reviews` | 공개 |  | `offset`, `limit`, `sentiment`, `sort`, `tip`, `menu` | 공개 맛집 방문자 리뷰 페이지 — 감성·팁·메뉴 필터, 최신/평점 정렬 |
 | GET | `/api/v1/restaurants/ranking` | 공개 |  | `sort`, `excludeNeutral`, `minMentions`, `limit`, `offset` | 공개 맛집 랭킹 — AI 분석 리뷰의 긍정·부정 비율순, 최소 언급 수 컷오프 |
 | GET | `/api/v1/restaurants/:placeId/clusters` | 공개 |  |  | 맛집 리뷰 주제별 군집 조회 — 사전 계산된 결과만, 없으면 ready=false |

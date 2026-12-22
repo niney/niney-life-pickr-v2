@@ -39,6 +39,7 @@ import {
   type CrawlLogLevelType,
 } from '@repo/api-contract';
 import { RestaurantService } from './restaurant.service.js';
+import { getMenuServingResolver } from '../food/brand-food.data.js';
 import { MenuNutritionService } from '../food/menu-nutrition.service.js';
 import { MenuLlmMatchService } from '../food/menu-llm-match.service.js';
 import { FoodWebEstimateService } from '../food/food-web-estimate.service.js';
@@ -68,6 +69,7 @@ const restaurantRoutes: FastifyPluginAsync = async (app) => {
   const menuNutrition = new MenuNutritionService({
     prisma: app.prisma,
     loadMenuNames: (placeId) => service.getPublicMenuNames(placeId),
+    menuServing: getMenuServingResolver(),
     // 규칙이 못 잡은 메뉴명은 LLM(OLLAMA_MENU_MATCH_MODEL)이 백그라운드로 카탈로그에 연결한다.
     llm: new MenuLlmMatchService(app.prisma, app.aiConfig, {
       model: env.OLLAMA_MENU_MATCH_MODEL,
@@ -173,19 +175,20 @@ const restaurantRoutes: FastifyPluginAsync = async (app) => {
     },
   });
 
-  // 공개 식당 메뉴 칼로리 — 메뉴 탭 지연 조회. 카탈로그 판정 결과만(애매하면 항목이 빠짐), placeId 단위 LRU.
+  // 공개 식당 메뉴 칼로리 — 메뉴 탭 지연 조회. 카탈로그 판정 결과만(애매하면 항목이 빠짐), 메뉴명이 그대로인 동안 LRU.
   typed.get(Routes.Restaurant.publicMenuNutrition(':placeId'), {
     schema: {
       tags: ['public'],
-      summary: '맛집 메뉴 칼로리 추정 — 식약처 식품영양성분 DB 매칭, 애매한 메뉴는 제외',
+      summary: '맛집 메뉴 칼로리 추정 — 등록 메뉴와 메뉴판 사진에서 찾은 메뉴, 식약처 식품영양성분 DB 매칭, 애매한 메뉴는 제외',
       params: z.object({ placeId: z.string() }),
       response: { 200: RestaurantMenuNutrition },
     },
     handler: async (req, reply) => {
       const result = await menuNutrition.forPlace(req.params.placeId);
       if (!result) throw app.httpErrors.notFound('Restaurant not found');
-      // 판정이 끝난 응답은 Cloudflare·브라우저가 10분 흡수한다(판정 중 응답은 폴링이 새 값을 받아야 해서 제외).
-      if (!result.llmPending) reply.header('Cache-Control', 'public, max-age=600');
+      // 판정이 끝난 응답은 상세와 같은 60초만 흡수한다 — 길면 뒤늦게 읽힌 메뉴판 사진 메뉴가 상세에는 있는데 칼로리만 빈다
+      // (판정 중 응답은 폴링이 새 값을 받아야 해서 제외).
+      if (!result.llmPending) reply.header('Cache-Control', 'public, max-age=60');
       return result;
     },
   });

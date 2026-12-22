@@ -26,7 +26,8 @@ export type FoodClass = 'burger' | 'pizza' | 'chicken' | 'drink' | 'sauce' | 'ot
 /** 메뉴 한 줄이 풀리는 음식. nutrition 이 null 이면 카탈로그 음식 이름이다(콜라) — 부르는 쪽이 평소대로 찾는다. */
 export interface MenuServingFood {
   name: string;
-  nutrition: MealServingNutrition | null;
+  /** typicalG — 한 판·한 통이 아니라 이 중량(1인분)으로 줄인 값이면 있다. */
+  nutrition: (MealServingNutrition & { typicalG?: number }) | null;
   kind: FoodClass;
 }
 
@@ -157,7 +158,12 @@ const WHOLE_LIMITS: readonly { re: RegExp; over: number; grams: number; label: s
   { re: /케이크|빵|카스텔라|타르트|파이|바게트/u, over: 300, grams: 100, label: '빵·과자·떡 통상 1인분 100g' },
 ];
 
-const servingOf = (brand: string, item: BrandItem, count: number | null, lex: Lexicon): MealServingNutrition | null => {
+const servingOf = (
+  brand: string,
+  item: BrandItem,
+  count: number | null,
+  lex: Lexicon,
+): MenuServingFood['nutrition'] => {
   const at = (grams: number, nutritionFrom: string, basis: MealServingNutrition['basis']): MealServingNutrition => ({
     kcal: (item.kcal100 * grams) / 100,
     proteinG: item.protein100 === null ? null : (item.protein100 * grams) / 100,
@@ -167,10 +173,12 @@ const servingOf = (brand: string, item: BrandItem, count: number | null, lex: Le
   });
   if (item.grams === null) {
     const portion = portionForName(item.category, lex) ?? portionForName(item.name, lex);
-    return portion && at(portion.grams, `${brand} ${item.name} · ${portion.label}`, 'typical_portion');
+    return portion && { ...at(portion.grams, `${brand} ${item.name} · ${portion.label}`, 'typical_portion'), typicalG: portion.grams };
   }
   const whole = WHOLE_LIMITS.find((w) => w.re.test(item.category) && item.grams! > w.over);
-  if (whole) return at(whole.grams, `${brand} ${item.name} · ${whole.label}`, 'typical_portion');
+  if (whole) {
+    return { ...at(whole.grams, `${brand} ${item.name} · ${whole.label}`, 'typical_portion'), typicalG: whole.grams };
+  }
   const grams = count !== null && item.count !== null ? (item.grams / item.count) * count : item.grams;
   return at(grams, `${brand} 제공 영양정보 · ${item.name} ${Math.round(grams)}g`, 'direct');
 };

@@ -21,7 +21,8 @@ import { mealServingNutrition, type MealServingNutrition, type ServingCatalogRow
 import { compositionKey, isCompositionCandidate, type MenuComposition } from '../food/menu-composition.js';
 import type { MenuCompositionService, MenuLine } from '../food/menu-composition.service.js';
 import { parseMenuName, type MenuKcalResult, type MenuNutritionResolver } from '../food/menu-nutrition.js';
-import { isEstimableMenu, type MealNutritionEstimator } from './meal-nutrition-estimate.js';
+import { isEstimableMenu } from '../food/menu-ask-rules.js';
+import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 
 // 식당 메뉴에서 넣기 — 기록에 식당이 정해지면 그 집 등록 메뉴를 "넣을 음식"으로 바꿔 준다. 메뉴판 사진에서 찾은, 등록 메뉴에
 // 없는 메뉴도 뒤에 이어 준다(fromMenuBoard) — 메뉴를 사진으로만 올린 집이 있다(광어삼촌: 등록 0개, 사진 85개).
@@ -349,7 +350,8 @@ export class MealPlaceMenuService {
       portion?: MealPortionType,
       estimable = true,
     ): Promise<MealPlaceMenuFoodType> => {
-      const match = await this.matchFood(name);
+      const found = await this.matchFood(name);
+      const match = !estimable && found?.matchedBy === 'fuzzy' ? null : found;
       const same = match && match.matchedBy !== 'fuzzy' ? match : null;
       const isMain = !SIDE_DISH_TYPES.has(same?.dishType ?? '');
       let nutrition = nutritionOf(name, match, isMain);

@@ -326,8 +326,8 @@ export const useRestaurantPublicTourStats = (placeId: string | null) =>
     retry: false,
   });
 
-// 메뉴 탭 칼로리 — 탭이 열릴 때만(enabled) 조회. 서버가 placeId 단위로 10분 캐시하므로
-// 클라이언트도 길게 잡는다. 실패해도 메뉴 탭은 그대로 그려야 하니 소비처는 data 만 본다.
+// 메뉴 탭 칼로리 — 탭이 열릴 때만(enabled) 조회. 메뉴판 사진 메뉴는 등록 뒤에 읽혀 붙으므로
+// 상세와 같은 60초로 잡는다(서버는 메뉴명이 그대로면 기억한 답을 준다). 실패해도 메뉴 탭은 그대로 그려야 하니 소비처는 data 만 본다.
 export const useRestaurantPublicMenuNutrition = (placeId: string | null, enabled = true) =>
   useQuery({
     queryKey: ['restaurant', 'public', 'menu-nutrition', placeId],
@@ -336,7 +336,7 @@ export const useRestaurantPublicMenuNutrition = (placeId: string | null, enabled
       return restaurantApi.publicMenuNutrition(placeId);
     },
     enabled: enabled && !!placeId,
-    staleTime: 10 * 60_000,
+    staleTime: 60_000,
     retry: 1,
     // 서버가 규칙 밖 메뉴명을 LLM 으로 판정 중이면(llmPending) 3초마다 다시 읽어 'llm' 항목을 채운다.
     // 판정이 끝나면 서버가 false 를 주므로 폴링은 스스로 멈춘다(상한 10회 ≈ 30초).

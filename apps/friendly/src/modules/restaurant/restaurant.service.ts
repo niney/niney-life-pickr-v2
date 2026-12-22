@@ -1545,10 +1545,10 @@ export class RestaurantService {
   // getPublicReviews 로 페이지네이션.
   // 공개 메뉴명만 — 메뉴 칼로리 판정(food/menu-nutrition.service)용. getPublicDetail 과 같은
   // 소스 융합 규칙(mergeMenus/mergeMenuGroups)을 쓰되 리뷰·요약은 싣지 않는다.
-  async getPublicMenuNames(placeId: string): Promise<string[] | null> {
+  async getPublicMenuNames(placeId: string): Promise<{ placeName: string; names: string[] } | null> {
     const naverRow = await this.prisma.restaurant.findUnique({
       where: { placeId },
-      select: { canonicalId: true, snapshotJson: true },
+      select: { canonicalId: true, name: true, snapshotJson: true },
     });
     if (!naverRow) return null;
     const [dcRow, tbRow] = await Promise.all([
@@ -1578,7 +1578,9 @@ export class RestaurantService {
     for (const g of mergeMenuGroups(naverSnap, dcSnap, tbSnap)) {
       for (const m of g.menus) names.add(m.name);
     }
-    return [...names];
+    // 메뉴판 사진에서 찾은 메뉴 — 등록 메뉴 뒤에(이름 수 상한에 걸리면 이쪽이 잘린다).
+    for (const m of toPublicMenuBoard(naverSnap)?.addedMenus ?? []) names.add(m.name);
+    return { placeName: naverRow.name, names: [...names] };
   }
 
   async getPublicDetail(placeId: string): Promise<RestaurantPublicDetailType | null> {

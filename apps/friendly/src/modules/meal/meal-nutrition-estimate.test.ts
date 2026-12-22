@@ -6,7 +6,8 @@ import { DEFAULT_LEXICON, MenuNutritionEngine, buildCatalogIndex, catalogRow } f
 import type { ServingCatalogRow } from '../food/food-serving.js';
 import type { WebEstimateHit } from '../food/food-web-estimate.service.js';
 import type { MenuLlmMatchLookup } from '../food/menu-llm-match.service.js';
-import { isEstimableMenu, MealNutritionEstimator } from './meal-nutrition-estimate.js';
+import { isEstimableMenu } from '../food/menu-ask-rules.js';
+import { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 
 // 식단 이름 추정 — 카탈로그로 못 채운 이름을 규칙 → LLM 매칭 → 웹 실측 캐시 순으로 "○○ 기준 추정"으로 채운다.
 // DB·LLM·웹 없이 인메모리 카탈로그와 가짜 캐시로 단계별 규칙과 백그라운드 채우기를 고정한다.

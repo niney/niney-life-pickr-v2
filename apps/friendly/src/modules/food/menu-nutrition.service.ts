@@ -5,6 +5,7 @@
 // 식당 도메인에 의존하지 않도록 함수로 주입받는다.
 //
 // 단계:
+//   (0) 프랜차이즈 업체 제공 값·버거 세트·치킨 조각 수(brand-food) — 식단 기록과 같은 규칙. 식당 이름이 그 업체일 때.
 //   (1) 엔진(규칙, menu-nutrition.ts) — 동기. 결합 기호 세트는 구성요소까지 나눠 준다.
 //   (2) 규칙이 못 잡은 이름(영양 없는 행에서 끝난 이름·세트 구성요소 포함) → LLM 매칭 캐시(menu-llm-match.service). 캐시에 없으면
 //       백그라운드로 묻는다. LLM 표준명은 엔진에 다시 넣어 수식어·접미 규칙을 적용한다.
@@ -40,8 +41,12 @@ import {
   type MenuNutritionEngine,
 } from './menu-nutrition.js';
 import { normalizeTerm } from '../../lib/text.js';
+import type { MenuServingFood, MenuServingResolver } from './brand-food.js';
+import { DIP_SAUCE_G, isDipSauce } from './food-serving.js';
+import { isAskableName, isEstimableMenu } from './menu-ask-rules.js';
 
-// 식당 하나의 메뉴명은 수십 개 → 카탈로그 조회 수백 번. 재크롤은 드물어 10분 캐시면 충분.
+// 식당 하나의 메뉴명은 수십 개 → 카탈로그 조회 수백 번이라 10분 기억한다. 메뉴명은 매번 읽어(약 1ms) 달라졌으면 다시 판정한다 —
+// 갓 등록한 식당은 메뉴판 사진을 읽는 동안 열어 보면 사진 메뉴가 뒤늦게 붙는다.
 const CACHE_MAX = 500;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 // 판정 중(llmPending) 응답 — 클라이언트 3초 폴링을 같은 계산 없이 받는다. 백그라운드가 끝나면 바로 지운다.
@@ -52,12 +57,26 @@ const BACKGROUND_CHAINS = 2;
 const BACKGROUND_QUEUE = 16;
 const defaultBackgroundGate = new AsyncGate(BACKGROUND_CHAINS, { maxQueue: BACKGROUND_QUEUE });
 
+interface Remembered {
+  /** 판정한 메뉴명 전부 — 지금 메뉴명과 다르면 버린다. */
+  names: string;
+  result: RestaurantMenuNutritionType;
+}
+
+export interface PlaceMenuNames {
+  placeName: string;
+  /** 등록 메뉴 다음에 메뉴판 사진에서 찾은 메뉴 — 상세 응답과 같은 문자열. */
+  names: string[];
+}
+
 export interface MenuNutritionServiceDeps {
   prisma: PrismaClient;
   /** 테스트용 — 주면 Prisma 인덱스 대신 이 엔진으로 판정한다. */
   engine?: MenuNutritionEngine;
-  /** placeId 의 공개 메뉴명(상세 응답과 같은 문자열). 식당이 없으면 null. */
-  loadMenuNames: (placeId: string) => Promise<string[] | null>;
+  /** placeId 의 식당 이름과 공개 메뉴명. 식당이 없으면 null. */
+  loadMenuNames: (placeId: string) => Promise<PlaceMenuNames | null>;
+  /** 프랜차이즈 제공 영양정보·조각 수 규칙. 없으면 엔진부터. */
+  menuServing?: Pick<MenuServingResolver, 'resolveMenu'>;
   /** 없으면 규칙 매칭만. */
   llm?: Pick<MenuLlmMatchService, 'lookupCached' | 'matchMany'>;
   /** 없으면 웹 추정 생략. llm 이 있어야 의미가 있다(질의어를 LLM 표준명에서 받는다). */
@@ -80,6 +99,13 @@ export const webQueryFor = (menuName: string, canonical: string | null): string 
   return parsed.isSet || !parsed.cleaned ? null : parsed.cleaned;
 };
 
+// 이름만으로 AI·웹에 물어도 되는 메뉴인지 — 소스·사리·추가처럼 양을 모르는 것은 비워 둔다(식단과 같은 규칙).
+const canEstimate = (menuName: string): boolean =>
+  isEstimableMenu(menuName) && isAskableName(parseMenuName(menuName).cleaned || menuName);
+
+// 구성을 알 수 없는 묶음 — AI 가 이름의 음식 하나로 풀어 버린다('징거통다리 박스' → 닭다리튀김).
+const UNKNOWN_BUNDLE = /박스\s*(?:[(（][^)）]*[)）])?$/u;
+
 type Resolver = Pick<MenuNutritionResolver, 'resolveMany' | 'resolve'>;
 
 interface SetDraft {
@@ -88,12 +114,59 @@ interface SetDraft {
   estimated: boolean;
 }
 
+// 업체 규칙으로 푼 메뉴 → 응답 항목. 음식이 여럿이면(버거 세트) 구성별로, 전부 알 때만 합계.
+const servedItem = (
+  name: string,
+  foods: MenuServingFood[],
+  resolved: ReadonlyMap<string, MenuKcalResult>,
+): RestaurantMenuKcalItemType => {
+  if (foods.length === 1 && foods[0]!.nutrition) {
+    const n = foods[0]!.nutrition;
+    const kcal = Math.round(n.kcal ?? 0);
+    const base = { name, matchedBy: 'brand' as const };
+    if (n.typicalG) {
+      return {
+        ...base,
+        basis: 'per_100g',
+        kcal: Math.round((kcal * 100) / n.typicalG),
+        foodName: foods[0]!.name,
+        nutritionFrom: n.nutritionFrom,
+        portion: { grams: Math.round(n.typicalG), kcal, basis: 'typical' },
+      };
+    }
+    // 업체가 준 값은 근거 문구를 음식 이름 자리에 — 추정이면 무엇으로 추정했는지를 따로.
+    return n.basis === 'direct'
+      ? { ...base, basis: 'per_serving', kcal, foodName: n.nutritionFrom ?? foods[0]!.name, nutritionFrom: null }
+      : { ...base, basis: 'per_serving', kcal, foodName: foods[0]!.name, nutritionFrom: n.nutritionFrom };
+  }
+  const parts = foods.flatMap((food): RestaurantMenuKcalPartType[] => {
+    if (food.nutrition) {
+      return food.nutrition.kcal === null
+        ? []
+        : [{ name: food.name, basis: 'per_serving', kcal: Math.round(food.nutrition.kcal), foodName: food.nutrition.nutritionFrom ?? food.name }];
+    }
+    const r = resolved.get(food.name);
+    const kcal = r?.basis === 'per_serving' ? r.kcal : (r?.portion?.kcal ?? null);
+    return kcal === null || !r?.foodName ? [] : [{ name: food.name, basis: 'per_serving', kcal, foodName: r.foodName }];
+  });
+  return {
+    name,
+    basis: 'components',
+    kcal: parts.length === foods.length ? parts.reduce((sum, p) => sum + p.kcal, 0) : null,
+    foodName: name,
+    matchedBy: 'set',
+    nutritionFrom: null,
+    parts,
+    partsTotal: foods.length,
+  };
+};
+
 export class MenuNutritionService {
-  private readonly cache = new LRUCache<string, RestaurantMenuNutritionType>({
+  private readonly cache = new LRUCache<string, Remembered>({
     max: CACHE_MAX,
     ttl: CACHE_TTL_MS,
   });
-  private readonly pendingCache = new LRUCache<string, RestaurantMenuNutritionType>({
+  private readonly pendingCache = new LRUCache<string, Remembered>({
     max: CACHE_MAX,
     ttl: PENDING_TTL_MS,
   });
@@ -115,15 +188,26 @@ export class MenuNutritionService {
   }
 
   async forPlace(placeId: string): Promise<RestaurantMenuNutritionType | null> {
-    const hit = this.cache.get(placeId) ?? this.pendingCache.get(placeId);
-    if (hit) return hit;
-
-    const names = await this.deps.loadMenuNames(placeId);
-    if (names === null) return null;
-    const unique = [...new Set(names.map((n) => n.trim()).filter((n) => n.length > 0))].slice(0, MAX_MENU_NAMES);
-    const resolved = await this.resolver.resolveMany(unique);
+    const place = await this.deps.loadMenuNames(placeId);
+    if (place === null) return null;
+    const unique = [...new Set(place.names.map((n) => n.trim()).filter((n) => n.length > 0))].slice(0, MAX_MENU_NAMES);
+    const nameKey = JSON.stringify([place.placeName, unique]);
+    for (const hit of [this.cache.get(placeId), this.pendingCache.get(placeId)]) {
+      if (hit?.names === nameKey) return hit.result;
+    }
 
     const items: RestaurantMenuKcalItemType[] = [];
+    const served = new Map<string, MenuServingFood[]>();
+    for (const name of unique) {
+      const foods = this.deps.menuServing?.resolveMenu(name, place.placeName, DEFAULT_LEXICON);
+      if (foods) served.set(name, foods);
+    }
+    // 업체 세트의 콜라처럼 카탈로그에서 찾을 음식도 함께 판정한다.
+    const servedCatalogNames = [...served.values()].flat().flatMap((f) => (f.nutrition ? [] : [f.name]));
+    const resolved = await this.resolver.resolveMany([
+      ...new Set([...unique.filter((n) => !served.has(n)), ...servedCatalogNames]),
+    ]);
+    for (const [name, foods] of served) items.push(servedItem(name, foods, resolved));
     // 규칙이 못 잡은 이름(LLM 후보) — 메뉴명과 세트 구성요소 이름 모두.
     const unresolved = new Set<string>();
     const sets: SetDraft[] = [];
@@ -133,9 +217,20 @@ export class MenuNutritionService {
     const singleMains = new Map<string, string>();
 
     for (const name of unique) {
-      const r = resolved.get(name);
+      const r = served.has(name) ? undefined : resolved.get(name);
       if (!r) continue;
-      if (r.basis && r.kcal !== null && r.foodName && r.matchedBy) {
+      if (r.kcalPer100g !== null && r.foodName && r.matchedBy && isDipSauce(r.foodName)) {
+        // 곁들인 소스는 한 종지(식단과 같은 양) — 카탈로그 행은 요리에 부은 양이다.
+        items.push({
+          name,
+          basis: 'per_100g',
+          kcal: Math.round(r.kcalPer100g),
+          foodName: r.foodName,
+          matchedBy: r.matchedBy,
+          nutritionFrom: r.nutritionFrom,
+          portion: { grams: DIP_SAUCE_G, kcal: Math.round((r.kcalPer100g * DIP_SAUCE_G) / 100), basis: 'typical' },
+        });
+      } else if (r.basis && r.kcal !== null && r.foodName && r.matchedBy) {
         items.push({
           name,
           basis: r.basis,
@@ -148,14 +243,14 @@ export class MenuNutritionService {
       } else if (r.reason === 'set') {
         if (r.components.length >= 2) {
           sets.push({ name, components: r.components, estimated: false });
-          for (const c of r.components) if (!c.basis) unresolved.add(c.name);
-        } else {
+          for (const c of r.components) if (!c.basis && isAskableName(c.name)) unresolved.add(c.name);
+        } else if (!UNKNOWN_BUNDLE.test(name)) {
           opaqueSets.push(name);
         }
       } else if (r.reason === 'no_match' || r.reason === 'fuzzy_rejected' || r.reason === 'no_kcal') {
         // no_kcal = 카탈로그에 이름은 있는데 영양이 빈 행(외식 메뉴 어휘)에서 끝남 — 예전엔 여기서 멈춰 운영 사본 메뉴 이름의
         // 23.5%(1,426종: 칠리새우·청국장·후라이드치킨·편육…)가 칼로리를 못 받았다. LLM·웹 단계로 보낸다(2026-11-08).
-        unresolved.add(name);
+        if (canEstimate(name)) unresolved.add(name);
       }
     }
 
@@ -306,8 +401,7 @@ export class MenuNutritionService {
 
     const result: RestaurantMenuNutritionType = { placeId, items, notice: MENU_NUTRITION_NOTICE, llmPending: pending };
     // 판정 중인 결과는 10분 캐시에 넣지 않는다 — 30초짜리에만 두고 백그라운드가 끝나면 지워 다음 조회가 다시 읽는다.
-    if (pending) this.pendingCache.set(placeId, result);
-    else this.cache.set(placeId, result);
+    (pending ? this.pendingCache : this.cache).set(placeId, { names: nameKey, result });
     return result;
   }
 

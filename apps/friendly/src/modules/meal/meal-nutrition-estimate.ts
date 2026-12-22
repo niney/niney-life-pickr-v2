@@ -4,6 +4,7 @@ import { mealPortionFactor } from '@repo/utils';
 import { AsyncGate } from '../../lib/async-gate.js';
 import { normalizeTerm } from '../../lib/text.js';
 import type { Lexicon } from '../food/engine/index.js';
+import { isAskableName } from '../food/menu-ask-rules.js';
 import type { FoodService } from '../food/food.service.js';
 import { kcalPer100gOf, mealServingNutrition, portionForName, type MealServingNutrition } from '../food/food-serving.js';
 import type { FoodWebEstimateService, WebEstimateHit } from '../food/food-web-estimate.service.js';
@@ -55,21 +56,6 @@ const isEstimableName = (name: string): boolean => {
   const norm = normalizeTerm(name);
   return norm.length >= MIN_NAME_LENGTH && name.trim().length <= MAX_NAME_LENGTH;
 };
-
-// AI·웹에 묻지 않는 이름 — 양이나 구성을 이름으로 알 수 없어, 물으면 이름에 든 음식 한 그릇으로 답한다(2026-12-22 실측:
-// 시즈닝 한 봉지 → 닭튀김 903kcal, 칼국수사리 → 칼국수 539kcal, 대게 세트 → 113kcal). 비워 두는 편이 낫다.
-//   - 곁들이: 소스·시즈닝·사리·토핑·추가·변경·반입
-//   - 묶음: 세트·박스·콤보·코스
-//   - 양이 다른 것: 꼬치 하나(삼겹꼬치 → 삼겹살구이 934kcal), 잔·병으로 파는 술, 무알코올 맥주(→ 맥주 200kcal)
-const NOT_ASKABLE =
-  /(?:소스|시즈닝|파우더|드레싱|사리|토핑|추가|추가주문|변경|반입|리필|세트|셋트|박스|콤보|코스|꼬치|잔술)\s*[A-Za-z0-9]?$|^추가\s|(?:세트|셋트|추가)\s|(?:무|논)알[콜코]|\b(?:glass|bottle)\b/iu;
-export const isAskableName = (name: string): boolean => !NOT_ASKABLE.test(name.trim());
-
-// 메뉴명으로만 알 수 있는 것 — 기록 이름은 기호와 조각 수를 뗀 것이라 이름만 보고 추정하면 틀린다.
-//   - '+'·'&' 로 여럿을 묶은 메뉴('탄산음료+감자튀김' → 탄산음료 64kcal). 괄호 속의 것('모둠찜(굴+조개)')은 재료 설명이라 괜찮다.
-//   - 조각 수를 적은 메뉴('너겟 4조각' → 너겟 1인분 200g 436kcal). 한 조각의 무게를 아는 것은 brand-food 가 먼저 정한다.
-export const isEstimableMenu = (menuName: string): boolean =>
-  !/[+＋&＆]/u.test(menuName.replace(/[(（[][^)）\]]*[)）\]]/gu, ' ')) && !/\d\s*(?:조각|피스)/u.test(menuName);
 
 const round = (v: number | null, digits: number): number | null => (v === null ? null : Number(v.toFixed(digits)));
 

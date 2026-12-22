@@ -49,7 +49,8 @@ import { normalizeTerm } from '../../lib/text.js';
 import { FoodService } from '../food/food.service.js';
 import type { MenuServingResolver } from '../food/brand-food.js';
 import { mealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
-import { isEstimableMenu, type MealNutritionEstimator } from './meal-nutrition-estimate.js';
+import { isEstimableMenu } from '../food/menu-ask-rules.js';
+import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
 import {
   findMealRecommendationCandidate,
@@ -530,8 +531,10 @@ export class MealService {
       let fallbackMatch: Awaited<ReturnType<FoodService['matchFood']>> = null;
       if (!foodId || !dishType || !mainIngredient || !cuisine || !catalogRow) {
         const matched = await this.food.matchFood(name);
-        // 업체 메뉴는 이름이 비슷할 뿐인 카탈로그 음식에 잇지 않는다('트위스터' → 다른 샌드위치).
-        const match = served && matched?.matchedBy === 'fuzzy' ? null : matched;
+        // 이름이 비슷할 뿐인 카탈로그 음식에 잇지 않는 것 — 업체 메뉴('트위스터' → 다른 샌드위치)와 여럿을 묶은 메뉴
+        // ('탄산음료+감자튀김' → 탄산음료).
+        const loose = served !== null || (!!item.menuName && !isEstimableMenu(item.menuName));
+        const match = loose && matched?.matchedBy === 'fuzzy' ? null : matched;
         fallbackMatch = match;
         if (match) {
           foodId = foodId ?? match.foodId;
