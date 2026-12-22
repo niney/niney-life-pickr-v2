@@ -24,6 +24,7 @@ import {
   type MealDataBackupType,
   type MealDataExportType,
   type MealEntryType,
+  type MealExtrasResultType,
   type MealNutritionAdviceType,
   type MealNutritionAnalysisType,
   type MealPreferenceType,
@@ -181,6 +182,12 @@ export const mealApi = {
     const qs = params.toString();
     return apiFetch<FrequentMealItemsResultType>(`${Routes.Meal.frequentItems}${qs ? `?${qs}` : ''}`);
   },
+
+  // 같이 먹은 것 묻기 — 그날 이미 아는 것(우유·과일)과 칩으로 낼 음식. exclude 는 고치는 중인 기록.
+  extras: (date: string, exclude?: string | null) =>
+    apiFetch<MealExtrasResultType>(
+      `${Routes.Meal.extras}?${new URLSearchParams({ date, ...(exclude ? { exclude } : {}) }).toString()}`,
+    ),
 
   // 식당 메뉴에서 넣기 — 기록에 정한 식당의 등록 메뉴를 넣을 음식(표준명·분류·1인분 열량)으로 받는다.
   placeMenus: (placeId: string) =>

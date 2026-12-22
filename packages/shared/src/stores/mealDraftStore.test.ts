@@ -917,8 +917,9 @@ describe('meal draft 시작 도우미', () => {
   });
 
   it('수정 draft 는 기록 id·사진·인식 계보를 그대로 싣고 사용자 확인값으로 표시한다', () => {
-    useMealDraftStore.getState().start(mealDraftInitFromEntry(savedEntry()));
+    useMealDraftStore.getState().start(mealDraftInitFromEntry({ ...savedEntry(), noExtras: ['side', 'dairy'] }));
     const s = useMealDraftStore.getState();
+    expect(s.noExtras).toEqual(['side', 'dairy']);
     expect(s.entryId).toBe('entry-1');
     expect(s.memo).toBe('팀 점심');
     expect(s.photos).toEqual([{ token: 'photo-token-1', localUri: null }]);
@@ -942,8 +943,10 @@ describe('meal draft 시작 도우미', () => {
 
   it('다시 기록 draft 는 지금 시각의 새 기록이고 사진·메모·인식 신뢰도를 빼고 출처를 카탈로그로 바꾼다', () => {
     const now = new Date(2026, 8, 29, 19, 5);
-    useMealDraftStore.getState().start(mealDraftInitForRepeat(savedEntry(), now));
+    useMealDraftStore.getState().start(mealDraftInitForRepeat({ ...savedEntry(), noExtras: ['side', 'dairy'] }, now));
     const s = useMealDraftStore.getState();
+    // 새 끼니의 반찬·그날 우유는 다시 묻는다.
+    expect(s.noExtras).toEqual([]);
     expect(s.entryId).toBeNull();
     expect(s.eatenAt).toBe(now.toISOString());
     expect(s.eatenDate).toBe('2026-09-29');

@@ -1,7 +1,13 @@
-import type { FrequentMealItemType, MealEntryType, MealSlotType } from '@repo/api-contract';
+import type {
+  FrequentMealItemType,
+  MealEntryType,
+  MealExtraKindType,
+  MealSlotType,
+} from '@repo/api-contract';
 import {
   emptyMealItem,
   mealDraftInitFromEntry,
+  mealDraftNoExtras,
   mealItemNameKey,
   useMealDraftStore,
   type MealDraftItem,
@@ -98,6 +104,7 @@ interface DraftFields {
   memo?: string;
   photos?: MealDraftPhoto[];
   items?: MealDraftItem[];
+  noExtras?: MealExtraKindType[];
 }
 
 // 저장에 실리는 값만 — 분 단위 시각(시각 입력은 초를 0 으로 맞춘다), 이름 있는 음식의 이름·연결·양·주식 여부.
@@ -120,6 +127,8 @@ const signature = (d: DraftFields): string =>
         item.servings ?? null,
         item.isMain,
       ]),
+    // '같이 먹은 것'의 '없음' — 저장에 실리는 답만(누른 차례는 상관없다).
+    mealDraftNoExtras({ items: d.items ?? [], noExtras: d.noExtras ?? [] }),
   ]);
 
 /** 고치던 기록에 저장하지 않은 내용이 있는가(서버 기록과 비교). */

@@ -38,7 +38,7 @@ import {
   supplementAllowed,
   upperLimitText,
 } from './meal-nutrition.prompts.js';
-import { MealNutritionService } from './meal-nutrition.service.js';
+import { MealNutritionService, SPARSE_ENERGY_RATIO } from './meal-nutrition.service.js';
 
 // 영양제 조언 — 영양소 점검(결정적)이 고른 '조언 대상'만 텍스트 LLM(meal-supplement, 기본 kimi-k3)이 풀어 쓴다.
 // 모델 문장은 검사한다: 후보 밖 영양소·한자·질병 효능(치료·예방)·프롬프트에 없는 용량 숫자가 있으면 그 칸만 서버 문장으로
@@ -516,8 +516,15 @@ export const fallbackSummary = (
     );
   }
   const supplements = candidates.filter(supplementAllowed).length;
+  // 곁들인 것까지 답한 기록인데도 열량이 적으면 영양소보다 먹는 양이 먼저다(모델도 [주의]를 보고 같은 말을 한다).
+  const { percent } = analysis.energy;
+  const eatMore =
+    percent !== null && percent < SPARSE_ENERGY_RATIO * 100
+      ? ` 기록된 열량이 하루 필요량의 ${percent}%라 먹는 양부터 늘리는 게 먼저예요.`
+      : '';
   return (
     `최근 ${analysis.days}일 중 ${analysis.analyzedDays}일 기록으로 보면 ${candidates.map((n) => n.label).join('·')} 쪽이 모자라요.` +
+    eatMore +
     (supplements > 0
       ? ' 음식으로 먼저 채워 보고, 어렵다면 영양제를 참고하세요.'
       : ' 음식으로 채워 보세요.') +

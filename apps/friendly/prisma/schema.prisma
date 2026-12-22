@@ -2033,6 +2033,9 @@ model MealEntry {
   originRecommendationId String?
   // 인식 원본 JSON {model, version, dishes[]} — 확정 후에도 보존(품질 측정).
   recognitionJson        String?
+  // '같이 먹은 것' 묻기의 '없음' 답 JSON 배열(side|dairy|fruit, 2026-12-22) — 안 적은 것과 안 먹은 것을 가른다. side 는 이
+  // 끼니의 반찬, dairy·fruit 는 그날(eatenDate) 우유·과일. 답한 적 없으면 null.
+  noExtrasJson           String?
   // 사진만 정리한 기록은 텍스트를 유지하면서 그 사실을 명시한다.
   photoPurgedAt          DateTime?
   createdAt              DateTime  @default(now())

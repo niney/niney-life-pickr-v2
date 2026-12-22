@@ -452,6 +452,10 @@ html.dark:has(.meal-app) {
     border-left: 3px solid var(--foreground);
   }
   .meal-note-action { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+  /* 같이 먹은 것 묻기 — 저장 전에 반찬·우유·과일을 한 줄씩 */
+  .meal-extras { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.85rem; background: var(--muted); border-radius: 6px; }
+  .meal-extras-title { margin-bottom: 0.45rem; font-size: 0.875rem; font-weight: 800; }
+  .meal-sec > .meal-extras { margin-top: 1rem; }
   .meal-foot-error { flex-basis: 100%; font-size: 0.875rem; font-weight: 600; color: var(--meal-over); }
   @media (min-width: 48rem) { .meal-foot-error { flex-basis: auto; margin-right: auto; } }
 

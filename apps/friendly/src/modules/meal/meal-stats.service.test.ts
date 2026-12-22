@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MealItemSource, MealPortion, MealSlot, MealType } from '@repo/api-contract';
-import { MEAL_ITEM_SOURCES, MEAL_PORTIONS, MEAL_SLOTS, MEAL_TYPES, guessMealSlotFromHour } from '@repo/utils';
+import { MealExtraKind, MealItemSource, MealPortion, MealSlot, MealType } from '@repo/api-contract';
+import {
+  MEAL_EXTRA_KINDS,
+  MEAL_ITEM_SOURCES,
+  MEAL_PORTIONS,
+  MEAL_SLOTS,
+  MEAL_TYPES,
+  guessMealSlotFromHour,
+} from '@repo/utils';
 import { computeMealStats, type StatEntryRow } from './meal-stats.service.js';
 
 // 통계는 순수 함수 — DB 없이 검증한다.
@@ -18,11 +25,12 @@ const item = (
 });
 
 describe('meal 계약 ↔ @repo/utils 키 목록 동기화', () => {
-  it('slot/type/portion/itemSource 키와 순서가 같다', () => {
+  it('slot/type/portion/itemSource/extra 키와 순서가 같다', () => {
     expect(MealSlot.options).toEqual([...MEAL_SLOTS]);
     expect(MealType.options).toEqual([...MEAL_TYPES]);
     expect(MealPortion.options).toEqual([...MEAL_PORTIONS]);
     expect(MealItemSource.options).toEqual([...MEAL_ITEM_SOURCES]);
+    expect(MealExtraKind.options).toEqual([...MEAL_EXTRA_KINDS]);
   });
   it('끼니 추정 경계', () => {
     expect(guessMealSlotFromHour(7)).toBe('breakfast');

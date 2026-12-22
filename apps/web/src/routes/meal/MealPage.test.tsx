@@ -2104,6 +2104,7 @@ describe('MealPage — 영양 탭', () => {
     const sparse = {
       ...analysis(14),
       energy: { intakePerDay: 969, requirement: 1900, percent: 51, sparse: true },
+      extrasKnownDays: 2,
       notes: [lead, '열량을 모르는 음식 5개(소고기·뷔페 등)는 점검에서 빠졌어요.'],
       nutrients: [nutrient({ tentative: true, note: '같은 음식으로 양만 늘려도 기준의 63%쯤이에요.' })],
     };
@@ -2128,6 +2129,10 @@ describe('MealPage — 영양 탭', () => {
     // 판정을 읽는 법인 첫 안내만 굵게.
     expect(screen.getByText(lead)).toHaveClass('font-semibold');
     expect(screen.getByText(/열량을 모르는 음식 5개/)).not.toHaveClass('font-semibold');
+    // 무엇을 하면 분명해지는지 — 9일의 70% 는 7일.
+    expect(
+      screen.getByText('반찬·우유·과일까지 답한 날은 9일 중 2일이에요. 7일쯤 되면 진짜 부족인지 분명하게 말할 수 있어요.'),
+    ).toBeInTheDocument();
 
     expect(await screen.findByText(/얼마나 모자란지는 계산하지 않았어요/)).toBeInTheDocument();
     expect(screen.getByText('두부·우유를 곁들여 보세요.')).toBeInTheDocument();

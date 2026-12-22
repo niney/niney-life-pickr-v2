@@ -47,6 +47,10 @@ export type MealPortionSourceType = z.infer<typeof MealPortionSource>;
 export const MealNutritionBasis = z.enum(['direct', 'donor_estimate', 'typical_portion', 'missing']);
 export type MealNutritionBasisType = z.infer<typeof MealNutritionBasis>;
 
+// 같이 먹은 것(2026-12-22) — side 반찬(끼니마다) · dairy 우유·유제품 · fruit 과일(둘은 하루에 한 번). 규칙은 @repo/utils mealExtras.
+export const MealExtraKind = z.enum(['side', 'dairy', 'fruit']);
+export type MealExtraKindType = z.infer<typeof MealExtraKind>;
+
 // 'YYYY-MM-DD' — 사용자 로컬 날짜. 달력·통계의 그룹 키(서버는 형식만 검증).
 const DateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD 형식이어야 합니다');
 const MonthString = z.string().regex(/^\d{4}-\d{2}$/, 'YYYY-MM 형식이어야 합니다');
@@ -262,6 +266,28 @@ export type FrequentMealItemType = z.infer<typeof FrequentMealItem>;
 export const FrequentMealItemsResult = z.object({ items: z.array(FrequentMealItem) });
 export type FrequentMealItemsResultType = z.infer<typeof FrequentMealItemsResult>;
 
+// 같이 먹은 것 묻기(2026-12-22) — 손으로 적은 끼니는 반찬·우유·과일이 빠지기 쉬워, 저장 전에 한 번 묻는다. 먹은 것은 누르면 항목이
+// 되고, 안 먹었으면 '없음'이 기록(MealEntry.noExtras)에 남아 영양소 점검이 '안 적은 것'과 '안 먹은 것'을 가른다.
+export const MealExtrasQuery = z.object({
+  date: DateString,
+  // 고치는 중인 기록 — 그날 이미 아는 것을 셀 때 뺀다(제 답을 '이미 앎'으로 보지 않게).
+  exclude: z.string().trim().min(1).max(64).optional(),
+});
+export type MealExtrasQueryType = z.infer<typeof MealExtrasQuery>;
+
+export const MealExtrasResult = z.object({
+  date: DateString,
+  // 그날 다른 기록으로 이미 아는 것(dairy·fruit) — 그 음식이 있거나 '없음'이라고 답했다. 다시 묻지 않는다.
+  known: z.array(MealExtraKind),
+  // 칩으로 낼 음식 — 내가 자주 곁들인 것이 먼저, 나머지는 흔한 것(과일은 제철). 모두 곁들임(isMain=false)으로 들어간다.
+  choices: z.object({
+    side: z.array(FrequentMealItem),
+    dairy: z.array(FrequentMealItem),
+    fruit: z.array(FrequentMealItem),
+  }),
+});
+export type MealExtrasResultType = z.infer<typeof MealExtrasResult>;
+
 export const MealItemInput = z.object({
   name: z.string().trim().min(1).max(60),
   foodId: z.string().max(64).nullable().optional(),
@@ -364,6 +390,9 @@ export const MealEntry = z.object({
   source: MealEntrySource,
   // 추천에서 시작한 기록이면 원본 추천 id. 추천 이력이 정리돼도 출처 분석을 위해 스냅샷으로 남긴다.
   originRecommendationId: z.string().nullable(),
+  // '같이 먹은 것'에 '없음'이라고 답한 종류 — side 는 이 끼니의 반찬, dairy·fruit 는 그날(eatenDate)의 우유·과일. 빈 목록은 답하지 않은
+  // 것이지 안 먹었다는 뜻이 아니다. 그 종류의 음식이 이 기록에 있으면 서버가 뺀다.
+  noExtras: z.array(MealExtraKind).optional(),
   items: z.array(MealItem),
   photos: z.array(MealPhoto),
   // 인식 원본(모델·버전·후보)을 확정 후에도 보존 — 인식 품질 측정용. 목록에선 생략(null).
@@ -386,6 +415,8 @@ export const CreateMealEntryInput = z.object({
   source: MealEntrySource.default('manual'),
   // 실제 추천 소유자·후보 검증은 서버가 수행한다.
   originRecommendationId: z.string().trim().min(1).max(64).nullable().optional(),
+  // '같이 먹은 것'에 '없음'이라고 답한 종류(MealEntry.noExtras). 수정할 때 보내지 않으면 그대로 둔다.
+  noExtras: z.array(MealExtraKind).max(MealExtraKind.options.length).optional(),
   items: z.array(MealItemInput).min(1).max(MEAL_MAX_ITEMS_PER_ENTRY),
   // 업로드로 받은 사진 토큰(순서 = 표시 순서).
   photoTokens: MealPhotoTokenList.default([]),
@@ -849,6 +880,9 @@ export const MealNutritionAnalysis = z.object({
   days: z.number().int(),
   // 두 끼 이상 기록한 날 — 평균은 이 날들로만 낸다(한 끼만 적은 날이 부족해 보이지 않게).
   analyzedDays: z.number().int(),
+  // 그중 반찬·우유·과일까지 아는 날(먹었거나 '없음'이라고 답함) — 이런 날이 70% 를 넘으면 기록 열량이 적어도 '안 적은 것이 있을지
+  // 모른다'고 보지 않는다(energy.sparse 가 꺼진다). 옛 스냅샷에는 없어 기본 0(2026-12-22).
+  extrasKnownDays: z.number().int().default(0),
   mealCount: z.number().int(),
   profile: z.object({
     sex: MealSex.nullable(),
@@ -860,7 +894,8 @@ export const MealNutritionAnalysis = z.object({
     requirement: z.number(),
     percent: z.number().nullable(),
     // 기록 열량이 필요량의 60% 아래 — 누워만 있어도 쓰는 열량 수준이라 먹은 것이 다 적힌 기록으로 보기 어렵다. 부족을 단정하지
-    // 않고(nutrients[].tentative) 영양제 조언도 모자란 양을 말하지 않는다. 옛 스냅샷에는 없어 기본 false(2026-12-22).
+    // 않고(nutrients[].tentative) 영양제 조언도 모자란 양을 말하지 않는다. 곁들인 것까지 아는 날이 대부분이면(extrasKnownDays) 정말
+    // 그만큼 먹은 것으로 보고 false 다. 옛 스냅샷에는 없어 기본 false(2026-12-22).
     sparse: z.boolean().default(false),
   }),
   // 열량 기준 영양 정보(비타민·무기질) 보유 비율(0~1).

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  type LayoutChangeEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -26,6 +27,7 @@ import {
   isMealDraftIdentityCurrent,
   linkRecognizedToPlaceMenus,
   MEAL_DRAFT_MAX_PHOTOS,
+  mealDraftNoExtras,
   mealItemNameKey,
   runMealDraftPhotoFlushSingleFlight,
   runMealDraftSaveSingleFlight,
@@ -57,6 +59,7 @@ import {
   type MealType,
 } from '@repo/utils';
 import { Note } from '~/components/common/Cards';
+import { MealExtras } from './MealExtras';
 import { MealFoodSheet, type MealFoodSheetMode } from './MealFoodSheet';
 import { MealItemRow } from './MealItemRow';
 import { MealPhotoThumb } from './MealPhotoThumb';
@@ -88,6 +91,9 @@ const timeLabel = (iso: string): string => {
   const d = new Date(iso);
   return `${`${d.getHours()}`.padStart(2, '0')}:${`${d.getMinutes()}`.padStart(2, '0')}`;
 };
+
+// '같이 먹은 것' 칩을 누른 뒤 음식 줄 높이가 바뀌기까지 기다리는 시간.
+const EXTRA_TAP_WINDOW_MS = 500;
 
 export const MealEntryEditor = ({
   entryId,
@@ -142,6 +148,11 @@ export const MealEntryEditor = ({
     promise: Promise<void>;
   } | null>(null);
   const mountedRef = useRef(true);
+  // '같이 먹은 것' 칩을 누르면 음식 줄이 그 위에 생겨 칩이 밀린다 — 이어서 누를 수 있게 늘어난 만큼 화면을 옮긴다(웹과 같이).
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollYRef = useRef(0);
+  const itemListHeightRef = useRef(0);
+  const extraTappedAtRef = useRef(0);
   const totalPhotoCount = draft.photos.length + draft.pendingPhotos.length;
 
   useEffect(
@@ -616,6 +627,16 @@ export const MealEntryEditor = ({
     draft.setField('slot', guessMealSlot(now));
   };
 
+  const onItemListLayout = (event: LayoutChangeEvent) => {
+    const { height } = event.nativeEvent.layout;
+    const grown = height - itemListHeightRef.current;
+    itemListHeightRef.current = height;
+    // 칩을 누른 직후에 바뀐 높이만 — 다른 이유(음식 찾기·줄 지우기)로 바뀐 것은 옮기지 않는다.
+    if (Date.now() - extraTappedAtRef.current > EXTRA_TAP_WINDOW_MS) return;
+    extraTappedAtRef.current = 0;
+    scrollRef.current?.scrollTo({ y: scrollYRef.current + grown, animated: false });
+  };
+
   const items = draft.items.filter((it) => it.name.trim().length > 0);
   const busy = uploading !== null || upload.isPending || recognize.isPending;
   const actionBusy = busy || create.isPending || update.isPending;
@@ -649,6 +670,7 @@ export const MealEntryEditor = ({
       placeName: current.placeName,
       memo: current.memo.trim() ? current.memo.trim() : null,
       items: currentItems.map(draftItemToInput),
+      noExtras: mealDraftNoExtras(current),
       photoTokens: current.photos.map((p) => p.token),
     };
     try {
@@ -702,6 +724,11 @@ export const MealEntryEditor = ({
       keyboardVerticalOffset={90}
     >
       <ScrollView
+        ref={scrollRef}
+        onScroll={(event) => {
+          scrollYRef.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         style={{ flex: 1, backgroundColor: theme.colors.bgGrouped }}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 96 }]}
         keyboardShouldPersistTaps="handled"
@@ -845,7 +872,7 @@ export const MealEntryEditor = ({
           {draft.items.length === 0 ? (
             <Text style={styles.emptyText}>사진을 넣거나 직접 추가해 주세요.</Text>
           ) : (
-            <View style={styles.itemList}>
+            <View style={styles.itemList} onLayout={onItemListLayout}>
               {draft.items.map((item) => (
                 <MealItemRow
                   key={item.clientId}
@@ -874,6 +901,11 @@ export const MealEntryEditor = ({
               </Text>
             </Pressable>
           ) : null}
+          <MealExtras
+            onItemsChange={() => {
+              extraTappedAtRef.current = Date.now();
+            }}
+          />
         </MealSection>
 
         {/* 언제 */}

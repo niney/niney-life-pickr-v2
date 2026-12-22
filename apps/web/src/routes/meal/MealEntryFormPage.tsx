@@ -9,6 +9,7 @@ import {
   getMealDraftIdentity,
   isMealDraftIdentityCurrent,
   mealDraftInitFromEntry,
+  mealDraftNoExtras,
   mealItemNameKey,
   runMealDraftSaveSingleFlight,
   useCreateMealEntry,
@@ -32,6 +33,7 @@ import {
 import { ConfirmDialog } from '~/components/ui/confirm-dialog';
 import { useMediaQuery } from '~/lib/useMediaQuery';
 import { cn } from '~/lib/utils';
+import { MealExtras } from './MealExtras';
 import { MealFoodSheet, type MealFoodSheetMode } from './MealFoodSheet';
 import { MealItemInputRow } from './MealItemInputRow';
 import { MealPhotoSection } from './MealPhotoSection';
@@ -295,6 +297,7 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
         placeName: current.placeName,
         memo: current.memo.trim() ? current.memo.trim() : null,
         items: items.map(draftItemToInput),
+        noExtras: mealDraftNoExtras(current),
         // 수정도 사진 전체를 보낸다 — 서버는 받은 목록으로 갈아끼우고 빠진 사진을 지운다(draft 가 기존 사진을 들고 연다).
         photoTokens: current.photos.map((photo) => photo.token),
       };
@@ -458,6 +461,8 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
                 </button>
               ) : null}
             </div>
+            {/* 휴대폰은 음식을 넣은 자리 바로 아래에서 묻는다 — 저장 줄이 화면 아래에 늘 있어 맨 끝에 두면 못 보고 저장한다. */}
+            {compact ? <MealExtras /> : null}
             {sheet ? (
               <MealFoodSheet mode={sheet} slot={draft.slot} onClose={() => setSheet(null)} />
             ) : null}
@@ -522,6 +527,10 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
               </Field>
             </div>
           </section>
+
+          {/* 두 단에서는 오른쪽 단에서 묻는다 — 왼쪽에 음식 줄이 늘어도 칩이 밀리지 않는다. 단 맨 끝에 두면 아래 저장 줄에
+              가려 못 보고 저장하고, 맨 위에 두면 날짜를 고르는 중에 날짜 칸이 밀린다. */}
+          {compact ? null : <MealExtras />}
 
           <section className="meal-sec" aria-labelledby="meal-form-how">
             <Heading id="meal-form-how" className="meal-sec-title mb-3">

@@ -14,6 +14,8 @@ import {
   MealDataBackup,
   MealDataExport,
   MealEntry,
+  MealExtrasQuery,
+  MealExtrasResult,
   MealPreference,
   MealPhotoRetentionPreview,
   MealPhotoRetentionQuery,
@@ -193,6 +195,21 @@ const mealRoutes: FastifyPluginAsync = async (app) => {
       response: { 200: FrequentMealItemsResult },
     },
     handler: async (req) => meals.frequentItems(req.user.userId, req.query),
+  });
+
+  // 같이 먹은 것 묻기 — 그날 이미 아는 것과 칩으로 낼 음식.
+  typed.get(Routes.Meal.extras, {
+    onRequest: [app.authenticate],
+    schema: {
+      tags: ['meal'],
+      summary: '같이 먹은 것 묻기 — 그날 이미 아는 것(우유·과일)과 고를 반찬·유제품·과일',
+      description:
+        '기록 저장 전에 "같이 먹은 것이 있나요?"를 물을 때 쓴다. known 은 그날(date) 다른 기록에 그 음식이 있거나 \'없음\'이라고 답한 종류라 다시 묻지 않는다(고치는 중인 기록은 exclude 로 뺀다). choices 는 최근 90일에 두 번 넘게 곁들인 음식이 먼저, 나머지는 흔한 것(과일은 제철)이고 모두 곁들임이다. 먹은 것은 items 에, 안 먹은 것은 기록의 noExtras 에 담아 저장한다 — 영양소 점검이 안 적은 것과 안 먹은 것을 가르는 데 쓴다.',
+      security: [{ bearerAuth: [] }],
+      querystring: MealExtrasQuery,
+      response: { 200: MealExtrasResult },
+    },
+    handler: async (req) => meals.extras(req.user.userId, req.query),
   });
 
   typed.get(Routes.Meal.stats, {

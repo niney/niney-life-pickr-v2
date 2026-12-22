@@ -45,6 +45,7 @@ import {
   toRecommendation,
   toRecommendationEvent,
 } from '../meal-recommendation/meal-recommendation.service.js';
+import { noExtrasToJson } from './meal-extras.js';
 import { mealDataGeneration, mealMutationBarrier } from './meal-mutation-barrier.js';
 import { purgeMealRecognitionDebugDumpsForUser } from './meal-recognition-debug.store.js';
 import type { MealPhotoService } from './meal-photo.service.js';
@@ -1142,6 +1143,8 @@ export class MealDataService {
               originRecommendationId: entry.originRecommendationRef
                 ? (recommendationIds.get(entry.originRecommendationRef) ?? null)
                 : null,
+              // '같이 먹은 것'의 '없음' 답(2026-12-22) — 그 전에 만든 백업에는 없다.
+              noExtrasJson: noExtrasToJson(entry.noExtras ?? []),
               recognitionJson: entry.recognition ? JSON.stringify(entry.recognition) : null,
               photoPurgedAt: entry.photoPurgedAt ? safeDate(entry.photoPurgedAt, 'photoPurgedAt') : null,
               createdAt: safeDate(entry.createdAt, 'createdAt'),

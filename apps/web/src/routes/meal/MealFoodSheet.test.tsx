@@ -193,11 +193,34 @@ describe('음식 찾기 시트 — 휴대폰', () => {
       http.get('/api/v1/meals', () =>
         HttpResponse.json({ items: [recentEntry], nextCursor: null }),
       ),
+      http.get('/api/v1/meals/extras', ({ request }) =>
+        HttpResponse.json({
+          date: new URL(request.url).searchParams.get('date'),
+          known: ['dairy', 'fruit'],
+          choices: { side: [quick({ name: '배추김치', foodId: 'f-kimchi', dishType: 'kimchi' })], dairy: [], fruit: [] },
+        }),
+      ),
     );
   });
   afterEach(() => {
     window.matchMedia = original;
     useMealDraftStore.getState().clear();
+  });
+
+  it('시트에서 국을 넣고 닫으면 음식 줄 바로 아래에서 같이 먹은 반찬을 묻는다', async () => {
+    renderNew();
+    fireEvent.click(await screen.findByRole('button', { name: '음식 찾기' }));
+    const panel = sheet();
+    fireEvent.change(within(panel).getByLabelText('음식 찾기'), { target: { value: '미역국' } });
+    fireEvent.click(await within(panel).findByRole('button', { name: /'미역국' 그대로 넣기/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /완료/ }));
+
+    const extras = await screen.findByRole('region', { name: '같이 먹은 것' });
+    // 저장 줄이 늘 화면 아래에 있어 맨 끝(어떻게 먹었나요 아래)에 두면 못 보고 저장한다.
+    expect(extras.closest('.meal-form-main')).not.toBeNull();
+    fireEvent.click(within(extras).getByRole('button', { name: '배추김치' }));
+    expect(names()).toEqual(['미역국', '배추김치']);
+    expect(useMealDraftStore.getState().items[1]).toMatchObject({ isMain: false, foodId: 'f-kimchi' });
   });
 
   it('빈 줄은 이름 입력칸 대신 음식 찾기 — 자주 먹은 음식은 빈 줄을 채우고, 최근 끼니는 통째로 넣는다', async () => {

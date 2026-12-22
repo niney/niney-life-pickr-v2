@@ -162,6 +162,9 @@ pm2 reload friendly                                                 # 어휘·�
   `pnpm --filter friendly read:naver-menu-boards --rematch`. 이어서 한 번도 안 읽은 사진(2026-10-10 이전 크롤분, 사본 기준 약
   1,050장)을 나눠 읽는다 — `pnpm --filter friendly read:naver-menu-boards --limit=50` 을 되풀이(장당 약 4초, 읽은 것은 건너뛴다.
   ollama 한도를 식단·사주와 같이 쓰므로 한 번에 다 돌리지 않는다).
+- **같이 먹은 것 묻기(2026-12-22)** — 마이그레이션 `20261222180000_meal_no_extras`(`meal_entries` 에 빈 열 하나를 더하는 추가형)가
+  있어 **`./deploy.sh 4`**. 서버 중단은 필요 없다(N). 적재·백필 없음 — 예전 기록은 '답하지 않음'으로 남고, 웹만 먼저 올라가면 묻는 줄이
+  나오지 않을 뿐 기록은 그대로 된다.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다

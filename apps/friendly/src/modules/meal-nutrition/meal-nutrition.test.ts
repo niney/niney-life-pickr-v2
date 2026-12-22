@@ -38,6 +38,7 @@ import {
   textProblem,
 } from './meal-nutrition-advice.service.js';
 import { NOT_MEASURED_NUTRIENTS, NUTRIENT_DEFS } from './meal-nutrition.defs.js';
+import { MealNutritionStatsService } from './meal-nutrition-stats.js';
 import {
   MEAL_NUTRITION_ADVICE_VERSION,
   buildMealNutritionAdviceUserPrompt,
@@ -171,6 +172,13 @@ describe('assessNutrient', () => {
     expect(
       assessNutrient({ ...base, def: def('vitaminC'), intake: 20, ref: vitC, energyRatio: 0.5, produceGap: true }),
     ).toMatchObject({ status: 'low', recordGap: false, tentative: true, supplementCandidate: false });
+  });
+
+  it('곁들인 것까지 아는 기록이면 열량이 적어도 부족이라고 말한다 — 양 탓인 것은 그대로 양 탓', () => {
+    const at = (intake: number) =>
+      assessNutrient({ ...base, def: def('calcium'), intake, ref: calciumRef, energyRatio: 0.5, extrasKnown: true });
+    expect(at(200)).toMatchObject({ status: 'low', recordGap: false, tentative: false, supplementCandidate: true });
+    expect(at(300)).toMatchObject({ status: 'low', recordGap: true, tentative: false });
   });
 
   it('기준에 못 미치면 반올림해도 100% 로 보이지 않고, 섭취량도 기준과 같은 숫자로 보이지 않게 한 자리 더', () => {
@@ -329,6 +337,44 @@ describe('analyzeMealNutrition', () => {
     const half = run(new Map([['2026-09-25', 1]]));
     expect(half.analyzedDays).toBe(3);
     expect(half.insufficientReason).toContain("남은 끼니를 모두 '안 먹음'으로 표시하면 들어가요");
+  });
+
+  it("기록 열량이 적어도 반찬·우유·과일까지 아는 날이 70% 를 넘으면 '기록상'을 떼고 말한다", () => {
+    const run = (knownDays: string[]) =>
+      analyzeMealNutrition({
+        // 두 끼씩 닷새 + 한 끼만 적은 날(평균에 안 든다).
+        items: [...twoMealsPerDay(5), ...meal('2026-09-25', 'only-one')],
+        rowsById: ROWS,
+        profile: profileFrom(null, null, '2026-10-04'),
+        from: '2026-09-21',
+        to: '2026-10-04',
+        days: 14,
+        extrasKnownDates: new Set(knownDays),
+      });
+    // 닷새 가운데 사흘 — 평균에 안 드는 날은 알아도 세지 않는다.
+    const some = run([...days(3), '2026-09-25']);
+    expect(some).toMatchObject({ analyzedDays: 5, extrasKnownDays: 3, energy: { percent: 47, sparse: true } });
+    expect(some.notes[0]).toContain('기록한 음식만 본 결과예요');
+    expect(nutrient(some, 'calcium')).toMatchObject({ status: 'low', tentative: true });
+
+    const known = run(days(4));
+    expect(known).toMatchObject({ analyzedDays: 5, extrasKnownDays: 4, energy: { percent: 47, sparse: false } });
+    expect(nutrient(known, 'calcium')).toMatchObject({ status: 'low', tentative: false, supplementCandidate: true });
+    // 열량이 적다는 말은 한 번만 — 빠진 끼니칸은 묻지 않으니 그것만 남겨 둔다.
+    expect(known.notes[0]).toBe(
+      '반찬·우유·과일까지 답한 기록이에요. 기록된 열량이 하루 필요량의 47%라, 빠진 끼니가 없다면 먹는 양부터 모자란 거예요.',
+    );
+    expect(known.notes.filter((n) => n.includes('기록된 열량이'))).toHaveLength(1);
+    // 조언도 보통 경로 — 모자란 양을 말하고 단정을 막지 않는다.
+    expect(fallbackAdviceItem(nutrient(known, 'calcium')).shortfallPerDay).toBe(440);
+    expect(
+      buildMealNutritionAdviceUserPrompt({ analysis: known, candidates: adviceCandidates(known), sodiumHigh: null }),
+    ).not.toContain('[기록 적음]');
+    expect(adviceVerdict(known)).not.toBe(adviceVerdict(some));
+    // 서버 문장도 먹는 양부터 — 양이 찬 기록에는 붙지 않는다.
+    expect(fallbackSummary(known, adviceCandidates(known))).toContain('모자라요. 기록된 열량이 하루 필요량의 47%라 먹는 양부터');
+    const full = analyze(heartyMeals(5));
+    expect(fallbackSummary(full, adviceCandidates(full))).not.toContain('먹는 양부터');
   });
 
   it('먹은 g = 저장 열량 ÷ 100g당 열량 — 하루 평균과 기준 대비를 낸다', () => {
@@ -843,6 +889,7 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     await seedAuthUsers(app, [
       { id: 'nut-u', role: 'USER' },
       { id: 'nut-few', role: 'USER' },
+      { id: 'nut-extras', role: 'USER' },
       { id: 'nut-route', role: 'USER' },
     ]);
     await upsertFoodSeeds(app.prisma, [
@@ -944,6 +991,7 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     };
     await seedDays('nut-u', '2026-08-22', 5);
     await seedDays('nut-few', '2026-08-22', 2);
+    await seedDays('nut-extras', '2026-08-22', 5);
     await seedDays('nut-route', kstToday(), 5);
   });
 
@@ -970,6 +1018,30 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     allowQuota = true;
   });
 
+
+  it("기록에 남은 '없음' 답을 읽어 영양 탭과 통계가 같은 판정을 낸다", async () => {
+    const nutrition = new MealNutritionService(app.prisma);
+    const stats = new MealNutritionStatsService(app.prisma, nutrition);
+    const flags = async () => {
+      const analysis = await nutrition.analyze('nut-extras', '2026-08-22', 14);
+      const rows = (await stats.nutrients('nut-extras', '2026-08-09', '2026-08-22', '2026-08-22')).rows;
+      const calcium = analysis.nutrients.find((n) => n.key === 'calcium')!;
+      return {
+        known: analysis.extrasKnownDays,
+        sparse: analysis.energy.sparse,
+        tab: calcium.tentative,
+        stats: rows.find((r) => r.key === 'calcium')!.tentative,
+      };
+    };
+    expect(await flags()).toEqual({ known: 0, sparse: true, tab: true, stats: true });
+    // 끼니마다 '반찬 없음', 우유·과일은 저녁에 한 번.
+    await app.prisma.mealEntry.updateMany({ where: { userId: 'nut-extras' }, data: { noExtrasJson: '["side"]' } });
+    await app.prisma.mealEntry.updateMany({
+      where: { userId: 'nut-extras', slot: 'dinner' },
+      data: { noExtrasJson: '["side","dairy","fruit"]' },
+    });
+    expect(await flags()).toEqual({ known: 5, sparse: false, tab: false, stats: false });
+  });
 
   it('kimi 로 조언을 만들고(추론 끔), 같은 날·같은 기록이면 저장된 조언을 다시 준다', async () => {
     provider.responses.push(

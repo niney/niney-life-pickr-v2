@@ -22,6 +22,7 @@ import {
   MEAL_NUTRIENT_STATUS_ORDER,
   NUTRIENT_BAR_MAX_PERCENT,
   formatNutrientAmount,
+  mealExtrasProgressText,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
   mealDateTitle,
@@ -139,6 +140,10 @@ const AnalysisBody = ({ data, styles }: { data: MealNutritionAnalysisType; style
           {note}
         </Note>
       ))}
+      {/* 부족을 단정하지 않을 때 — 무엇을 하면 분명해지는지. */}
+      {data.energy.sparse ? (
+        <Text style={styles.small}>{mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}</Text>
+      ) : null}
       {data.profile.basis === 'default' ? (
         <Pressable accessibilityRole="link" onPress={() => router.push('/meal/settings' as never)} style={styles.linkRow}>
           <Text style={styles.linkText}>설정에서 성별·출생연도 넣기</Text>

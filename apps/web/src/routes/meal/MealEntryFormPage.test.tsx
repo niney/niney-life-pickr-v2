@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -33,6 +33,7 @@ const FREQUENT_URL = '/api/v1/meals/items/frequent';
 const PHOTOS_URL = '/api/v1/meals/photos';
 const RECOGNIZE_URL = '/api/v1/meals/recognize';
 const PLACE_MENUS_URL = '/api/v1/meals/place-menus';
+const EXTRAS_URL = '/api/v1/meals/extras';
 const RESTAURANTS_URL = '/api/v1/restaurants/public';
 
 const placeMenu = (over: Partial<Record<string, unknown>> = {}) => ({
@@ -212,6 +213,14 @@ describe('MealEntryFormPage', () => {
         }),
       ),
       http.get(FREQUENT_URL, () => HttpResponse.json({ items: [] })),
+      // 같이 먹은 것 — 기본은 낼 칩이 없어 묻지 않는다('같이 먹은 것' describe 가 칩을 준다).
+      http.get(EXTRAS_URL, ({ request }) =>
+        HttpResponse.json({
+          date: new URL(request.url).searchParams.get('date'),
+          known: [],
+          choices: { side: [], dairy: [], fruit: [] },
+        }),
+      ),
       // 식당이 정해진 기록(수정 화면의 숯토리)은 그 집 메뉴를 묻는다 — 기본은 메뉴 없는 식당.
       http.get(PLACE_MENUS_URL, ({ request }) =>
         HttpResponse.json({
@@ -525,6 +534,166 @@ describe('MealEntryFormPage', () => {
       source: 'recognized',
     });
     expect(await screen.findByText('상세 화면 e1')).toBeInTheDocument();
+  });
+
+  describe('같이 먹은 것', () => {
+    const chip = (name: string, over: Partial<Record<string, unknown>> = {}) =>
+      quickItem({ name, foodId: `f-${name}`, dishType: null, mainIngredient: null, ...over });
+    const asked: string[] = [];
+    let known: string[] = [];
+
+    beforeEach(() => {
+      asked.length = 0;
+      known = [];
+      server.use(
+        http.get(EXTRAS_URL, ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          asked.push(params.toString());
+          return HttpResponse.json({
+            date: params.get('date'),
+            known,
+            choices: {
+              side: [chip('배추김치', { dishType: 'kimchi' }), chip('달걀후라이', { dishType: 'pancake' })],
+              dairy: [chip('우유', { dishType: 'dairy', mainIngredient: 'dairy' })],
+              fruit: [chip('귤', { mainIngredient: 'fruit' })],
+            },
+          });
+        }),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // 이름만 적은 새 기록(date 를 주면 그날로).
+    const startWith = (name: string, date?: string) => {
+      if (date) fireEvent.change(screen.getByLabelText('먹은 날짜'), { target: { value: date } });
+      fireEvent.change(screen.getByLabelText('음식 이름'), { target: { value: name } });
+    };
+    const box = () => screen.findByRole('region', { name: '같이 먹은 것' });
+    const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+    it("지난날 국을 적으면 반찬과 그날 우유·과일을 묻고, 고른 것은 곁들임으로·'없음'은 답으로 함께 저장한다", async () => {
+      let body: Record<string, unknown> | null = null;
+      server.use(
+        http.get(FOOD_SEARCH_URL, () => HttpResponse.json({ items: [] })),
+        http.post(ENTRIES_URL, async ({ request }) => {
+          body = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(savedEntry({ id: 'new-1', photos: [] }), { status: 201 });
+        }),
+      );
+      renderAt('/meal/new');
+      await screen.findByLabelText('음식 이름');
+      // 음식을 적기 전에는 묻지 않는다.
+      expect(asked).toEqual([]);
+      expect(screen.queryByRole('region', { name: '같이 먹은 것' })).not.toBeInTheDocument();
+
+      startWith('미역국', '2026-09-20');
+      const extras = await box();
+      expect(asked).toEqual(['date=2026-09-20']);
+      const side = within(extras).getByRole('group', { name: '같이 먹은 반찬이 있나요?' });
+      const day = within(extras).getByRole('group', { name: '이날 먹은 우유·과일이 있나요?' });
+      // 두 단 화면에서는 오른쪽 단의 '언제' 바로 아래 — 음식 줄이 늘어도 밀리지 않고, 저장 줄에 가리지 않는다.
+      expect(extras.closest('.meal-form-side')).not.toBeNull();
+      expect(extras.previousElementSibling).toHaveTextContent('언제 먹었나요');
+
+      fireEvent.click(within(side).getByRole('button', { name: '배추김치' }));
+      expect(pressed('배추김치')).toBe('true');
+      // 반찬이 들었으니 '반찬 없음'은 물을 일이 없다. 칩은 남아 더 고를 수 있다.
+      expect(within(side).queryByRole('button', { name: '반찬 없음' })).not.toBeInTheDocument();
+      expect(within(side).getByRole('button', { name: '달걀후라이' })).toBeInTheDocument();
+
+      fireEvent.click(within(day).getByRole('button', { name: '우유' }));
+      fireEvent.click(within(day).getByRole('button', { name: '과일은 없음' }));
+      expect(pressed('과일은 없음')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+
+      await waitFor(() => expect(body).not.toBeNull());
+      const sent = body as unknown as { noExtras: string[]; items: Array<{ name: string; isMain: boolean }> };
+      expect(sent.items.map((i) => [i.name, i.isMain])).toEqual([
+        ['미역국', true],
+        ['배추김치', false],
+        ['우유', false],
+      ]);
+      expect(sent.noExtras).toEqual(['fruit']);
+    });
+
+    it('오늘 점심에는 반찬만 묻고(하루가 안 끝났다), 저녁으로 바꾸면 우유·과일도 묻는다 — 답하지 않아도 저장된다', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 18, 30) });
+      let body: Record<string, unknown> | null = null;
+      server.use(
+        http.get(FOOD_SEARCH_URL, () => HttpResponse.json({ items: [] })),
+        http.post(ENTRIES_URL, async ({ request }) => {
+          body = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(savedEntry({ id: 'new-1', photos: [] }), { status: 201 });
+        }),
+      );
+      renderAt('/meal/new');
+      await screen.findByLabelText('음식 이름');
+      fireEvent.click(screen.getByRole('button', { name: '점심' }));
+      startWith('김치찌개');
+      const extras = await box();
+      expect(within(extras).getByText('같이 먹은 반찬이 있나요?')).toBeInTheDocument();
+      expect(within(extras).queryByText(/우유·과일/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: '저녁' }));
+      expect(within(extras).getByText('오늘 먹은 우유·과일이 있나요?')).toBeInTheDocument();
+      // 면 요리로 고치면 반찬은 묻지 않는다.
+      startWith('짜장면');
+      expect(within(extras).queryByText('같이 먹은 반찬이 있나요?')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+      await waitFor(() => expect(body).not.toBeNull());
+      expect(body).toMatchObject({ noExtras: [] });
+    });
+
+    it("그날 다른 기록으로 아는 것은 묻지 않고, 날짜를 옮기면 우유·과일에 대한 '없음'은 풀린다", async () => {
+      known = ['dairy'];
+      server.use(http.get(FOOD_SEARCH_URL, () => HttpResponse.json({ items: [] })));
+      renderAt('/meal/new');
+      await screen.findByLabelText('음식 이름');
+      startWith('미역국', '2026-09-20');
+      const extras = await box();
+      expect(within(extras).getByText('이날 먹은 과일이 있나요?')).toBeInTheDocument();
+      expect(within(extras).queryByRole('button', { name: '우유' })).not.toBeInTheDocument();
+      fireEvent.click(within(extras).getByRole('button', { name: '반찬 없음' }));
+      fireEvent.click(within(extras).getByRole('button', { name: '없음' }));
+      expect(useMealDraftStore.getState().noExtras).toEqual(['side', 'fruit']);
+
+      fireEvent.change(screen.getByLabelText('먹은 날짜'), { target: { value: '2026-09-19' } });
+      expect(useMealDraftStore.getState().noExtras).toEqual(['side']);
+      await waitFor(() => expect(asked).toContain('date=2026-09-19'));
+      expect(pressed('반찬 없음')).toBe('true');
+      expect(pressed('없음')).toBe('false');
+    });
+
+    it("수정 — 저장된 답이 눌린 채 열리고, 이 기록은 빼고 묻는다. 답만 바꿔도 저장에 실린다", async () => {
+      let patch: Record<string, unknown> | null = null;
+      const base = savedEntry();
+      const manual = savedEntry({
+        photos: [],
+        items: [{ ...base.items[0]!, source: 'manual' }],
+        noExtras: ['side', 'fruit'],
+      });
+      server.use(
+        http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(manual)),
+        http.patch(`${ENTRIES_URL}/e1`, async ({ request }) => {
+          patch = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(manual);
+        }),
+      );
+      renderAt('/meal/e1/edit');
+      const extras = await box();
+      expect(asked).toEqual(['date=2026-09-27&exclude=e1']);
+      expect(pressed('반찬 없음')).toBe('true');
+      // 우유는 답이 없어 '없음'은 아직 눌리지 않은 상태 — 누르면 둘 다 답한 것이 된다.
+      expect(pressed('없음')).toBe('false');
+      fireEvent.click(within(extras).getByRole('button', { name: '반찬 없음' }));
+      fireEvent.click(within(extras).getByRole('button', { name: '없음' }));
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+      await waitFor(() => expect(patch).not.toBeNull());
+      expect(patch).toMatchObject({ noExtras: ['dairy', 'fruit'] });
+    });
   });
 
   it('수정 — 취소하면 draft 를 버리고 상세로 돌아간다', async () => {

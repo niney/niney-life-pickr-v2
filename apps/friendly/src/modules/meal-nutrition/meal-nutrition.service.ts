@@ -7,7 +7,7 @@ import type {
   MealNutritionAnalysisType,
   MealSexType,
 } from '@repo/api-contract';
-import { isCountedMealDay } from '@repo/utils';
+import { areMealExtrasKnown, isCountedMealDay } from '@repo/utils';
 import { normalizeTerm } from '../../lib/text.js';
 import { foodPortionGrams, loadLexicon, type Lexicon } from '../food/engine/index.js';
 import {
@@ -19,6 +19,7 @@ import { parseNutrientsPer100g, type NutrientsPer100g } from '../food/food-nutri
 import { isNutrientProfileRow, type NutrientRefTarget } from '../food/food-nutrient-ref.js';
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
 import { parseJsonStringArray } from '../food/food.service.js';
+import { extrasKnownDates } from '../meal/meal-extras.js';
 import { MealPreferenceService } from '../meal/meal-preference.service.js';
 import { skippedByDate } from '../meal/meal-skip.service.js';
 import { commonMealNorms } from '../meal-recommendation/common-meals.js';
@@ -92,6 +93,7 @@ const ENERGY_NOTE_RATIO = 0.85;
 // 기록 열량이 필요량의 이 비율 아래면 '기록이 적은' 상태 — 필요량의 60% 는 누워만 있어도 쓰는 열량(기초대사량)쯤이라, 며칠씩
 // 이만큼만 먹었다고 보기 어렵다. 2026-12-22 실제 계정: 하루 1,274kcal(51%)인데 손으로 적은 80끼 중 반찬이 적힌 것은 6%(사진으로
 // 남긴 17끼는 53%)이고 과일·우유는 97끼에 한 번도 없었다. 그 상태로 여섯 영양소의 영양제와 모자란 양(칼슘 하루 540mg)까지 권했다.
+// 반찬·우유·과일까지 아는 날이 대부분이면(@repo/utils areMealExtrasKnown — 기록할 때 '같이 먹은 것'에 답한다) 이 의심을 거둔다.
 export const SPARSE_ENERGY_RATIO = 0.6;
 
 export interface AnalysisItem {
@@ -319,6 +321,8 @@ export interface AssessInput {
   energyRatio: number | null;
   insufficient: boolean;
   produceGap: boolean;
+  // 곁들인 것까지 아는 날이 대부분 — 열량이 적어도 안 적은 것이 있을지 모른다고 보지 않는다.
+  extrasKnown?: boolean;
 }
 
 export interface Assessment {
@@ -343,6 +347,7 @@ export const assessNutrient = ({
   energyRatio,
   insufficient,
   produceGap,
+  extrasKnown = false,
 }: AssessInput): Assessment => {
   const kind: 'rni' | 'ai' | 'cdrr' =
     def.key === 'sodium' ? 'cdrr' : ref.rni !== undefined ? 'rni' : 'ai';
@@ -385,7 +390,7 @@ export const assessNutrient = ({
   const adjust =
     energyRatio !== null && energyRatio > 0 ? Math.min(MAX_ENERGY_ADJUST, Math.max(1, 1 / energyRatio)) : 1;
   const filled = intake * adjust;
-  const sparse = energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
+  const sparse = !extrasKnown && energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
   if (produceGap && def.produceSensitive) {
     return {
       ...base,
@@ -432,6 +437,8 @@ export interface AnalyzeInput {
   days: number;
   /** 날짜 → 기록이 없는 끼니에 붙은 '안 먹음' 수 — 평균에 넣을 날을 고를 때 기록과 함께 센다(없으면 예전처럼 두 끼 이상). */
   skipsByDate?: ReadonlyMap<string, number>;
+  /** 반찬·우유·과일까지 아는 날(meal-extras extrasKnownDates) — 없으면 아는 날이 없는 것으로 본다. */
+  extrasKnownDates?: ReadonlySet<string>;
   // 영양소별 흔한 한 끼·곁들임 제안(서비스가 미리 고른 것).
   suggestions?: ReadonlyMap<KdriNutrient, string[]>;
   sides?: ReadonlyMap<KdriNutrient, string[]>;
@@ -463,6 +470,8 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
       .map(([d]) => d),
   );
   const analyzedDays = analyzedDates.size;
+  const extrasKnownDays = [...analyzedDates].filter((d) => input.extrasKnownDates?.has(d)).length;
+  const extrasKnown = areMealExtrasKnown(extrasKnownDays, analyzedDays);
   const mealCount = new Set(items.map((i) => i.entryId)).size;
   const used = items.filter((i) => analyzedDates.has(i.eatenDate));
 
@@ -527,14 +536,15 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
   const energyPerDay = analyzedDays > 0 ? energyKcal / analyzedDays : null;
   const energyRatio = energyPerDay !== null ? energyPerDay / requirement : null;
   const produceGap = produceGapCount > 0;
-  const sparse = !insufficient && energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
+  const scant = !insufficient && energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
+  const sparse = scant && !extrasKnown;
 
   const nutrients: MealNutrientResultType[] = NUTRIENT_DEFS.map((def) => {
     const t = totals.get(def.key)!;
     const ref = nutrientReference(def.key, profile.sex, profile.ageGroup);
     const coverage = energyKcal > 0 ? t.coveredKcal / energyKcal : 0;
     const intake = analyzedDays > 0 && t.coveredKcal > 0 ? t.amount / analyzedDays : null;
-    const a = assessNutrient({ def, intake, ref, coverage, energyRatio, insufficient, produceGap });
+    const a = assessNutrient({ def, intake, ref, coverage, energyRatio, insufficient, produceGap, extrasKnown });
     const short = a.status === 'low' || a.status === 'borderline';
     // 먹은 양 대비 기준의 배수 — (영양소 ÷ 그 값을 아는 기록의 열량) ÷ (기준 ÷ 필요 열량). 하루 양(percent)은 기록한 끼니 수를
     // 따라가서, 식단의 구성(짠 정도 등)은 이 값으로 본다. 판정을 미룬 영양소(기록·정보 부족)는 내지 않는다.
@@ -573,11 +583,16 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
     notes.push(
       `기록한 음식만 본 결과예요. 기록된 열량이 하루 필요량의 ${Math.round(energyRatio * 100)}%라, 안 적은 반찬·과일·음료가 있으면 실제와 달라요. 이게 먹은 전부라면 먹는 양부터 모자란 거예요.`,
     );
+  } else if (scant) {
+    // 곁들인 것까지 물어 답을 들은 기록 — 빈 끼니칸(아침을 거르는 사람)은 묻지 않으니 그것만 남겨 둔다.
+    notes.push(
+      `반찬·우유·과일까지 답한 기록이에요. 기록된 열량이 하루 필요량의 ${Math.round(energyRatio * 100)}%라, 빠진 끼니가 없다면 먹는 양부터 모자란 거예요.`,
+    );
   }
   if (profile.basis === 'default' && !unsupported) {
     notes.push('성별·출생연도를 설정하면 내 기준으로 더 정확히 봐요(지금은 30-49세 성인 기준).');
   }
-  if (!insufficient && !sparse && energyRatio !== null && energyRatio < ENERGY_NOTE_RATIO) {
+  if (!insufficient && !scant && energyRatio !== null && energyRatio < ENERGY_NOTE_RATIO) {
     notes.push(
       `기록된 열량이 하루 필요량의 ${Math.round(energyRatio * 100)}%예요. 빠진 끼니·간식이 있으면 영양소도 실제보다 적게 보여요.`,
     );
@@ -607,6 +622,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
     to: input.to,
     days: input.days,
     analyzedDays,
+    extrasKnownDays,
     mealCount,
     profile: { sex: profile.sex, ageGroup: profile.ageGroup, basis: profile.basis },
     energy: {
@@ -836,12 +852,16 @@ export class MealNutritionService {
           id: true,
           eatenDate: true,
           slot: true,
+          noExtrasJson: true,
           items: {
             select: {
               name: true,
               nameNorm: true,
               foodId: true,
               dishType: true,
+              mainIngredient: true,
+              isMain: true,
+              source: true,
               kcal: true,
               proteinG: true,
               sodiumMg: true,
@@ -880,6 +900,7 @@ export class MealNutritionService {
       to: today,
       days,
       skipsByDate: skippedByDate(skips, entries),
+      extrasKnownDates: extrasKnownDates(entries),
     });
     const wanted = base.nutrients.filter((n) => n.status === 'low' || n.status === 'borderline');
     if (wanted.length === 0) return base;

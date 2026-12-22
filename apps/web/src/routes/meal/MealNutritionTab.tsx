@@ -17,6 +17,7 @@ import {
   MEAL_NUTRIENT_REFERENCE_LABEL,
   MEAL_NUTRIENT_STATUS_ORDER,
   formatNutrientAmount,
+  mealExtrasProgressText,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
   mealNutrientStatusText,
@@ -169,6 +170,8 @@ const NutritionAnalysisView = ({
                 {note}
               </li>
             ))}
+            {/* 부족을 단정하지 않을 때 — 무엇을 하면 분명해지는지. */}
+            {data.energy.sparse ? <li>{mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}</li> : null}
           </ul>
           {data.profile.basis === 'default' ? (
             <Link to={MEAL_PATH.settings} className="inline-block font-medium underline underline-offset-2">

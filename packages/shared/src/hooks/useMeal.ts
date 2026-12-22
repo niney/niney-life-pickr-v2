@@ -299,6 +299,21 @@ export const useFrequentMealItems = (slot: MealSlotType | null | undefined, enab
     placeholderData: keepPreviousData,
   });
 
+/**
+ * 같이 먹은 것 묻기의 재료 — 그날(date) 다른 기록으로 이미 아는 것과 칩으로 낼 음식. 날짜를 옮기는 동안 줄이 사라졌다 나오지 않게
+ * 이전 결과를 보여 둔다. 입력 화면을 닫으면 버린다(gcTime 0) — 묵은 값이 남으면 같은 날 다음 끼니를 적을 때 방금 답한 물음이 잠깐
+ * 다시 보인다. 못 받으면 묻지 않을 뿐이라 화면은 알리지 않는다.
+ */
+export const useMealExtras = (date: string, exclude?: string | null, enabled = true) =>
+  useQuery({
+    queryKey: [...KEY, 'extras', date, exclude ?? null],
+    queryFn: () => mealApi.extras(date, exclude),
+    enabled: enabled && date !== '',
+    staleTime: 5 * 60_000,
+    gcTime: 0,
+    placeholderData: keepPreviousData,
+  });
+
 // 서버가 메뉴 설명의 구성(코스·세트·택1)을 읽는 동안(pending) 다시 부르는 간격과 횟수 — 보통 10초 안팎이면 끝난다.
 const PLACE_MENUS_PENDING_INTERVAL_MS = 3000;
 const PLACE_MENUS_PENDING_MAX_POLLS = 12;

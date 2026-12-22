@@ -196,6 +196,9 @@ describe('meal data export/delete routes (격리 DB)', () => {
       { id: 'meal-data-restore-race', role: 'USER' },
       { id: 'meal-data-skip-restore', role: 'USER' },
       { id: 'meal-data-skip-legacy', role: 'USER' },
+      { id: 'meal-data-extras', role: 'USER' },
+      { id: 'meal-data-extras-restore', role: 'USER' },
+      { id: 'meal-data-extras-legacy', role: 'USER' },
     ]);
     auth = {
       authorization: `Bearer ${app.jwt.sign({ userId: 'meal-data-user', email: 'data@x.com', role: 'USER' })}`,
@@ -630,6 +633,44 @@ describe('meal data export/delete routes (격리 DB)', () => {
       expect(await app.prisma.mealSkip.count({ where: { userId: 'meal-data-skip-legacy' } })).toBe(0);
     } finally {
       await app.prisma.mealSkip.deleteMany({ where: { userId: { in: ['meal-data-user', target] } } });
+    }
+  });
+
+  it("백업·복원·내보내기에 '같이 먹은 것'의 '없음' 답이 담기고, 그 전에 만든 백업은 답 없이 복원된다", async () => {
+    const authOf = (userId: string) => ({
+      authorization: `Bearer ${app.jwt.sign({ userId, email: `${userId}@x.com`, role: 'USER' })}`,
+    });
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/meals',
+      headers: authOf('meal-data-extras'),
+      payload: {
+        eatenAt: '2026-12-20T03:00:00.000Z',
+        eatenDate: '2026-12-20',
+        slot: 'lunch',
+        items: [{ name: '미역국' }],
+        noExtras: ['side', 'fruit'],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const exported = await app.inject({ method: 'GET', url: EXPORT, headers: authOf('meal-data-extras') });
+    expect(exported.json<{ entries: Array<{ noExtras: string[] }> }>().entries[0]!.noExtras).toEqual(['side', 'fruit']);
+
+    const backup = (
+      await app.inject({ method: 'GET', url: BACKUP, headers: authOf('meal-data-extras') })
+    ).json<MealDataBackupType>();
+    expect(backup.entries[0]!.noExtras).toEqual(['side', 'fruit']);
+    const legacy = structuredClone(backup);
+    delete legacy.entries[0]!.noExtras;
+    legacy.archiveId = '44444444-4444-4444-8444-444444444444';
+    for (const [userId, payload, stored] of [
+      ['meal-data-extras-restore', backup, '["side","fruit"]'],
+      ['meal-data-extras-legacy', legacy, null],
+    ] as const) {
+      const res = await app.inject({ method: 'POST', url: RESTORE, headers: authOf(userId), payload });
+      expect(res.statusCode).toBe(200);
+      const row = await app.prisma.mealEntry.findFirstOrThrow({ where: { userId } });
+      expect(row.noExtrasJson).toBe(stored);
     }
   });
 

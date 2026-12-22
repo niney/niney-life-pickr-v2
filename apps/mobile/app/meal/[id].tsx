@@ -38,6 +38,7 @@ import {
   mealDateTitle,
   mealItemLabels,
   mealMacroGapNote,
+  mealNoExtrasText,
   mealNutritionLabel,
   summarizeMealNutrition,
   toLocalDateKey,
@@ -165,6 +166,8 @@ export default function MealDetailScreen() {
   const kcalShown = mealNutritionLabel(nutrition) !== null ? nutrition.kcal : null;
   // 열량만 아는 음식(이름 추정)이 섞이면 단백질·나트륨 칸은 그리지 않는다 — 비운 이유를 칸 아래 한 줄로.
   const macroGapNote = mealMacroGapNote(nutrition);
+  // 같이 먹은 것에 '없음'이라고 답한 것 — 고치려면 수정에서 다시 누른다.
+  const noExtras = mealNoExtrasText(data?.noExtras);
   const dayDiff = data ? daysBetween(data.eatenDate, today) : null;
   const dayText = data
     ? dayDiff !== null && dayDiff >= 0 && dayDiff <= 6
@@ -347,6 +350,7 @@ export default function MealDetailScreen() {
                   );
                 })}
               </View>
+              {noExtras ? <Text style={styles.itemMeta}>{noExtras}</Text> : null}
             </MealSection>
 
             {data.recognition?.model ? (

@@ -15262,6 +15262,17 @@
                             "type": "string",
                             "nullable": true
                           },
+                          "noExtras": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "side",
+                                "dairy",
+                                "fruit"
+                              ]
+                            }
+                          },
                           "items": {
                             "type": "array",
                             "items": {
@@ -15822,6 +15833,18 @@
                     "maxLength": 64,
                     "nullable": true
                   },
+                  "noExtras": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "side",
+                        "dairy",
+                        "fruit"
+                      ]
+                    },
+                    "maxItems": 3
+                  },
                   "items": {
                     "type": "array",
                     "items": {
@@ -16279,6 +16302,17 @@
                     "originRecommendationId": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "noExtras": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "side",
+                          "dairy",
+                          "fruit"
+                        ]
+                      }
                     },
                     "items": {
                       "type": "array",
@@ -17101,6 +17135,17 @@
                               "manual",
                               "recommendation"
                             ]
+                          },
+                          "noExtras": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "side",
+                                "dairy",
+                                "fruit"
+                              ]
+                            }
                           },
                           "recognition": {
                             "type": "object",
@@ -18367,6 +18412,17 @@
                             "manual",
                             "recommendation"
                           ]
+                        },
+                        "noExtras": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "side",
+                              "dairy",
+                              "fruit"
+                            ]
+                          }
                         },
                         "recognition": {
                           "type": "object",
@@ -19707,6 +19763,17 @@
                             "type": "string",
                             "nullable": true
                           },
+                          "noExtras": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "side",
+                                "dairy",
+                                "fruit"
+                              ]
+                            }
+                          },
                           "items": {
                             "type": "array",
                             "items": {
@@ -21026,6 +21093,487 @@
         }
       }
     },
+    "/api/v1/meals/extras": {
+      "get": {
+        "summary": "같이 먹은 것 묻기 — 그날 이미 아는 것(우유·과일)과 고를 반찬·유제품·과일",
+        "tags": [
+          "meal"
+        ],
+        "description": "기록 저장 전에 \"같이 먹은 것이 있나요?\"를 물을 때 쓴다. known 은 그날(date) 다른 기록에 그 음식이 있거나 '없음'이라고 답한 종류라 다시 묻지 않는다(고치는 중인 기록은 exclude 로 뺀다). choices 는 최근 90일에 두 번 넘게 곁들인 음식이 먼저, 나머지는 흔한 것(과일은 제철)이고 모두 곁들임이다. 먹은 것은 items 에, 안 먹은 것은 기록의 noExtras 에 담아 저장한다 — 영양소 점검이 안 적은 것과 안 먹은 것을 가르는 데 쓴다.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "date",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "in": "query",
+            "name": "exclude",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-auth": "user",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "known": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "side",
+                          "dairy",
+                          "fruit"
+                        ]
+                      }
+                    },
+                    "choices": {
+                      "type": "object",
+                      "properties": {
+                        "side": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "foodId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "dishType": {
+                                "type": "string",
+                                "enum": [
+                                  "rice",
+                                  "noodle",
+                                  "soup",
+                                  "stew",
+                                  "grill",
+                                  "stir_fry",
+                                  "braise",
+                                  "steam",
+                                  "pancake",
+                                  "fried",
+                                  "namul",
+                                  "salad",
+                                  "kimchi",
+                                  "raw_fish",
+                                  "bakery",
+                                  "dairy",
+                                  "beverage",
+                                  "alcohol",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "mainIngredient": {
+                                "type": "string",
+                                "enum": [
+                                  "beef",
+                                  "pork",
+                                  "chicken",
+                                  "other_meat",
+                                  "fish",
+                                  "seafood",
+                                  "vegetable",
+                                  "tofu_bean",
+                                  "egg",
+                                  "dairy",
+                                  "grain",
+                                  "fruit",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "cuisine": {
+                                "type": "string",
+                                "enum": [
+                                  "korean",
+                                  "chinese",
+                                  "japanese",
+                                  "western",
+                                  "asian",
+                                  "fast_food",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "isMain": {
+                                "type": "boolean"
+                              },
+                              "portion": {
+                                "type": "string",
+                                "enum": [
+                                  "small",
+                                  "normal",
+                                  "large"
+                                ],
+                                "nullable": true
+                              },
+                              "servings": {
+                                "type": "number",
+                                "exclusiveMinimum": true,
+                                "minimum": 0,
+                                "nullable": true
+                              },
+                              "portionSource": {
+                                "type": "string",
+                                "enum": [
+                                  "vision_ordinal",
+                                  "user_serving"
+                                ],
+                                "nullable": true
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "lastEatenDate": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "nullable": true
+                              },
+                              "from": {
+                                "type": "string",
+                                "enum": [
+                                  "history",
+                                  "default"
+                                ]
+                              },
+                              "kcal": {
+                                "type": "number",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "foodId",
+                              "dishType",
+                              "mainIngredient",
+                              "cuisine",
+                              "isMain",
+                              "portion",
+                              "servings",
+                              "portionSource",
+                              "count",
+                              "lastEatenDate",
+                              "from"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "dairy": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "foodId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "dishType": {
+                                "type": "string",
+                                "enum": [
+                                  "rice",
+                                  "noodle",
+                                  "soup",
+                                  "stew",
+                                  "grill",
+                                  "stir_fry",
+                                  "braise",
+                                  "steam",
+                                  "pancake",
+                                  "fried",
+                                  "namul",
+                                  "salad",
+                                  "kimchi",
+                                  "raw_fish",
+                                  "bakery",
+                                  "dairy",
+                                  "beverage",
+                                  "alcohol",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "mainIngredient": {
+                                "type": "string",
+                                "enum": [
+                                  "beef",
+                                  "pork",
+                                  "chicken",
+                                  "other_meat",
+                                  "fish",
+                                  "seafood",
+                                  "vegetable",
+                                  "tofu_bean",
+                                  "egg",
+                                  "dairy",
+                                  "grain",
+                                  "fruit",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "cuisine": {
+                                "type": "string",
+                                "enum": [
+                                  "korean",
+                                  "chinese",
+                                  "japanese",
+                                  "western",
+                                  "asian",
+                                  "fast_food",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "isMain": {
+                                "type": "boolean"
+                              },
+                              "portion": {
+                                "type": "string",
+                                "enum": [
+                                  "small",
+                                  "normal",
+                                  "large"
+                                ],
+                                "nullable": true
+                              },
+                              "servings": {
+                                "type": "number",
+                                "exclusiveMinimum": true,
+                                "minimum": 0,
+                                "nullable": true
+                              },
+                              "portionSource": {
+                                "type": "string",
+                                "enum": [
+                                  "vision_ordinal",
+                                  "user_serving"
+                                ],
+                                "nullable": true
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "lastEatenDate": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "nullable": true
+                              },
+                              "from": {
+                                "type": "string",
+                                "enum": [
+                                  "history",
+                                  "default"
+                                ]
+                              },
+                              "kcal": {
+                                "type": "number",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "foodId",
+                              "dishType",
+                              "mainIngredient",
+                              "cuisine",
+                              "isMain",
+                              "portion",
+                              "servings",
+                              "portionSource",
+                              "count",
+                              "lastEatenDate",
+                              "from"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "fruit": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "foodId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "dishType": {
+                                "type": "string",
+                                "enum": [
+                                  "rice",
+                                  "noodle",
+                                  "soup",
+                                  "stew",
+                                  "grill",
+                                  "stir_fry",
+                                  "braise",
+                                  "steam",
+                                  "pancake",
+                                  "fried",
+                                  "namul",
+                                  "salad",
+                                  "kimchi",
+                                  "raw_fish",
+                                  "bakery",
+                                  "dairy",
+                                  "beverage",
+                                  "alcohol",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "mainIngredient": {
+                                "type": "string",
+                                "enum": [
+                                  "beef",
+                                  "pork",
+                                  "chicken",
+                                  "other_meat",
+                                  "fish",
+                                  "seafood",
+                                  "vegetable",
+                                  "tofu_bean",
+                                  "egg",
+                                  "dairy",
+                                  "grain",
+                                  "fruit",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "cuisine": {
+                                "type": "string",
+                                "enum": [
+                                  "korean",
+                                  "chinese",
+                                  "japanese",
+                                  "western",
+                                  "asian",
+                                  "fast_food",
+                                  "other"
+                                ],
+                                "nullable": true
+                              },
+                              "isMain": {
+                                "type": "boolean"
+                              },
+                              "portion": {
+                                "type": "string",
+                                "enum": [
+                                  "small",
+                                  "normal",
+                                  "large"
+                                ],
+                                "nullable": true
+                              },
+                              "servings": {
+                                "type": "number",
+                                "exclusiveMinimum": true,
+                                "minimum": 0,
+                                "nullable": true
+                              },
+                              "portionSource": {
+                                "type": "string",
+                                "enum": [
+                                  "vision_ordinal",
+                                  "user_serving"
+                                ],
+                                "nullable": true
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "lastEatenDate": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "nullable": true
+                              },
+                              "from": {
+                                "type": "string",
+                                "enum": [
+                                  "history",
+                                  "default"
+                                ]
+                              },
+                              "kcal": {
+                                "type": "number",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "foodId",
+                              "dishType",
+                              "mainIngredient",
+                              "cuisine",
+                              "isMain",
+                              "portion",
+                              "servings",
+                              "portionSource",
+                              "count",
+                              "lastEatenDate",
+                              "from"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "side",
+                        "dairy",
+                        "fruit"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "known",
+                    "choices"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meals/items/frequent": {
       "get": {
         "summary": "빠른 추가용 자주 먹은 음식 — 최근 90일 끼니 우선 순위 + 기본 목록(공기밥·김치 등)",
@@ -21436,6 +21984,10 @@
                     "analyzedDays": {
                       "type": "integer"
                     },
+                    "extrasKnownDays": {
+                      "type": "integer",
+                      "default": 0
+                    },
                     "mealCount": {
                       "type": "integer"
                     },
@@ -21823,6 +22375,10 @@
                             },
                             "analyzedDays": {
                               "type": "integer"
+                            },
+                            "extrasKnownDays": {
+                              "type": "integer",
+                              "default": 0
                             },
                             "mealCount": {
                               "type": "integer"
@@ -22261,6 +22817,10 @@
                         },
                         "analyzedDays": {
                           "type": "integer"
+                        },
+                        "extrasKnownDays": {
+                          "type": "integer",
+                          "default": 0
                         },
                         "mealCount": {
                           "type": "integer"
@@ -27874,6 +28434,17 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "noExtras": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "side",
+                          "dairy",
+                          "fruit"
+                        ]
+                      }
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -28406,6 +28977,18 @@
                     "maxLength": 500,
                     "nullable": true
                   },
+                  "noExtras": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "side",
+                        "dairy",
+                        "fruit"
+                      ]
+                    },
+                    "maxItems": 3
+                  },
                   "items": {
                     "type": "array",
                     "items": {
@@ -28666,6 +29249,17 @@
                     "originRecommendationId": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "noExtras": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "side",
+                          "dairy",
+                          "fruit"
+                        ]
+                      }
                     },
                     "items": {
                       "type": "array",

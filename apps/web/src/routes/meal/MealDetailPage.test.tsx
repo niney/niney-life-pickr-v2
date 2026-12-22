@@ -129,6 +129,14 @@ describe('MealDetailPage', () => {
     expect(screen.getByRole('link', { name: '상세 보기' })).toHaveAttribute('href', '/restaurants-v2/place-1');
     expect(screen.getByText('팀 점심')).toBeInTheDocument();
     expect(screen.getByText(/직접 기록/)).toBeInTheDocument();
+    // 답하지 않은 기록에는 아무 말도 붙이지 않는다.
+    expect(screen.queryByText(/반찬 없음|이날/)).not.toBeInTheDocument();
+  });
+
+  it("같이 먹은 것에 '없음'이라고 답했으면 음식 아래에 남긴다", async () => {
+    server.use(http.get(ENTRY_URL, () => HttpResponse.json({ ...entry, noExtras: ['side', 'dairy', 'fruit'] })));
+    renderDetail();
+    expect(await screen.findByText('반찬 없음 · 이날 우유·과일 없음')).toBeInTheDocument();
   });
 
   it('식당 메뉴에서 넣은 음식은 그 집 메뉴명으로 부르고, 기록 이름·가격을 아랫줄에 둔다 — 풀어 넣은 세트는 구성요소 이름으로', async () => {

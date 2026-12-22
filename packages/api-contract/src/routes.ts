@@ -356,6 +356,8 @@ export const Meal = {
   recentItem: `${API_PREFIX}/meals/items/recent`,
   // 입력 화면 빠른 추가 칩 — 자주 먹은 음식(?slot=&limit=) + 기본 목록.
   frequentItems: `${API_PREFIX}/meals/items/frequent`,
+  // 같이 먹은 것 묻기(?date=&exclude=) — 그날 이미 아는 것과 칩으로 낼 반찬·유제품·과일.
+  extras: `${API_PREFIX}/meals/extras`,
   // 끼니별 "내가 보통 먹는 시각" — 시간 입력 프리셋.
   timePresets: `${API_PREFIX}/meals/time-presets`,
   // 식당 메뉴에서 넣기(?placeId=) — 그 집 등록 메뉴를 넣을 음식(표준명·분류·1인분 열량)으로.

@@ -5,6 +5,7 @@ import {
   MEAL_MAX_ITEMS_PER_ENTRY,
   type FrequentMealItemType,
   type MealEntryType,
+  type MealExtraKindType,
   type MealItemInputType,
   type MealPlaceMenuFoodType,
   type MealPlaceMenuType,
@@ -14,7 +15,7 @@ import {
   type MealTypeType,
   type RecognizedDishType,
 } from '@repo/api-contract';
-import { guessMealSlot, toLocalDateKey } from '@repo/utils';
+import { MEAL_DAY_EXTRA_KINDS, guessMealSlot, toLocalDateKey } from '@repo/utils';
 import { createInjectableStorage } from './injectableStorage.js';
 
 // 식단 입력 draft — 사진 인식 → 편집 → 저장 사이에서 앱이 백그라운드로 가거나 종료돼도
@@ -294,6 +295,8 @@ interface MealDraftState {
   photos: MealDraftPhoto[];
   pendingPhotos: MealDraftPendingPhoto[];
   items: MealDraftItem[];
+  // '같이 먹은 것'에 '없음'이라고 누른 종류. 그 종류의 음식을 넣으면 저장할 때 빠진다(mealDraftNoExtras).
+  noExtras: MealExtraKindType[];
   // 인식 원본 — 저장 시 서버로 함께 보내 품질 측정에 남긴다.
   recognition: { model: string; version: number; dishes: RecognizedDishType[] } | null;
   updatedAt: number;
@@ -319,6 +322,8 @@ interface MealDraftState {
   ) => void;
   // 빠른 추가 칩 — 같은 이름이 이미 있으면 빼고, 없으면 넣는다(이름이 빈 줄이 있으면 그 자리에).
   toggleQuickItem: (item: FrequentMealItemType) => void;
+  // '같이 먹은 것'의 '없음' — 이 종류들에 모두 답해 두었으면 풀고, 아니면 답한 것으로 둔다.
+  toggleNoExtras: (kinds: readonly MealExtraKindType[]) => void;
   // 식당 정하기·바꾸기·지우기(null). 식당이 바뀌면 앞 식당의 메뉴 연결은 풀고(음식은 남긴다), 식사 방식이 비어
   // 있으면 외식으로 둔다. placeId 없이 이름만 줄 수도 있다(등록되지 않은 식당).
   setPlace: (place: { placeId: string | null; placeName: string } | null) => void;
@@ -349,6 +354,7 @@ type MealDraftActions = Pick<
   | 'removeItem'
   | 'applyRecognition'
   | 'toggleQuickItem'
+  | 'toggleNoExtras'
   | 'setPlace'
   | 'toggleMenuItem'
   | 'linkRecognizedToMenus'
@@ -429,6 +435,7 @@ const emptyDraft = (): Omit<MealDraftState, keyof MealDraftActions> => ({
   photos: [],
   pendingPhotos: [],
   items: [],
+  noExtras: [],
   recognition: null,
   updatedAt: 0,
 });
@@ -444,7 +451,14 @@ export const useMealDraftStore = create<MealDraftState>()(
       },
 
       setField: (key, value) =>
-        set({ [key]: value, updatedAt: Date.now() } as Partial<MealDraftState>),
+        set((s) => {
+          const patch = { [key]: value, updatedAt: Date.now() } as Partial<MealDraftState>;
+          // 날짜를 옮기면 우유·과일에 대한 답은 다른 날 이야기다 — 새 날짜로 다시 묻는다.
+          if (key === 'eatenDate' && value !== s.eatenDate && s.noExtras.length > 0) {
+            patch.noExtras = s.noExtras.filter((kind) => !MEAL_DAY_EXTRA_KINDS.includes(kind));
+          }
+          return patch;
+        }),
 
       addPhoto: (photo) =>
         set((s) =>
@@ -634,6 +648,13 @@ export const useMealDraftStore = create<MealDraftState>()(
           return { items, updatedAt: Date.now() };
         }),
 
+      toggleNoExtras: (kinds) =>
+        set((s) => {
+          const rest = s.noExtras.filter((kind) => !kinds.includes(kind));
+          const answered = kinds.every((kind) => s.noExtras.includes(kind));
+          return { noExtras: answered ? rest : [...rest, ...kinds], updatedAt: Date.now() };
+        }),
+
       setPlace: (place) =>
         set((s) => {
           const placeName = place?.placeName.trim() || null;
@@ -801,6 +822,7 @@ export const useMealDraftStore = create<MealDraftState>()(
         photos: s.photos,
         pendingPhotos: s.pendingPhotos,
         items: s.items,
+        noExtras: s.noExtras,
         recognition: s.recognition,
         updatedAt: s.updatedAt,
       }),
@@ -892,6 +914,7 @@ export const mealDraftInitFromEntry = (entry: MealEntryType): MealDraftInit => (
   placeName: entry.placeName,
   memo: entry.memo ?? '',
   photos: entry.photos.map((p) => ({ token: p.token, localUri: null })),
+  noExtras: [...(entry.noExtras ?? [])],
   items: entry.items.map((it) => ({
     clientId: it.id,
     name: it.name,

@@ -105,7 +105,7 @@ const main = async (): Promise<void> => {
       const candidates = adviceCandidates(analysis);
       md.push(`## ${u.label}`, '');
       md.push(
-        `- 점검: ${analysis.status}${analysis.insufficientReason ? ` (${analysis.insufficientReason})` : ''} · 분석 ${analysis.analyzedDays}일/${analysis.mealCount}끼 · 열량 ${analysis.energy.intakePerDay ?? '-'}/${analysis.energy.requirement}kcal · 정보 ${Math.round(analysis.coverage * 100)}%`,
+        `- 점검: ${analysis.status}${analysis.insufficientReason ? ` (${analysis.insufficientReason})` : ''} · 분석 ${analysis.analyzedDays}일(곁들임까지 아는 날 ${analysis.extrasKnownDays})/${analysis.mealCount}끼 · 열량 ${analysis.energy.intakePerDay ?? '-'}/${analysis.energy.requirement}kcal · 정보 ${Math.round(analysis.coverage * 100)}%`,
       );
       md.push(
         `- 상태: ${analysis.nutrients.map((n) => `${n.label} ${n.percent ?? '-'}% ${mealNutrientStatusText(mealNutrientDisplayStatus(n), n.reference.kind)}${n.supplementCandidate ? '★' : ''}`).join(' · ')}`,

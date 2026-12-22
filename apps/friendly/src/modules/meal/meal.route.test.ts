@@ -10,6 +10,7 @@ import {
   type ListMealEntriesResultType,
   type MealCalendarResultType,
   type MealEntryType,
+  type MealExtrasResultType,
   type MealPreferenceType,
   type RecognizedDishType,
   type MealStatsResultType,
@@ -75,6 +76,7 @@ describe('meal routes (격리 DB)', () => {
       { id: 'meal-other', role: 'USER' },
       // 빠른 추가 집계는 사용자 기록 전체를 보므로 다른 테스트 기록과 섞이지 않게 따로 둔다.
       { id: 'meal-quick', role: 'USER' },
+      { id: 'meal-extras', role: 'USER' },
     ]);
     auth = {
       authorization: `Bearer ${app.jwt.sign({ userId: 'meal-user', email: 'm@x.com', role: 'USER' })}`,
@@ -1235,6 +1237,83 @@ describe('meal routes (격리 DB)', () => {
     expect((await byName('제육')).map((i) => [i.name, i.from])).toEqual([['제육볶음', 'history']]);
     expect((await byName('김치')).map((i) => [i.name, i.from])).toEqual([['배추김치', 'default']]);
     expect(await byName('남의')).toEqual([]);
+  });
+
+  it("같이 먹은 것 — '없음' 답을 기록에 남기고 그 종류의 음식을 넣으면 풀린다. 그날 이미 아는 것은 다시 묻지 않는다", async () => {
+    const headers = {
+      authorization: `Bearer ${app.jwt.sign({ userId: 'meal-extras', email: 'e@x.com', role: 'USER' })}`,
+    };
+    const extras = async (qs: string): Promise<MealExtrasResultType> => {
+      const res = await app.inject({ method: 'GET', url: `${ENTRIES}/extras?${qs}`, headers });
+      expect(res.statusCode).toBe(200);
+      return res.json<MealExtrasResultType>();
+    };
+    expect((await app.inject({ method: 'GET', url: `${ENTRIES}/extras?date=2026-12-20` })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: `${ENTRIES}/extras`, headers })).statusCode).toBe(400);
+
+    const first = await extras('date=2026-12-20');
+    expect(first).toMatchObject({ date: '2026-12-20', known: [] });
+    expect(first.choices.side.slice(0, 2)).toEqual([
+      expect.objectContaining({ name: '배추김치', isMain: false }),
+      expect.objectContaining({ name: '깍두기', isMain: false }),
+    ]);
+    expect(first.choices.dairy[0]).toMatchObject({ name: '우유', dishType: 'dairy', isMain: false });
+    expect(first.choices.fruit.map((c) => c.name)).toEqual(['귤', '사과', '딸기', '바나나']);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: ENTRIES,
+      headers,
+      payload: {
+        eatenAt: '2026-12-20T03:00:00.000Z',
+        eatenDate: '2026-12-20',
+        slot: 'lunch',
+        items: [{ name: '김치찌개' }],
+        noExtras: ['dairy', 'side'],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const entry = created.json<MealEntryType>();
+    expect(entry.noExtras).toEqual(['side', 'dairy']);
+    // 우유는 이미 안다 — 과일만 남는다. 고치는 중인 기록의 답은 '이미 아는 것'으로 세지 않는다.
+    expect((await extras('date=2026-12-20')).known).toEqual(['dairy']);
+    expect((await extras(`date=2026-12-20&exclude=${entry.id}`)).known).toEqual([]);
+    expect((await extras('date=2026-12-19')).known).toEqual([]);
+
+    const patch = async (payload: Record<string, unknown>): Promise<MealEntryType> => {
+      const res = await app.inject({ method: 'PATCH', url: `${ENTRIES}/${entry.id}`, headers, payload });
+      expect(res.statusCode).toBe(200);
+      return res.json<MealEntryType>();
+    };
+    // 답을 모르는 옛 앱이 음식만 고쳐도 남는다.
+    expect((await patch({ items: [{ name: '김치찌개' }, { name: '공기밥', isMain: false }] })).noExtras).toEqual(['side', 'dairy']);
+    // 반찬을 넣으면 '반찬 없음'은 풀린다 — 답을 함께 보내도 든 음식이 이긴다.
+    const withSide = await patch({
+      items: [{ name: '김치찌개' }, { name: '배추김치', isMain: false }],
+      noExtras: ['side', 'dairy'],
+    });
+    expect(withSide.noExtras).toEqual(['dairy']);
+    expect((await patch({ noExtras: ['side', 'fruit'] })).noExtras).toEqual(['fruit']);
+    expect((await patch({ memo: '메모만' })).noExtras).toEqual(['fruit']);
+    expect((await patch({ noExtras: [] })).noExtras).toEqual([]);
+    expect((await app.prisma.mealEntry.findUniqueOrThrow({ where: { id: entry.id } })).noExtrasJson).toBeNull();
+    // 답 없이 만든 기록은 빈 목록 — 안 먹었다는 뜻이 아니다. 과일이 든 기록이 있으면 과일은 안다.
+    const plain = await app.inject({
+      method: 'POST',
+      url: ENTRIES,
+      headers,
+      payload: {
+        eatenAt: '2026-12-20T10:00:00.000Z',
+        eatenDate: '2026-12-20',
+        slot: 'dinner',
+        items: [{ name: '귤', mainIngredient: 'fruit', isMain: false }],
+      },
+    });
+    expect(plain.json<MealEntryType>().noExtras).toEqual([]);
+    expect((await extras('date=2026-12-20')).known).toEqual(['fruit']);
+    expect(
+      (await app.inject({ method: 'PATCH', url: `${ENTRIES}/${entry.id}`, headers, payload: { noExtras: ['drink'] } })).statusCode,
+    ).toBe(400);
   });
 
   it('지난번 기록 조회 — 양·분류·그때 사진을 돌려준다', async () => {

@@ -5,6 +5,7 @@ import type {
   MealStatsNutrientsResultType,
 } from '@repo/api-contract';
 import { dateKeyRange, isCountedMealDay } from '@repo/utils';
+import { extrasKnownDates } from '../meal/meal-extras.js';
 import { MealPreferenceService } from '../meal/meal-preference.service.js';
 import { skippedByDate } from '../meal/meal-skip.service.js';
 import { ENERGY_RATIO_RANGE, SATURATED_FAT_MAX_RATIO_ADULT, isAdultAgeGroup } from './kdri.js';
@@ -86,6 +87,8 @@ export interface StatsInput {
   to: string;
   /** 날짜 → 기록이 없는 끼니에 붙은 '안 먹음' 수 — 하루 평균에 넣을 날을 고를 때 기록과 함께 센다. */
   skipsByDate?: ReadonlyMap<string, number>;
+  /** 반찬·우유·과일까지 아는 날 — 영양 탭과 같은 판정('기록상 부족'인지 '부족'인지)을 내게. */
+  extrasKnownDates?: ReadonlySet<string>;
 }
 
 const round = (v: number, digits: number): number => {
@@ -120,6 +123,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
     to: input.to,
     days: dates.length,
     skipsByDate: input.skipsByDate,
+    extrasKnownDates: input.extrasKnownDates,
   });
 
   const keys: MealStatsNutrientKeyType[] = [
@@ -347,6 +351,7 @@ export class MealNutritionStatsService {
           id: true,
           eatenDate: true,
           slot: true,
+          noExtrasJson: true,
           items: {
             select: {
               name: true,
@@ -354,6 +359,8 @@ export class MealNutritionStatsService {
               foodId: true,
               dishType: true,
               mainIngredient: true,
+              isMain: true,
+              source: true,
               kcal: true,
               proteinG: true,
               sodiumMg: true,
@@ -380,6 +387,7 @@ export class MealNutritionStatsService {
       from,
       to,
       skipsByDate: skippedByDate(skips, entries),
+      extrasKnownDates: extrasKnownDates(entries),
     });
   }
 }

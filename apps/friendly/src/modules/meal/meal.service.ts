@@ -30,6 +30,9 @@ import {
   type ListMealEntriesResultType,
   type MealCalendarResultType,
   type MealEntryType,
+  type MealExtraKindType,
+  type MealExtrasQueryType,
+  type MealExtrasResultType,
   type MealItemInputType,
   type MealItemType,
   type MealTimePresetsResultType,
@@ -42,6 +45,8 @@ import {
   MEAL_SLOTS,
   MEAL_SLOT_DEFAULT_TIME,
   formatTimeOfDay,
+  knownDayExtras,
+  mealNoExtras,
   mealPortionFactor,
   monthRange,
 } from '@repo/utils';
@@ -57,11 +62,14 @@ import {
   parseMealRecommendationFeedback,
   parseMealRecommendationItems,
 } from '../meal-recommendation/meal-recommendation.feedback.js';
+import { mealExtraDefaultNames, noExtrasToJson, parseNoExtras, pickMealExtraChoices } from './meal-extras.js';
 import {
   FREQUENT_SEARCH_WINDOW_DAYS,
   FREQUENT_WINDOW_DAYS,
   MEAL_QUICK_DEFAULT_NAMES,
   rankFrequentMealItems,
+  type FrequentDefault,
+  type FrequentOccurrence,
 } from './meal-frequent.js';
 import { mealMutationBarrier } from './meal-mutation-barrier.js';
 import type { MealPhotoFileRef, MealPhotoService } from './meal-photo.service.js';
@@ -165,6 +173,28 @@ export const decodeMealEntryCursor = (cursor: string): DecodedMealEntryCursor | 
   return Number.isNaN(legacy.getTime()) ? null : { eatenAt: legacy, id: null };
 };
 
+// 저장할 '없음' 답(JSON) — 지금 든 음식과 어긋나는 답은 뺀다(김치를 넣었으면 '반찬 없음'은 풀린다).
+const storedNoExtras = (
+  answers: readonly MealExtraKindType[],
+  items: ReadonlyArray<{
+    name: string;
+    dishType?: string | null;
+    mainIngredient?: string | null;
+    isMain?: boolean;
+  }>,
+): string | null =>
+  noExtrasToJson(
+    mealNoExtras(
+      answers,
+      items.map((it) => ({
+        name: it.name,
+        dishType: it.dishType,
+        mainIngredient: it.mainIngredient,
+        isMain: it.isMain ?? true,
+      })),
+    ),
+  );
+
 const toItem = (r: PrismaMealItem): MealItemType => ({
   id: r.id,
   name: r.name,
@@ -253,6 +283,7 @@ export const toMealEntry = (
   memo: row.memo,
   source: enumOrNull(MealEntrySource, row.source) ?? 'manual',
   originRecommendationId: row.originRecommendationId,
+  noExtras: parseNoExtras(row.noExtrasJson),
   items: [...row.items].sort((a, b) => a.sortOrder - b.sortOrder).map(toItem),
   photos:
     opts.withPhotos === false
@@ -404,11 +435,58 @@ export class MealService {
     const now = new Date();
     const qNorm = query.q ? normalizeTerm(query.q) : '';
     const windowDays = qNorm ? FREQUENT_SEARCH_WINDOW_DAYS : FREQUENT_WINDOW_DAYS;
-    const since = new Date(now.getTime() - windowDays * 86_400_000);
+    const [occurrences, defaults] = await Promise.all([
+      this.recentOccurrences(userId, new Date(now.getTime() - windowDays * 86_400_000), qNorm),
+      this.quickDefaults(MEAL_QUICK_DEFAULT_NAMES.filter((name) => !qNorm || normalizeTerm(name).includes(qNorm))),
+    ]);
+    return {
+      items: rankFrequentMealItems(occurrences, {
+        ...(query.slot ? { slot: query.slot } : {}),
+        limit: query.limit,
+        now,
+        defaults,
+      }),
+    };
+  }
+
+  /**
+   * 같이 먹은 것 묻기 — 그날 다른 기록으로 이미 아는 것(우유·과일)과, 칩으로 낼 반찬·유제품·과일(내가 자주 곁들인 것 + 흔한 것).
+   * 언제 무엇을 묻는지는 화면이 정한다(@repo/utils mealExtras).
+   */
+  async extras(userId: string, query: MealExtrasQueryType): Promise<MealExtrasResultType> {
+    const now = new Date();
+    const names = mealExtraDefaultNames(query.date);
+    const [sameDay, occurrences, defaults] = await Promise.all([
+      this.prisma.mealEntry.findMany({
+        where: { userId, eatenDate: query.date, ...(query.exclude ? { id: { not: query.exclude } } : {}) },
+        select: {
+          noExtrasJson: true,
+          items: { select: { name: true, dishType: true, mainIngredient: true, isMain: true } },
+        },
+      }),
+      this.recentOccurrences(userId, new Date(now.getTime() - FREQUENT_WINDOW_DAYS * 86_400_000)),
+      this.quickDefaults([...names.side, ...names.dairy, ...names.fruit]),
+    ]);
+    const byNorm = new Map(defaults.map((d) => [d.nameNorm, d]));
+    const defaultsOf = (kind: MealExtraKindType): FrequentDefault[] =>
+      names[kind].flatMap((name) => byNorm.get(normalizeTerm(name)) ?? []);
+    return {
+      date: query.date,
+      known: knownDayExtras(sameDay.map((e) => ({ items: e.items, noExtras: parseNoExtras(e.noExtrasJson) }))),
+      choices: pickMealExtraChoices(
+        occurrences,
+        { side: defaultsOf('side'), dairy: defaultsOf('dairy'), fruit: defaultsOf('fruit') },
+        now,
+      ),
+    };
+  }
+
+  // since 뒤에 먹은 음식(빠른 추가·같이 먹은 것) — 최근 것부터 FREQUENT_MAX_ROWS 줄까지. nameNorm 을 주면 이름에 그 말이 든 것만.
+  private async recentOccurrences(userId: string, since: Date, nameNorm = ''): Promise<FrequentOccurrence[]> {
     const rows = await this.prisma.mealItem.findMany({
       where: {
         entry: { userId, eatenAt: { gte: since } },
-        ...(qNorm ? { nameNorm: { contains: qNorm } } : {}),
+        ...(nameNorm ? { nameNorm: { contains: nameNorm } } : {}),
       },
       select: {
         name: true,
@@ -427,11 +505,32 @@ export class MealService {
       orderBy: { entry: { eatenAt: 'desc' } },
       take: FREQUENT_MAX_ROWS,
     });
-    const defaultNames = MEAL_QUICK_DEFAULT_NAMES.filter((name) => !qNorm || normalizeTerm(name).includes(qNorm));
-    const defaultNorms = defaultNames.map((name) => normalizeTerm(name));
+    return rows.map((r) => ({
+      entryId: r.entry.id,
+      eatenAt: r.entry.eatenAt,
+      eatenDate: r.entry.eatenDate,
+      slot: r.entry.slot,
+      name: r.name,
+      nameNorm: r.nameNorm,
+      foodId: r.foodId,
+      dishType: enumOrNull<FoodDishTypeType>(FoodDishType, r.dishType),
+      mainIngredient: enumOrNull<FoodMainIngredientType>(FoodMainIngredient, r.mainIngredient),
+      cuisine: enumOrNull<FoodCuisineType>(FoodCuisine, r.cuisine),
+      isMain: r.isMain,
+      portion: enumOrNull(MealPortion, r.portion),
+      servings: r.servings,
+      portionSource: enumOrNull(MealPortionSource, r.portionSource),
+      kcal: r.kcal,
+    }));
+  }
+
+  // 기본 목록의 이름 → 카탈로그 연결·분류와 반찬 1인분 열량(기본 목록은 반찬으로 들어간다). 카탈로그에 없으면(운영 카탈로그 차이)
+  // 이름만 준다 — 저장할 때 서버가 이름으로 다시 매칭한다.
+  private async quickDefaults(names: readonly string[]): Promise<FrequentDefault[]> {
+    const norms = names.map((name) => normalizeTerm(name));
     const [catalog, lexicon] = await Promise.all([
       this.prisma.foodItem.findMany({
-        where: { nameNorm: { in: defaultNorms }, active: true },
+        where: { nameNorm: { in: norms }, active: true },
         select: {
           id: true,
           name: true,
@@ -452,46 +551,19 @@ export class MealService {
       this.food.servingLexicon(),
     ]);
     const byNorm = new Map(catalog.map((c) => [c.nameNorm, c]));
-    const items = rankFrequentMealItems(
-      rows.map((r) => ({
-        entryId: r.entry.id,
-        eatenAt: r.entry.eatenAt,
-        eatenDate: r.entry.eatenDate,
-        slot: r.entry.slot,
-        name: r.name,
-        nameNorm: r.nameNorm,
-        foodId: r.foodId,
-        dishType: enumOrNull<FoodDishTypeType>(FoodDishType, r.dishType),
-        mainIngredient: enumOrNull<FoodMainIngredientType>(FoodMainIngredient, r.mainIngredient),
-        cuisine: enumOrNull<FoodCuisineType>(FoodCuisine, r.cuisine),
-        isMain: r.isMain,
-        portion: enumOrNull(MealPortion, r.portion),
-        servings: r.servings,
-        portionSource: enumOrNull(MealPortionSource, r.portionSource),
-        kcal: r.kcal,
-      })),
-      {
-        ...(query.slot ? { slot: query.slot } : {}),
-        limit: query.limit,
-        now,
-        // 카탈로그에 없으면(운영 카탈로그 차이) 이름만 준다 — 저장할 때 서버가 이름으로 다시 매칭한다.
-        defaults: defaultNames.map((name, i) => {
-          const c = byNorm.get(defaultNorms[i]!);
-          // 기본 목록은 반찬으로 들어간다 — 열량도 반찬 1인분.
-          const kcal = c ? mealServingNutrition(c, { isMain: false }, lexicon).kcal : null;
-          return {
-            name: c?.name ?? name,
-            nameNorm: defaultNorms[i]!,
-            foodId: c?.id ?? null,
-            dishType: enumOrNull<FoodDishTypeType>(FoodDishType, c?.dishType ?? null),
-            mainIngredient: enumOrNull<FoodMainIngredientType>(FoodMainIngredient, c?.mainIngredient ?? null),
-            cuisine: enumOrNull<FoodCuisineType>(FoodCuisine, c?.cuisine ?? null),
-            kcal: kcal === null ? null : Math.round(kcal),
-          };
-        }),
-      },
-    );
-    return { items };
+    return names.map((name, i) => {
+      const c = byNorm.get(norms[i]!);
+      const kcal = c ? mealServingNutrition(c, { isMain: false }, lexicon).kcal : null;
+      return {
+        name: c?.name ?? name,
+        nameNorm: norms[i]!,
+        foodId: c?.id ?? null,
+        dishType: enumOrNull<FoodDishTypeType>(FoodDishType, c?.dishType ?? null),
+        mainIngredient: enumOrNull<FoodMainIngredientType>(FoodMainIngredient, c?.mainIngredient ?? null),
+        cuisine: enumOrNull<FoodCuisineType>(FoodCuisine, c?.cuisine ?? null),
+        kcal: kcal === null ? null : Math.round(kcal),
+      };
+    });
   }
 
   // 항목 입력 → DB 행 데이터. 분류가 비어 있으면 카탈로그 매칭으로 채운다.
@@ -698,6 +770,7 @@ export class MealService {
           memo: input.memo ?? null,
           source,
           originRecommendationId: originId,
+          noExtrasJson: storedNoExtras(input.noExtras ?? [], itemData),
           recognitionJson: input.recognition ? JSON.stringify(input.recognition) : null,
           items: { createMany: { data: itemData } },
         },
@@ -781,7 +854,7 @@ export class MealService {
   ): Promise<MealEntryType> {
     const existing = await this.prisma.mealEntry.findFirst({
       where: { id, userId },
-      select: { id: true, eatenDate: true, slot: true, placeName: true },
+      select: { id: true, eatenDate: true, slot: true, placeName: true, noExtrasJson: true },
     });
     if (!existing) throw new MealServiceError('not_found', '기록을 찾을 수 없습니다.');
     // 다른 날로 옮길 때만 그 날의 끼니 상한을 본다(같은 날 수정은 수가 늘지 않는다).
@@ -808,6 +881,17 @@ export class MealService {
     // 영양/카탈로그 조회는 트랜잭션 밖에서 끝내 잠금 시간을 짧게 유지한다.
     const placeName = input.placeName !== undefined ? input.placeName : existing.placeName;
     const itemData = input.items !== undefined ? await this.buildItemData(input.items, placeName) : null;
+    // '없음' 답 — 보내지 않았으면 저장된 답 그대로(답을 모르는 옛 앱이 고쳐도 남는다). 음식이 바뀌면 어긋나는 답은 풀린다.
+    if (input.noExtras !== undefined || itemData !== null) {
+      const foods =
+        itemData ??
+        (await this.prisma.mealItem.findMany({
+          where: { entryId: id },
+          select: { name: true, dishType: true, mainIngredient: true, isMain: true },
+        }));
+      const json = storedNoExtras(input.noExtras ?? parseNoExtras(existing.noExtrasJson), foods);
+      if (json !== existing.noExtrasJson) data.noExtrasJson = json;
+    }
     let detachedFiles: MealPhotoFileRef[] = [];
     await this.prisma.$transaction(async (tx) => {
       // 항목은 전량 교체 — 편집 화면이 항상 전체를 들고 있다(부분 패치 계약이 아니다).

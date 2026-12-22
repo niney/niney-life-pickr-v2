@@ -22,6 +22,7 @@ import {
   mealDateLabel,
   mealItemLabels,
   mealMacroGapNote,
+  mealNoExtrasText,
   summarizeMealNutrition,
   toLocalDateKey,
 } from '@repo/utils';
@@ -106,6 +107,8 @@ export const MealDetailPage = () => {
   const data = entry.data;
   const today = toLocalDateKey(new Date());
   const itemLabels = mealItemLabels(data.items);
+  // 같이 먹은 것에 '없음'이라고 답한 것 — 고치려면 수정에서 다시 누른다.
+  const noExtras = mealNoExtrasText(data.noExtras);
   const Heading = frame.type === 'panel' ? 'h3' : 'h2';
 
   const startEdit = () => {
@@ -224,6 +227,7 @@ export const MealDetailPage = () => {
                 <FoodRow key={item.id} item={item} label={itemLabels[i] ?? item.name} />
               ))}
             </ul>
+            {noExtras ? <p className="mt-2 text-xs text-muted-foreground">{noExtras}</p> : null}
           </section>
         </div>
 
