@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
+import { MEAL_MENU_NAME_MAX } from '@repo/api-contract';
 import { DEFAULT_LEXICON, MenuNutritionEngine, buildCatalogIndex, catalogRow } from '../food/engine/index.js';
 import { compositionKey, type MenuComposition } from '../food/menu-composition.js';
 import type { MenuLine } from '../food/menu-composition.service.js';
@@ -79,6 +80,23 @@ describe('MealPlaceMenuService.forPlace', () => {
       placeName: '숯토리',
       menus: [],
     });
+  });
+
+  it('메뉴판 사진에서 찾은 메뉴는 등록 메뉴 뒤에 표시를 달아 잇는다 — 같은 이름은 한 번만, 등록 메뉴가 없어도 나온다', async () => {
+    const photo = (name: string, price: string | null) => ({ name, price, description: null, uploadedOn: '2025-10-04' });
+    const place = (menus: MealPlaceMenuSource['menus']): MealPlaceMenuSource => ({
+      name: '숯토리',
+      menus,
+      menuBoardMenus: [photo('김치찌개', '8000'), photo('된장찌개', '7000'), photo('가'.repeat(MEAL_MENU_NAME_MAX + 1), '1000')],
+    });
+    const both = (await makeService(place([{ name: '김치찌개', price: '9000' }])).forPlace('place-1'))!.menus;
+    expect(both.map((m) => [m.menuName, m.price, m.fromMenuBoard])).toEqual([
+      ['김치찌개', 9000, undefined],
+      ['된장찌개', 7000, { uploadedOn: '2025-10-04' }],
+    ]);
+    expect(both[1]!.foods[0]).toMatchObject({ name: '된장찌개', foodId: 'id-된장찌개', kcal: 180 });
+    const onlyPhoto = (await makeService(place([])).forPlace('place-1'))!.menus;
+    expect(onlyPhoto.map((m) => m.menuName)).toEqual(['김치찌개', '된장찌개']);
   });
 
   it('같은 음식으로 볼 수 있는 메뉴는 카탈로그 표준명·분류·1인분 열량으로, 메뉴명·가격은 그 집 표기 그대로', async () => {

@@ -840,6 +840,40 @@ describe('MealEntryFormPage', () => {
     ]);
   });
 
+  it('메뉴판 사진에서 찾은 메뉴는 등록 메뉴 아래에 나눠 보이고, 누르면 똑같이 들어간다', async () => {
+    const fromPhoto = placeMenu({
+      menuName: '열무냉면',
+      price: 7000,
+      recommend: false,
+      foods: [{ name: '열무냉면', foodId: null, dishType: null, mainIngredient: null, cuisine: null, isMain: true, kcal: null }],
+      fromMenuBoard: { uploadedOn: '2025-10-04' },
+    });
+    server.use(
+      http.get(PLACE_MENUS_URL, () =>
+        HttpResponse.json({ placeId: 'place-9', placeName: '숯토리', menus: [placeMenu(), fromPhoto] }),
+      ),
+    );
+    useMealDraftStore.getState().start({
+      eatenAt: new Date().toISOString(),
+      eatenDate: '2026-11-26',
+      slot: 'lunch',
+      placeId: 'place-9',
+      placeName: '숯토리',
+    });
+    renderAt('/meal/new');
+
+    const list = await screen.findByRole('list', { name: '숯토리 메뉴' });
+    const rows = within(list).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain('묵은지 김치찌개');
+    expect(rows[1]).toContain('메뉴판 사진에서 찾은 메뉴');
+    expect(rows[2]).toContain('메뉴판 사진(2025.10)');
+    fireEvent.click(within(list).getByRole('button', { name: /열무냉면/ }));
+    expect(useMealDraftStore.getState().items).toEqual([
+      expect.objectContaining({ name: '열무냉면', menuName: '열무냉면', menuPrice: 7000 }),
+    ]);
+  });
+
   it('그 집 메뉴를 못 받으면 알리고 다시 시도할 수 있다 — 식당이 지워졌으면(404) 조용히 둔다', async () => {
     let status = 500;
     server.use(

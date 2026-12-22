@@ -4,6 +4,7 @@ import {
   FoodCuisine,
   FoodDishType,
   FoodMainIngredient,
+  MEAL_MENU_NAME_MAX,
   MEAL_SIDE_DEFAULT_DISH_TYPES,
   type MealPlaceMenuChoiceType,
   type MealPlaceMenuFoodType,
@@ -21,7 +22,8 @@ import type { MenuCompositionService, MenuLine } from '../food/menu-composition.
 import { parseMenuName, type MenuKcalResult, type MenuNutritionResolver } from '../food/menu-nutrition.js';
 import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 
-// 식당 메뉴에서 넣기 — 기록에 식당이 정해지면 그 집 등록 메뉴를 "넣을 음식"으로 바꿔 준다.
+// 식당 메뉴에서 넣기 — 기록에 식당이 정해지면 그 집 등록 메뉴를 "넣을 음식"으로 바꿔 준다. 메뉴판 사진에서 찾은, 등록 메뉴에
+// 없는 메뉴도 뒤에 이어 준다(fromMenuBoard) — 메뉴를 사진으로만 올린 집이 있다(광어삼촌: 등록 0개, 사진 85개).
 //
 // 메뉴명은 그 집 표기 그대로 두고(항목의 menuName 스냅샷), 기록에 들어갈 이름은 메뉴 칼로리 규칙 엔진이 이은 카탈로그
 // 음식의 이름(표준명)이다 — "특곰탕" → 곰탕, "차돌된장찌개" → 된장찌개. 통계는 표준명으로 묶이고 화면은 메뉴명을 앞에
@@ -95,6 +97,8 @@ type FoodRow = ServingCatalogRow & { id: string; mainIngredient: string | null; 
 export interface MealPlaceMenuSource {
   name: string;
   menus: { name: string; price?: string | null; recommend?: boolean | null; description?: string | null }[];
+  /** 메뉴판 사진에서 찾은, 등록 메뉴에 없는 메뉴(공개 상세와 같은 목록). */
+  menuBoardMenus?: { name: string; price: string | null; description: string | null; uploadedOn: string | null }[];
 }
 
 export interface MealPlaceMenuServiceDeps {
@@ -141,6 +145,8 @@ interface MenuMeta {
   description: string | null;
   /** 가격 칸이 '무료' — 안내문. */
   free: boolean;
+  /** 메뉴판 사진에서 찾은 메뉴면 사진을 올린 날. */
+  fromMenuBoard?: { uploadedOn: string | null };
 }
 
 export class MealPlaceMenuService {
@@ -194,6 +200,18 @@ export class MealPlaceMenuService {
         recommend: menu.recommend === true,
         description: menu.description?.trim() || null,
         free: FREE_RE.test(menu.price ?? ''),
+      });
+    }
+    for (const menu of place.menuBoardMenus ?? []) {
+      const name = menu.name.trim();
+      // 너무 긴 이름(설명까지 읽힌 것)은 기록의 메뉴명 칸에 들어가지 않는다.
+      if (!name || name.length > MEAL_MENU_NAME_MAX || byName.has(name) || byName.size >= MAX_MENUS) continue;
+      byName.set(name, {
+        price: parseMenuPrice(menu.price),
+        recommend: false,
+        description: menu.description?.trim() || null,
+        free: FREE_RE.test(menu.price ?? ''),
+        fromMenuBoard: { uploadedOn: menu.uploadedOn },
       });
     }
     const names = [...byName.keys()];
@@ -328,7 +346,12 @@ export class MealPlaceMenuService {
     const menus: MealPlaceMenuType[] = [];
     for (const plan of plans) {
       const meta = byName.get(plan.name)!;
-      const base = { menuName: plan.name, price: meta.price, recommend: meta.recommend };
+      const base = {
+        menuName: plan.name,
+        price: meta.price,
+        recommend: meta.recommend,
+        ...(meta.fromMenuBoard ? { fromMenuBoard: meta.fromMenuBoard } : {}),
+      };
 
       const composition = compositionOf(plan.name);
       if (composition) {

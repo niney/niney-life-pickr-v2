@@ -336,13 +336,15 @@ export const MealPlaceMenu = z.object({
   foods: z.array(MealPlaceMenuFood),
   // 고르는 묶음 — 있으면 묶음마다 하나를 골라(또는 안 먹음) foods 와 함께 넣는다.
   choices: z.array(MealPlaceMenuChoice).optional(),
+  // 식당이 등록한 메뉴가 아니라 메뉴판 사진에서 AI 가 읽은 메뉴면 있다. uploadedOn 은 사진을 올린 날('YYYY-MM-DD', 모르면 null).
+  fromMenuBoard: z.object({ uploadedOn: z.string().nullable() }).optional(),
 });
 export type MealPlaceMenuType = z.infer<typeof MealPlaceMenu>;
 
 export const MealPlaceMenusResult = z.object({
   placeId: z.string(),
   placeName: z.string(),
-  // 식당이 올린 순서 그대로(같은 이름은 한 번만).
+  // 식당이 올린 순서 그대로(같은 이름은 한 번만). 그 뒤에 메뉴판 사진에서 찾은 메뉴(fromMenuBoard)가 이어진다.
   menus: z.array(MealPlaceMenu),
   // 메뉴 설명의 구성을 읽는 중 — 몇 초 뒤 다시 부르면 코스·세트가 구성으로 풀려 온다.
   pending: z.boolean().optional(),

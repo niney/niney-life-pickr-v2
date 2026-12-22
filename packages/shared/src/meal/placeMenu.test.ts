@@ -49,6 +49,15 @@ const pickOnly: MealPlaceMenuType = {
   choices: [{ label: null, options: [food('물냉면', 480), food('비빔냉면', 560)] }],
 };
 
+describe('placeMenuSub — 메뉴판 사진', () => {
+  it('메뉴판 사진에서 읽은 메뉴는 사진을 올린 달을 밝힌다', () => {
+    expect(placeMenuSub({ ...plain, price: 7000, fromMenuBoard: { uploadedOn: '2025-10-04' } })).toBe(
+      '7,000원 · 메뉴판 사진(2025.10)',
+    );
+    expect(placeMenuSub({ ...plain, fromMenuBoard: { uploadedOn: null } })).toBe('메뉴판 사진');
+  });
+});
+
 describe('placeMenuKcal', () => {
   it('정해진 구성의 합에 고르는 묶음의 가장 낮은~높은 선택지를 더한 범위', () => {
     expect(placeMenuKcal(single)).toEqual({ min: 240, max: 240, known: 1, total: 1 });

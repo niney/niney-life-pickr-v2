@@ -818,6 +818,10 @@ html.dark:has(.meal-app) {
   .meal-menu-row { display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.6rem; padding: 0.35rem 0.6rem 0.35rem 0.75rem; text-align: left; }
   .meal-menu-list li + li .meal-menu-row { border-top: 1px solid var(--border); }
   .meal-menu-row:hover { background: var(--muted); }
+  /* 등록 메뉴와 메뉴판 사진에서 찾은 메뉴를 나누는 줄 */
+  .meal-menu-from-photo { padding: 0.55rem 0.75rem; background: var(--muted); font-size: 0.75rem; line-height: 1.5; color: var(--muted-foreground); }
+  .meal-menu-list li + .meal-menu-from-photo { border-top: 1px solid var(--border); }
+  .meal-menu-from-photo strong { color: var(--foreground); }
   .meal-menu-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; font-weight: 700; }
   .meal-menu-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; color: var(--muted-foreground); }
   .meal-menu-kcal { flex-shrink: 0; font-size: 0.8125rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }

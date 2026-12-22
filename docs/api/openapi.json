@@ -22975,6 +22975,19 @@
                               ],
                               "additionalProperties": false
                             }
+                          },
+                          "fromMenuBoard": {
+                            "type": "object",
+                            "properties": {
+                              "uploadedOn": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "uploadedOn"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [

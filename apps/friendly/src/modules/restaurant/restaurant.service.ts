@@ -147,6 +147,8 @@ export interface RestaurantPublicSeoMeta {
   longitude: number | null;
   imageUrls: string[];
   menus: RestaurantPublicDetailType['menus'];
+  // 메뉴판 사진에서 찾은, 등록 메뉴에 없는 메뉴(공개 상세 menuBoard.addedMenus 와 같다).
+  menuBoardMenus: NonNullable<RestaurantPublicDetailType['menuBoard']>['addedMenus'];
   rawSourceUrl: string;
 }
 
@@ -1724,6 +1726,7 @@ export class RestaurantService {
       longitude: coords.longitude,
       imageUrls: mergePhotos(naverSnap, dcSnap, tbSnap),
       menus: mergeMenus(naverSnap, dcSnap, tbSnap),
+      menuBoardMenus: toPublicMenuBoard(naverSnap)?.addedMenus ?? [],
       rawSourceUrl: naverRow.rawSourceUrl,
     };
   }

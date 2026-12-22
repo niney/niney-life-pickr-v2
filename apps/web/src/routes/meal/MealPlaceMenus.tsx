@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import {
   ApiError,
@@ -56,6 +56,8 @@ export const MealPlaceMenus = () => {
   if (list.length === 0) return null;
 
   const shown = list.filter((menu) => placeMenuMatches(menu, filter));
+  // 메뉴판 사진에서 찾은 메뉴는 등록 메뉴 뒤에 이어 온다 — 첫 줄 위에 제목을 둬 나눈다.
+  const firstFromPhoto = shown.find((menu) => menu.fromMenuBoard);
   const chosen = new Set(items.flatMap((item) => (item.menuName ? [item.menuName] : [])));
   // 구성마다 양이 '조금'으로 들어가는 메뉴(코스)가 있는 집.
   const hasCourse = list.some((menu) => menu.foods.some((food) => food.portion === 'small'));
@@ -90,47 +92,54 @@ export const MealPlaceMenus = () => {
             const mustChoose = !on && (menu.choices?.length ?? 0) > 0;
             const open = mustChoose && choosing === menu.menuName;
             return (
-              <li key={menu.menuName}>
-                <button
-                  type="button"
-                  className="meal-menu-row"
-                  aria-pressed={on}
-                  aria-expanded={mustChoose ? open : undefined}
-                  title={sub || undefined}
-                  onClick={() => {
-                    if (mustChoose) {
-                      setChoosing(open ? null : menu.menuName);
-                      return;
-                    }
-                    toggleMenuItem(menu);
-                  }}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="meal-menu-name">{menu.menuName}</span>
-                    {sub ? <span className="meal-menu-sub">{sub}</span> : null}
-                  </span>
-                  {kcal !== null ? <span className="meal-menu-kcal">{kcal}</span> : null}
-                  <span className="meal-menu-mark" aria-hidden>
-                    {on ? (
-                      <Check className="size-3.5" />
-                    ) : mustChoose ? (
-                      <ChevronDown className="size-3.5" />
-                    ) : (
-                      <Plus className="size-3.5" />
-                    )}
-                  </span>
-                </button>
-                {open ? (
-                  <MealPlaceMenuChooser
-                    menu={menu}
-                    onAdd={(picks) => {
-                      toggleMenuItem(menu, picks);
-                      setChoosing(null);
-                    }}
-                    onCancel={() => setChoosing(null)}
-                  />
+              <Fragment key={menu.menuName}>
+                {menu === firstFromPhoto ? (
+                  <li className="meal-menu-from-photo">
+                    <strong>메뉴판 사진에서 찾은 메뉴</strong> 사진을 AI가 읽은 것이라 이름·가격이 다를 수 있어요.
+                  </li>
                 ) : null}
-              </li>
+                <li>
+                  <button
+                    type="button"
+                    className="meal-menu-row"
+                    aria-pressed={on}
+                    aria-expanded={mustChoose ? open : undefined}
+                    title={sub || undefined}
+                    onClick={() => {
+                      if (mustChoose) {
+                        setChoosing(open ? null : menu.menuName);
+                        return;
+                      }
+                      toggleMenuItem(menu);
+                    }}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="meal-menu-name">{menu.menuName}</span>
+                      {sub ? <span className="meal-menu-sub">{sub}</span> : null}
+                    </span>
+                    {kcal !== null ? <span className="meal-menu-kcal">{kcal}</span> : null}
+                    <span className="meal-menu-mark" aria-hidden>
+                      {on ? (
+                        <Check className="size-3.5" />
+                      ) : mustChoose ? (
+                        <ChevronDown className="size-3.5" />
+                      ) : (
+                        <Plus className="size-3.5" />
+                      )}
+                    </span>
+                  </button>
+                  {open ? (
+                    <MealPlaceMenuChooser
+                      menu={menu}
+                      onAdd={(picks) => {
+                        toggleMenuItem(menu, picks);
+                        setChoosing(null);
+                      }}
+                      onCancel={() => setChoosing(null)}
+                    />
+                  ) : null}
+                </li>
+              </Fragment>
             );
           })}
         </ul>
