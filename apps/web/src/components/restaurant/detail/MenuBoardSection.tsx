@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScanText } from 'lucide-react';
-import type { RestaurantPublicMenuBoardType } from '@repo/api-contract';
+import type { RestaurantMenuKcalItemType, RestaurantPublicMenuBoardType } from '@repo/api-contract';
 import { reviewThumbnailUrl } from '@repo/utils';
 import { ImgWithFallback } from '~/components/ImgWithFallback';
 import { Lightbox } from '~/components/Lightbox';
@@ -12,7 +12,14 @@ import { MenuGrid } from './shared';
 
 const FIRST_SHOWN = 8;
 
-export const MenuBoardSection = ({ menuBoard }: { menuBoard: RestaurantPublicMenuBoardType }) => {
+export const MenuBoardSection = ({
+  menuBoard,
+  kcalByName,
+}: {
+  menuBoard: RestaurantPublicMenuBoardType;
+  // 메뉴명 → 칼로리 판정(등록 메뉴와 같은 조회).
+  kcalByName?: ReadonlyMap<string, RestaurantMenuKcalItemType>;
+}) => {
   const [expanded, setExpanded] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const { images, addedMenus } = menuBoard;
@@ -71,6 +78,7 @@ export const MenuBoardSection = ({ menuBoard }: { menuBoard: RestaurantPublicMen
               imageUrls: [],
             }))}
             insights={undefined}
+            kcalByName={kcalByName}
           />
           {addedMenus.length > FIRST_SHOWN && (
             <Button variant="ghost" size="sm" className="w-full" onClick={() => setExpanded((v) => !v)}>

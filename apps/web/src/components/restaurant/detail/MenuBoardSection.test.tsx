@@ -35,6 +35,23 @@ describe('MenuBoardSection', () => {
     expect(screen.queryByText('사진메뉴9')).not.toBeInTheDocument();
   });
 
+  it('사진에서 찾은 메뉴에도 칼로리를 — 업체 제공 값은 1인분이 아니라 적힌 양 전체, 근거는 툴팁', () => {
+    render(
+      <MenuBoardSection
+        menuBoard={board(3)}
+        kcalByName={
+          new Map([
+            ['사진메뉴1', { name: '사진메뉴1', basis: 'per_serving', kcal: 721, matchedBy: 'brand', foodName: 'KFC 제공 영양정보 · 징거타워버거 303g', nutritionFrom: null }],
+            ['사진메뉴2', { name: '사진메뉴2', basis: 'per_serving', kcal: 1863, matchedBy: 'brand', foodName: '오리지널치킨', nutritionFrom: '치킨 1조각 82g × 8' }],
+          ])
+        }
+      />,
+    );
+    expect(screen.getByText('약 721kcal')).toHaveAttribute('title', 'KFC 제공 영양정보 · 징거타워버거 303g');
+    expect(screen.getByText('약 1,863kcal')).toHaveAttribute('title', '치킨 1조각 82g × 8 기준 추정치');
+    expect(within(screen.getByText('사진메뉴3').closest('li')!).queryByText(/kcal/)).not.toBeInTheDocument();
+  });
+
   it('사진을 누르면 크게 본다', () => {
     render(<MenuBoardSection menuBoard={board(0)} />);
     expect(screen.queryByText('메뉴판 사진에서 찾은 메뉴')).not.toBeInTheDocument();

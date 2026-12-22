@@ -238,7 +238,10 @@ const MenuKcalChip = ({ item }: { item: RestaurantMenuKcalItemType }) => {
     ? `${stated.grams}${stated.unit ?? 'g'} 약 ${fmt(stated.kcal)}kcal`
     : typical
       ? `1인분 약 ${fmt(typical.kcal)}kcal (${typical.grams}${typical.unit ?? 'g'})`
-      : `${basis} 약 ${kcalText}kcal`;
+      : // 업체 제공 값은 메뉴에 적힌 양 전체(한 개·N조각)라 '1인분'을 붙이지 않는다.
+        item.matchedBy === 'brand'
+        ? `약 ${kcalText}kcal`
+        : `${basis} 약 ${kcalText}kcal`;
   const portionNote = stated
     ? ` · 100g당 ${kcalText}kcal`
     : typical
@@ -254,6 +257,16 @@ const MenuKcalChip = ({ item }: { item: RestaurantMenuKcalItemType }) => {
       : 'bg-amber-500/10';
   const tone =
     item.matchedBy === 'web' ? 'text-sky-700 dark:text-sky-400' : 'text-amber-700 dark:text-amber-400';
+  if (item.matchedBy === 'brand') {
+    return (
+      <span
+        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${shape} ${tone}`}
+        title={item.nutritionFrom ? `${item.nutritionFrom} 기준 추정치` : item.foodName}
+      >
+        {label}
+      </span>
+    );
+  }
   if (item.matchedBy === 'web') {
     // 카탈로그 밖 음식 — 웹 실측 집계. 출처가 다르니 문구·색을 구분한다.
     return (

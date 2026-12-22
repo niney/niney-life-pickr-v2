@@ -19,10 +19,19 @@ export const MenuTab = ({ detail, insights, onSelectMenu }: Props) => {
   const router = useRouter();
   const token = useAuthStore((s) => s.token);
   // 메뉴 칼로리 — 지연 조회. 서버가 판정 중이면(llmPending) 훅이 잠시 폴링해 채운다.
-  const nutrition = useRestaurantPublicMenuNutrition(detail.placeId, detail.menus.length > 0);
-  const kcalByName = new Map((nutrition.data?.items ?? []).map((item) => [item.name, item]));
-  // 메뉴판 사진(네이버) — 등록 메뉴 아래 따로. 등록 가격과 다른 최신 사진 가격은 등록 메뉴 카드에 한 줄로.
   const menuBoard = detail.menuBoard;
+  const nutrition = useRestaurantPublicMenuNutrition(
+    detail.placeId,
+    detail.menus.length > 0 || (menuBoard?.addedMenus.length ?? 0) > 0,
+  );
+  const kcalByName = new Map((nutrition.data?.items ?? []).map((item) => [item.name, item]));
+  const notice =
+    kcalByName.size > 0 && nutrition.data ? (
+      <Text style={[styles.notice, { color: theme.colors.textMuted }]}>
+        칼로리는 {nutrition.data.notice} 1인분 값이 없는 메뉴는 100g당으로, 나열형 세트는 구성별로 표시하며 애매한 메뉴는 표시하지 않습니다.
+      </Text>
+    ) : null;
+  // 메뉴판 사진(네이버) — 등록 메뉴 아래 따로. 등록 가격과 다른 최신 사진 가격은 등록 메뉴 카드에 한 줄로.
   const boardPriceByName = new Map((menuBoard?.newerPrices ?? []).map((p) => [p.name, p]));
 
   const onSettlePress = () => {
@@ -60,7 +69,10 @@ export const MenuTab = ({ detail, insights, onSelectMenu }: Props) => {
       {detail.menus.length === 0 ? (
         // 등록 메뉴가 없어도 메뉴판 사진이 있으면 그것만 보인다.
         menuBoard ? (
-          <MenuBoardSection menuBoard={menuBoard} />
+          <>
+            <MenuBoardSection menuBoard={menuBoard} kcalByName={kcalByName} />
+            {notice}
+          </>
         ) : (
           <View style={styles.empty}>
             <Text style={{ color: theme.colors.textMuted }}>등록된 메뉴가 없습니다.</Text>
@@ -75,14 +87,10 @@ export const MenuTab = ({ detail, insights, onSelectMenu }: Props) => {
             onSelectMenu={onSelectMenu}
             boardPriceByName={boardPriceByName}
           />
-          {kcalByName.size > 0 && nutrition.data && (
-            <Text style={[styles.notice, { color: theme.colors.textMuted }]}>
-              칼로리는 {nutrition.data.notice} 1인분 값이 없는 메뉴는 100g당으로, 나열형 세트는 구성별로 표시하며 애매한 메뉴는 표시하지 않습니다.
-            </Text>
-          )}
+          {notice}
           {menuBoard && (
             <View style={[styles.boardDivider, { borderTopColor: theme.colors.border }]}>
-              <MenuBoardSection menuBoard={menuBoard} />
+              <MenuBoardSection menuBoard={menuBoard} kcalByName={kcalByName} />
             </View>
           )}
         </>

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { Image } from 'expo-image';
 import { useTheme } from '@repo/shared';
-import type { RestaurantPublicMenuBoardType } from '@repo/api-contract';
+import type { RestaurantMenuKcalItemType, RestaurantPublicMenuBoardType } from '@repo/api-contract';
 import { Lightbox } from '~/components/Lightbox';
 import { thumbUrl } from '~/lib/thumbUrl';
 import { MenuGrid } from './shared/MenuGrid';
@@ -17,7 +17,14 @@ const THUMB_W = 112;
 const THUMB_H = 84;
 const THUMB_PROXY_W = 400;
 
-export const MenuBoardSection = ({ menuBoard }: { menuBoard: RestaurantPublicMenuBoardType }) => {
+export const MenuBoardSection = ({
+  menuBoard,
+  kcalByName,
+}: {
+  menuBoard: RestaurantPublicMenuBoardType;
+  // 메뉴명 → 칼로리 판정(등록 메뉴와 같은 조회).
+  kcalByName?: ReadonlyMap<string, RestaurantMenuKcalItemType>;
+}) => {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -83,6 +90,7 @@ export const MenuBoardSection = ({ menuBoard }: { menuBoard: RestaurantPublicMen
               imageUrls: [],
             }))}
             insights={undefined}
+            kcalByName={kcalByName}
           />
           {addedMenus.length > FIRST_SHOWN && (
             <Pressable
