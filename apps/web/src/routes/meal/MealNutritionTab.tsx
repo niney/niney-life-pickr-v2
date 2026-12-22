@@ -163,8 +163,11 @@ const NutritionAnalysisView = ({
       {data.notes.length > 0 ? (
         <div className="meal-note meal-note-block text-xs" data-tone="warn">
           <ul className="space-y-1">
-            {data.notes.map((note) => (
-              <li key={note}>{note}</li>
+            {data.notes.map((note, i) => (
+              // 기록이 적은 상태의 첫 안내('기록한 음식만 본 결과예요…')는 아래 판정을 읽는 법이라 굵게.
+              <li key={note} className={data.energy.sparse && i === 0 ? 'text-sm font-semibold' : undefined}>
+                {note}
+              </li>
             ))}
           </ul>
           {data.profile.basis === 'default' ? (
@@ -292,13 +295,20 @@ const SupplementAdviceCard = ({ days, analysisReady }: { days: number; analysisR
 };
 
 const AdviceView = ({ advice }: { advice: MealNutritionAdviceType }) => {
-  const picks = advice.items.filter((i) => i.supplementTip !== null);
+  // 기록이 적으면 영양제를 앞세우지 않는다 — 추천 칩을 빼고, 고를 때 볼 형태·주의는 음식 아래에 접어 둔다.
+  const sparse = advice.analysis.energy.sparse;
+  const picks = sparse ? [] : advice.items.filter((i) => i.supplementTip !== null);
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
         {advice.targetDate} · 최근 {advice.analysis.days}일 기록 기준 · {adviceSourceLabel(advice)}
       </p>
       <p className="text-sm leading-relaxed">{advice.summary}</p>
+      {sparse && advice.items.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          기록이 적어 하루에 얼마나 모자란지는 계산하지 않았어요. 영양제 이야기는 음식 아래에 접어 뒀어요.
+        </p>
+      ) : null}
       {picks.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">영양제로 채운다면</span>
@@ -322,8 +332,18 @@ const AdviceView = ({ advice }: { advice: MealNutritionAdviceType }) => {
             </div>
             <p className="text-sm">{item.reason}</p>
             <AdviceLine label="음식으로" text={item.foodTip} />
-            {item.supplementTip ? <AdviceLine label="영양제로" text={item.supplementTip} /> : null}
-            <p className="meal-note text-xs text-muted-foreground" data-tone="info">{item.caution}</p>
+            {sparse && item.supplementTip ? (
+              <details className="meal-fold">
+                <summary>영양제를 고른다면</summary>
+                <p className="text-sm text-muted-foreground">{item.supplementTip}</p>
+                <Caution text={item.caution} />
+              </details>
+            ) : (
+              <>
+                {item.supplementTip ? <AdviceLine label="영양제로" text={item.supplementTip} /> : null}
+                <Caution text={item.caution} />
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -331,6 +351,12 @@ const AdviceView = ({ advice }: { advice: MealNutritionAdviceType }) => {
     </div>
   );
 };
+
+const Caution = ({ text }: { text: string }) => (
+  <p className="meal-note text-xs text-muted-foreground" data-tone="info">
+    {text}
+  </p>
+);
 
 const AdviceLine = ({ label, text }: { label: string; text: string }) => (
   <div className="flex gap-2 text-sm">

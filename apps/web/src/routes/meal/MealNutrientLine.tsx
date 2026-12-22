@@ -16,13 +16,14 @@ import { MEAL_NUTRIENT_TONE } from './mealNutrientTone';
 const REF_AT = (100 / NUTRIENT_BAR_MAX_PERCENT) * 100;
 
 /**
- * 판정 칩 — '양이 적어서'(recordGap)는 판정이 부족이어도 먹은 것의 구성이 아니라 양 탓이라 점선 테두리로 구분한다.
+ * 판정 칩 — '양이 적어서'(recordGap, 구성이 아니라 양 탓)와 '기록상 부족'(lowTentative, 기록이 적어 단정하지 않음)은 점선 테두리로
+ * 구분한다.
  * label 을 주면 글자만 바꾼다(지킨 나트륨 기준의 '기준 안' — 색·모양은 판정 그대로, @repo/utils mealNutrientStatusText).
  */
 export const MealNutrientChip = ({ status, label }: { status: MealNutrientDisplayKey; label?: string }) => (
   <span
     className={cn('meal-flag', MEAL_NUTRIENT_TONE[status])}
-    data-dashed={status === 'recordGap' ? 'true' : undefined}
+    data-dashed={status === 'recordGap' || status === 'lowTentative' ? 'true' : undefined}
   >
     {label ?? MEAL_NUTRIENT_STATUS_LABEL[status]}
   </span>

@@ -2012,6 +2012,9 @@ describe('MealPage — 영양 탭', () => {
     expect(posted[0]).toEqual({ days: 14, force: false });
     expect(screen.getByText('구연산칼슘을 나눠 드세요.')).toBeInTheDocument();
     expect(screen.getByText('하루 약 440mg 모자람')).toBeInTheDocument();
+    // 기록이 찬 사람에게는 접지 않는다.
+    expect(screen.getByText('영양제로 채운다면')).toBeInTheDocument();
+    expect(screen.queryByText('영양제를 고른다면')).not.toBeInTheDocument();
     expect(screen.getByText(/진단이 아니에요/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '다시 쓰기' }));
@@ -2094,6 +2097,46 @@ describe('MealPage — 영양 탭', () => {
 
     expect(await screen.findByText(/지금 점검과 다를 수 있어요/)).toBeInTheDocument();
     expect(screen.getByText('칼슘부터 음식으로 챙겨 보세요.').closest('.opacity-60')).not.toBeNull();
+  });
+
+  it("기록 열량이 필요량의 60%에 못 미치면 '부족' 대신 '기록상 부족', 조언은 모자란 양·추천 칩 없이 영양제 이야기를 접어 둔다", async () => {
+    const lead = '기록한 음식만 본 결과예요. 기록된 열량이 하루 필요량의 51%라, 안 적은 반찬·과일·음료가 있으면 실제와 달라요.';
+    const sparse = {
+      ...analysis(14),
+      energy: { intakePerDay: 969, requirement: 1900, percent: 51, sparse: true },
+      notes: [lead, '열량을 모르는 음식 5개(소고기·뷔페 등)는 점검에서 빠졌어요.'],
+      nutrients: [nutrient({ tentative: true, note: '같은 음식으로 양만 늘려도 기준의 63%쯤이에요.' })],
+    };
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(NUTRITION_URL, () => HttpResponse.json(sparse)),
+      http.get(ADVICE_URL, () =>
+        HttpResponse.json({
+          advice: { ...advice, items: [{ ...advice.items[0], shortfallPerDay: null }], analysis: sparse },
+          stale: false,
+        }),
+      ),
+    );
+    renderPage(undefined, '/meal/nutrition');
+
+    // 점선 칩 — 단정하는 '부족'은 어디에도 없다. 왜 부족인지(양이 아니라 구성)는 줄 아래에.
+    const chip = await screen.findByText('기록상 부족');
+    expect(chip).toHaveClass('meal-flag', 'meal-short');
+    expect(chip).toHaveAttribute('data-dashed', 'true');
+    expect(screen.queryByText('부족')).not.toBeInTheDocument();
+    expect(within(chip.closest('li')!).getByText('같은 음식으로 양만 늘려도 기준의 63%쯤이에요.')).toBeInTheDocument();
+    // 판정을 읽는 법인 첫 안내만 굵게.
+    expect(screen.getByText(lead)).toHaveClass('font-semibold');
+    expect(screen.getByText(/열량을 모르는 음식 5개/)).not.toHaveClass('font-semibold');
+
+    expect(await screen.findByText(/얼마나 모자란지는 계산하지 않았어요/)).toBeInTheDocument();
+    expect(screen.getByText('두부·우유를 곁들여 보세요.')).toBeInTheDocument();
+    expect(screen.queryByText('영양제로 채운다면')).not.toBeInTheDocument();
+    expect(screen.queryByText(/모자람$/)).not.toBeInTheDocument();
+    const fold = screen.getByText('영양제를 고른다면').closest('details')!;
+    expect(fold).not.toHaveAttribute('open');
+    expect(fold).toHaveTextContent('구연산칼슘을 나눠 드세요.');
+    expect(fold).toHaveTextContent('철분제와는 시간을 띄우세요.');
   });
 
   it("'많음'인 영양소에 같은 주제의 건강식단 이야기가 있으면 줄이는 법 링크 — 부족한 칼슘은 채우는 이야기가 없어 링크도 없다", async () => {

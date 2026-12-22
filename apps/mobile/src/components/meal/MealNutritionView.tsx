@@ -40,9 +40,11 @@ import { mealFont, mealRadius } from './mealTokens';
 const MEAL_NUTRITION_PERIODS = [7, 14, 28] as const;
 export type MealNutritionPeriod = (typeof MEAL_NUTRITION_PERIODS)[number];
 
-// '기록 더 필요'(recordGap)는 판정이 부족이어도 빠진 끼니 탓일 수 있다 — 같은 주황에 점선 배지로 잠정임을 보인다(웹과 같다).
+// '양이 적어서'(recordGap)와 '기록상 부족'(lowTentative)은 점선 배지로 잠정임을 보인다(웹과 같다).
+const DASHED: ReadonlySet<MealNutrientDisplayKey> = new Set(['recordGap', 'lowTentative']);
 const STATUS_COLOR: Record<MealNutrientDisplayKey, string> = {
   low: '#ef4444',
+  lowTentative: '#ef4444',
   borderline: '#f59e0b',
   recordGap: '#f59e0b',
   ok: '#10b981',
@@ -182,7 +184,7 @@ const NutrientRow = ({ n, styles }: { n: MealNutrientResultType; styles: Styles 
         <View
           style={[
             styles.badge,
-            shown === 'recordGap'
+            DASHED.has(shown)
               ? { borderWidth: 1, borderStyle: 'dashed', borderColor: color }
               : { backgroundColor: `${color}22` },
           ]}
@@ -269,13 +271,20 @@ const AdviceCard = ({ days, ready, styles }: { days: MealNutritionPeriod; ready:
 };
 
 const AdviceBody = ({ advice, styles }: { advice: MealNutritionAdviceType; styles: Styles }) => {
-  const picks = advice.items.filter((i) => i.supplementTip !== null);
+  // 기록이 적으면 영양제를 앞세우지 않는다 — 추천 칩을 빼고, 고를 때 볼 형태·주의는 음식 아래에 접어 둔다(웹과 같다).
+  const sparse = advice.analysis.energy.sparse;
+  const picks = sparse ? [] : advice.items.filter((i) => i.supplementTip !== null);
   return (
     <View style={styles.body}>
       <Text style={styles.small}>
         {mealDateTitle(advice.targetDate, toLocalDateKey(new Date()))} · 최근 {advice.analysis.days}일 기록 기준 · {adviceSourceLabel(advice)}
       </Text>
       <Text style={styles.summary}>{advice.summary}</Text>
+      {sparse && advice.items.length > 0 ? (
+        <Text style={styles.small}>
+          기록이 적어 하루에 얼마나 모자란지는 계산하지 않았어요. 영양제 이야기는 음식 아래에 접어 뒀어요.
+        </Text>
+      ) : null}
       {picks.length > 0 ? (
         <View style={styles.pickRow}>
           <Text style={styles.small}>영양제로 채운다면</Text>
@@ -296,12 +305,42 @@ const AdviceBody = ({ advice, styles }: { advice: MealNutritionAdviceType; style
           </View>
           <Text style={styles.itemText}>{item.reason}</Text>
           <AdviceLine label="음식으로" text={item.foodTip} styles={styles} />
-          {item.supplementTip ? <AdviceLine label="영양제로" text={item.supplementTip} styles={styles} /> : null}
-          <Note tone="muted">{item.caution}</Note>
+          {sparse && item.supplementTip ? (
+            <SupplementFold tip={item.supplementTip} caution={item.caution} styles={styles} />
+          ) : (
+            <>
+              {item.supplementTip ? <AdviceLine label="영양제로" text={item.supplementTip} styles={styles} /> : null}
+              <Note tone="muted">{item.caution}</Note>
+            </>
+          )}
         </View>
       ))}
       <Text style={styles.small}>{advice.disclaimer}</Text>
     </View>
+  );
+};
+
+const SupplementFold = ({ tip, caution, styles }: { tip: string; caution: string; styles: Styles }) => {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        style={styles.moreRow}
+      >
+        <Text style={styles.moreText}>영양제를 고른다면</Text>
+        <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.textMuted} />
+      </Pressable>
+      {open ? (
+        <>
+          <Text style={styles.itemText}>{tip}</Text>
+          <Note tone="muted">{caution}</Note>
+        </>
+      ) : null}
+    </>
   );
 };
 

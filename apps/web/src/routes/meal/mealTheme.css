@@ -624,6 +624,9 @@ html.dark:has(.meal-app) {
   .meal-note[data-tone='info'] { border-left-color: var(--meal-faint); }
   .meal-flag { display: inline-flex; align-items: center; padding: 0 0.35rem; font-size: 0.6875rem; font-weight: 800; line-height: 1.5; border: 1.5px solid currentColor; border-radius: 3px; white-space: nowrap; }
   .meal-flag[data-dashed='true'] { border-style: dashed; }
+  /* 접어 두는 덧붙임(영양제 조언의 '영양제를 고른다면') */
+  .meal-fold > summary { width: fit-content; cursor: pointer; font-size: 0.75rem; font-weight: 700; }
+  .meal-fold > :not(summary) { margin-top: 0.5rem; }
   .meal-tag { display: inline-flex; align-items: center; padding: 0 0.4rem; font-size: 0.75rem; font-weight: 600; line-height: 1.6; color: var(--muted-foreground); background: var(--muted); border-radius: 3px; }
 
   /* 큰 숫자 줄(통계·최근 7일) — 카드 없이 위 먹줄 + 칸 사이 가는 줄 */
@@ -643,7 +646,7 @@ html.dark:has(.meal-app) {
   .meal-bar-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 2.75rem; align-items: center; gap: 0.6rem; font-size: 0.875rem; }
   .meal-meter { position: relative; display: block; height: 0.5rem; background: var(--border); }
   .meal-meter > span { position: absolute; inset: 0 auto 0 0; background: var(--foreground); }
-  .meal-meter[data-tone='low'] > span, .meal-meter[data-tone='borderline'] > span { background: var(--meal-short); }
+  .meal-meter[data-tone='low'] > span, .meal-meter[data-tone='lowTentative'] > span, .meal-meter[data-tone='borderline'] > span { background: var(--meal-short); }
   .meal-meter[data-tone='high'] > span { background: var(--meal-over); }
   .meal-meter[data-tone='ok'] > span { background: var(--meal-ok); }
   .meal-meter[data-tone='recordGap'] > span, .meal-meter[data-tone='unknown'] > span { background: var(--meal-faint); }

@@ -821,11 +821,15 @@ export const MealNutrientResult = z.object({
   // 이 영양소 값이 있는 기록의 열량 비율(0~1).
   coverage: z.number(),
   status: MealNutrientStatus,
-  // 기록이 덜 남았다고 보고 열량을 필요량만큼 채워 봐도 기준에 못 미치는지 — 조언 대상.
+  // 양을 채운 셈으로도 모자란지(low·borderline 이고 recordGap 이 아님) — 조언 대상.
   supplementCandidate: z.boolean(),
-  // low·borderline 인데 열량을 필요량만큼 채우면 기준에 닿는다 — 화면은 '부족' 대신 '양이 적어서'로 보인다
-  // (판정 status 는 그대로, 2026-11-07). 저장된 옛 점검 스냅샷에는 없어 기본 false.
+  // low·borderline 인데 먹는(기록된) 양이 적은 탓인지 — 화면은 '부족' 대신 '양이 적어서'로 보인다(판정 status 는 그대로,
+  // 2026-11-07). 열량을 필요량만큼(최대 2배) 채우면 기준에 닿거나, 기록 열량이 필요량의 85% 아래이고 채우면 '부족' 선
+  // (평균필요량·충분섭취량의 70%)은 넘는다(2026-12-22 — 전에는 채워서 기준의 91% 인 식이섬유도 31% 인 비타민 D 와 같은
+  // '부족'이었다). 저장된 옛 점검 스냅샷에는 없어 기본 false.
   recordGap: z.boolean().default(false),
+  // low 이고 recordGap 도 아닌데 기록 열량이 너무 적어(energy.sparse) 단정하지 않는다 — 화면은 '기록상 부족'(2026-12-22).
+  tentative: z.boolean().default(false),
   // 내 기록에서 이 영양소를 가장 많이 준 음식.
   topSources: z.array(z.string()),
   // 흔한 한 끼 중 열량에 비해 이 영양소가 많은 음식(1인분이 기준의 25% 이상, 알레르기·제외 음식, 짜고 무거운 음식 뺀다).
@@ -855,6 +859,9 @@ export const MealNutritionAnalysis = z.object({
     intakePerDay: z.number().nullable(),
     requirement: z.number(),
     percent: z.number().nullable(),
+    // 기록 열량이 필요량의 60% 아래 — 누워만 있어도 쓰는 열량 수준이라 먹은 것이 다 적힌 기록으로 보기 어렵다. 부족을 단정하지
+    // 않고(nutrients[].tentative) 영양제 조언도 모자란 양을 말하지 않는다. 옛 스냅샷에는 없어 기본 false(2026-12-22).
+    sparse: z.boolean().default(false),
   }),
   // 열량 기준 영양 정보(비타민·무기질) 보유 비율(0~1).
   coverage: z.number(),
@@ -909,6 +916,7 @@ export const MealStatsNutrientRow = z.object({
   // 영양 탭과 같은 판정(섭취기준이 있는 영양소만, 나머지는 null).
   status: MealNutrientStatus.nullable(),
   recordGap: z.boolean(),
+  tentative: z.boolean(),
   note: z.string().nullable(),
   // dates 와 같은 순서의 그날 합계 — 그날 값을 아는 기록이 없으면 null. 한 끼만 기록한 날도 값을 준다(평균에는 안 든다).
   daily: z.array(z.number().nullable()),
@@ -1057,7 +1065,7 @@ export const MealSupplementAdviceItem = z.object({
   // 보충제를 고른다면(성분·형태, 제품명 없음) — LLM. 음식으로만 권하는 영양소(칼륨 등)는 null.
   supplementTip: z.string().nullable(),
   unit: z.string(),
-  // 하루 기준까지 모자란 양(서버 계산).
+  // 하루 기준까지 모자란 양(서버 계산). 기록 열량이 너무 적으면(analysis.energy.sparse) 크게 부풀려지므로 null.
   shortfallPerDay: z.number().nullable(),
   upperLimit: z.number().nullable(),
   // 서버가 붙이는 고정 주의 문구(복약·임신·질환 등).

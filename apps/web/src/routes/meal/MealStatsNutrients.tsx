@@ -89,7 +89,9 @@ const rangeText = (range: MealStatsNutrientRowType['energyRange']): string | nul
 
 // 화면 판정 — 기록이 모자라 판단하지 않은 결과(insufficient)면 칩·색을 붙이지 않는다(전부 '판단 보류'로 덮지 않게).
 const displayOf = (r: MealStatsNutrientRowType, judged: boolean): MealNutrientDisplayKey | null =>
-  judged && r.status ? mealNutrientDisplayStatus({ status: r.status, recordGap: r.recordGap }) : null;
+  judged && r.status
+    ? mealNutrientDisplayStatus({ status: r.status, recordGap: r.recordGap, tentative: r.tentative })
+    : null;
 const rankOf = (d: MealNutrientDisplayKey | null): number => (d ? MEAL_NUTRIENT_STATUS_ORDER[d] : 99);
 
 const kcalOf = (d: MealStatsNutrientsResultType): number | null => d.rows.find((r) => r.key === 'kcal')?.intakePerDay ?? null;

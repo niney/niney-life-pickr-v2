@@ -8,9 +8,13 @@ import type { MealStoryListItemType } from '@repo/api-contract';
 
 export type StoryDirection = 'reduce' | 'increase';
 
-/** 판정(영양 탭의 status 또는 화면 판정) → 이야기 방향. '충분'·'기록 더 필요'·'판단 보류'는 잇지 않는다. */
+/** 판정(영양 탭의 status 또는 화면 판정) → 이야기 방향. '충분'·'양이 적어서'·'판단 보류'는 잇지 않는다. */
 export const storyDirectionFor = (status: string | null | undefined): StoryDirection | null =>
-  status === 'high' ? 'reduce' : status === 'low' || status === 'borderline' ? 'increase' : null;
+  status === 'high'
+    ? 'reduce'
+    : status === 'low' || status === 'lowTentative' || status === 'borderline'
+      ? 'increase'
+      : null;
 
 export const findStoryFor = (
   items: readonly MealStoryListItemType[],

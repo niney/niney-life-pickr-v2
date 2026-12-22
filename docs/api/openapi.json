@@ -21481,6 +21481,10 @@
                         "percent": {
                           "type": "number",
                           "nullable": true
+                        },
+                        "sparse": {
+                          "type": "boolean",
+                          "default": false
                         }
                       },
                       "required": [
@@ -21595,6 +21599,10 @@
                             "type": "boolean"
                           },
                           "recordGap": {
+                            "type": "boolean",
+                            "default": false
+                          },
+                          "tentative": {
                             "type": "boolean",
                             "default": false
                           },
@@ -21861,6 +21869,10 @@
                                 "percent": {
                                   "type": "number",
                                   "nullable": true
+                                },
+                                "sparse": {
+                                  "type": "boolean",
+                                  "default": false
                                 }
                               },
                               "required": [
@@ -21975,6 +21987,10 @@
                                     "type": "boolean"
                                   },
                                   "recordGap": {
+                                    "type": "boolean",
+                                    "default": false
+                                  },
+                                  "tentative": {
                                     "type": "boolean",
                                     "default": false
                                   },
@@ -22291,6 +22307,10 @@
                             "percent": {
                               "type": "number",
                               "nullable": true
+                            },
+                            "sparse": {
+                              "type": "boolean",
+                              "default": false
                             }
                           },
                           "required": [
@@ -22405,6 +22425,10 @@
                                 "type": "boolean"
                               },
                               "recordGap": {
+                                "type": "boolean",
+                                "default": false
+                              },
+                              "tentative": {
                                 "type": "boolean",
                                 "default": false
                               },
@@ -26810,6 +26834,9 @@
                           "recordGap": {
                             "type": "boolean"
                           },
+                          "tentative": {
+                            "type": "boolean"
+                          },
                           "note": {
                             "type": "string",
                             "nullable": true
@@ -26859,6 +26886,7 @@
                           "energyRange",
                           "status",
                           "recordGap",
+                          "tentative",
                           "note",
                           "daily",
                           "topFoods"

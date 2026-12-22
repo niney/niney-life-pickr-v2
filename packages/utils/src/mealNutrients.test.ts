@@ -62,6 +62,14 @@ describe('mealNutrientDisplayStatus', () => {
     expect(MEAL_NUTRIENT_STATUS_ORDER.recordGap).toBeLessThan(MEAL_NUTRIENT_STATUS_ORDER.ok);
   });
 
+  it("기록이 적어 단정하지 않는 부족(tentative)은 '기록상 부족' — 양 탓이면 '양이 적어서'가 먼저, 부족이 아니면 그대로", () => {
+    expect(mealNutrientDisplayStatus({ status: 'low', recordGap: false, tentative: true })).toBe('lowTentative');
+    expect(mealNutrientDisplayStatus({ status: 'low', recordGap: true, tentative: true })).toBe('recordGap');
+    expect(mealNutrientDisplayStatus({ status: 'high', tentative: true })).toBe('high');
+    expect(mealNutrientStatusText('lowTentative', 'rni')).toBe('기록상 부족');
+    expect(MEAL_NUTRIENT_STATUS_ORDER.lowTentative).toBeLessThan(MEAL_NUTRIENT_STATUS_ORDER.recordGap);
+  });
+
   it("판정 글자 — '이보다 적게'인 기준(나트륨)을 지킨 것은 충분이 아니라 기준 안", () => {
     expect(mealNutrientStatusText('ok', 'cdrr')).toBe('기준 안');
     expect(mealNutrientStatusText('ok', 'rni')).toBe('충분');

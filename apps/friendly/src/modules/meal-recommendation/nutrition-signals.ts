@@ -54,7 +54,7 @@ export interface NutritionSignals {
 }
 
 /**
- * 영양소 점검 → 추천 신호. 기록이 모자라면(insufficient) null. 부족 판정이어도 '기록 더 필요'(빠진 끼니를 채우면 닿는 수준)
+ * 영양소 점검 → 추천 신호. 기록이 모자라면(insufficient) null. 부족 판정이어도 '양이 적어서'(먹은 것의 구성이 아니라 양 탓)
  * 와 판단 보류는 빼고, 단백질·나트륨(스냅샷 기반)은 부족 목록에 넣지 않는다.
  */
 export const nutritionSignalsFrom = (

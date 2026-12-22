@@ -1148,6 +1148,20 @@ describe('건강식단 — 식단 안에서(로그인)', () => {
     expect(cards.map((c) => c.getAttribute('href'))).toEqual(['/meal/stories/fiber-up', `/meal/stories/${story.slug}`]);
     expect(screen.queryByText(/^내 기록 ·/)).not.toBeInTheDocument();
   });
+
+  it("기록이 적어 단정하지 않는 부족도 채우는 이야기에 잇는다 — 글자는 '기록상 부족'", async () => {
+    server.use(
+      http.get(NUTRITION_URL, () =>
+        HttpResponse.json(
+          analysis([
+            sodium({ key: 'fiber', label: '식이섬유', unit: 'g', status: 'low', tentative: true, reference: { kind: 'ai', amount: 25, ear: null } }),
+          ]),
+        ),
+      ),
+    );
+    renderAt('/meal/stories');
+    expect(await screen.findByText('내 기록 · 식이섬유 기록상 부족', undefined, { timeout: 5000 })).toBeInTheDocument();
+  });
 });
 
 describe('영상 글꼴 미리 받기(startStoryFonts)', () => {

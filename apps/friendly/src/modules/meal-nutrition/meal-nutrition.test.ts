@@ -128,6 +128,51 @@ describe('assessNutrient', () => {
     expect(half.note).toContain('끼니가 늘면 기준에 닿는 수준');
   });
 
+  it("기록된 양이 눈에 띄게 적으면(85% 아래) 채워서 '부족' 선만 넘어도 양 탓 — 부족·조금 부족에 같은 규칙이라 뒤집히지 않는다", () => {
+    const at = (intake: number, energyRatio: number) =>
+      assessNutrient({ ...base, def: def('calcium'), intake, ref: calciumRef, energyRatio });
+    // 80% 를 적었으면 ×1.25 — 450 은 562(평균필요량 550 이상, 권장 700 미만).
+    expect(at(450, 0.8)).toMatchObject({
+      status: 'low',
+      recordGap: true,
+      supplementCandidate: false,
+      note: '기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준의 80%쯤이에요.',
+    });
+    // 더 먹은 쪽(555 → 694)이 '조금 부족'으로 남으면 덜 먹은 쪽보다 나빠 보인다.
+    expect(at(555, 0.8)).toMatchObject({ status: 'borderline', recordGap: true });
+    // 채워도 부족 선 아래(400 → 500)면 구성 탓 — 까닭을 적는다.
+    expect(at(400, 0.8)).toMatchObject({
+      status: 'low',
+      recordGap: false,
+      supplementCandidate: true,
+      note: '같은 음식으로 양만 늘려도 기준의 71%쯤이에요.',
+    });
+    // 양이 찬 기록(85% 이상)은 기준에 닿을 때만 양 탓 — 500 은 채우면 556 이지만 그대로 부족이다.
+    expect(at(500, 0.9)).toMatchObject({ status: 'low', recordGap: false, note: null });
+    expect(at(600, 0.9)).toMatchObject({ status: 'borderline', recordGap: false, note: null });
+    expect(at(640, 0.9)).toMatchObject({ status: 'borderline', recordGap: true });
+    // 충분섭취량만 있는 영양소의 부족 선은 70% — 식이섬유 9g 은 51% 를 적은 기록이면 기준의 88%.
+    const fiber = nutrientReference('fiber', 'female', '30-49'); // ai 20
+    expect(assessNutrient({ ...base, def: def('fiber'), intake: 9, ref: fiber, energyRatio: 0.51 })).toMatchObject({
+      status: 'low',
+      recordGap: true,
+      tentative: false,
+    });
+  });
+
+  it("기록 열량이 필요량의 60% 아래면 부족을 단정하지 않는다(tentative) — 양 탓·많음은 그대로", () => {
+    const at = (intake: number, energyRatio = 0.5) =>
+      assessNutrient({ ...base, def: def('calcium'), intake, ref: calciumRef, energyRatio });
+    expect(at(200)).toMatchObject({ status: 'low', recordGap: false, tentative: true, supplementCandidate: true });
+    expect(at(200, 0.6).tentative).toBe(false);
+    expect(at(300)).toMatchObject({ status: 'low', recordGap: true, tentative: false });
+    expect(at(3000)).toMatchObject({ status: 'high', tentative: false });
+    const vitC = nutrientReference('vitaminC', 'female', '30-49');
+    expect(
+      assessNutrient({ ...base, def: def('vitaminC'), intake: 20, ref: vitC, energyRatio: 0.5, produceGap: true }),
+    ).toMatchObject({ status: 'low', recordGap: false, tentative: true, supplementCandidate: false });
+  });
+
   it('기준에 못 미치면 반올림해도 100% 로 보이지 않고, 섭취량도 기준과 같은 숫자로 보이지 않게 한 자리 더', () => {
     const fiber = nutrientReference('fiber', 'female', '30-49'); // ai 20
     expect(assessNutrient({ ...base, def: def('fiber'), intake: 19.95, ref: fiber })).toMatchObject({
@@ -233,6 +278,14 @@ const days = (n: number, end = '2026-10-04'): string[] =>
   Array.from({ length: n }, (_, i) => shiftDate(end, -i));
 const twoMealsPerDay = (n: number): AnalysisItem[] =>
   days(n).flatMap((d) => [...meal(d, `${d}-l`), ...meal(d, `${d}-d`)]);
+// 양이 찬 기록 — 현미밥 세 공기와 된장찌개를 하루 두 끼(2,100kcal, 필요량 1,900 을 넘는다). 조언의 보통 경로는 이것으로 본다
+// (twoMealsPerDay 는 필요량의 47% 라 '기록이 적은' 상태다).
+const heartyMeals = (n: number): AnalysisItem[] =>
+  days(n).flatMap((d) =>
+    ['l', 'd'].flatMap((slot) =>
+      meal(d, `${d}-${slot}`).map((it) => (it.foodId === 'rice' ? { ...it, kcal: 900, proteinG: 18 } : it)),
+    ),
+  );
 const analyze = (items: AnalysisItem[], profile = profileFrom(null, null, '2026-10-04')) =>
   analyzeMealNutrition({ items, rowsById: ROWS, profile, from: '2026-09-21', to: '2026-10-04', days: 14 });
 const nutrient = (a: MealNutritionAnalysisType, key: string): MealNutrientResultType =>
@@ -282,13 +335,13 @@ describe('analyzeMealNutrition', () => {
     const a = analyze(twoMealsPerDay(5));
     expect(a.status).toBe('ok');
     expect(a.analyzedDays).toBe(5);
-    expect(a.energy).toEqual({ intakePerDay: 900, requirement: 1900, percent: 47 });
+    expect(a.energy).toEqual({ intakePerDay: 900, requirement: 1900, percent: 47, sparse: true });
     // 끼니당 칼슘: 현미밥 200g → 10mg + 된장찌개 400g → 120mg = 130 → 하루 260mg.
     const ca = nutrient(a, 'calcium');
     expect(ca.intakePerDay).toBe(260);
     expect(ca.reference).toEqual({ kind: 'rni', amount: 700, ear: 550 });
     // 260 × 2(열량 보정 상한) = 520 < 700 → 조언 대상.
-    expect(ca).toMatchObject({ status: 'low', supplementCandidate: true, percent: 37 });
+    expect(ca).toMatchObject({ status: 'low', supplementCandidate: true, percent: 37, tentative: true });
     expect(ca.topSources[0]).toBe('된장찌개');
     // 철 8.4mg — 평균필요량 8 은 넘고, 열량을 채우면 권장 10 을 넘는다 → 조언하지 않고 화면은 '양이 적어서'.
     expect(nutrient(a, 'iron')).toMatchObject({ status: 'borderline', supplementCandidate: false, recordGap: true });
@@ -297,7 +350,9 @@ describe('analyzeMealNutrition', () => {
     expect(nutrient(a, 'protein').intakePerDay).toBe(32);
     expect(nutrient(a, 'sodium')).toMatchObject({ intakePerDay: 3610, status: 'high' });
     expect(a.notes.some((n) => n.includes('30-49세'))).toBe(true);
-    expect(a.notes.some((n) => n.includes('필요량의 47%'))).toBe(true);
+    // 기록이 적은 상태(60% 아래)는 맨 앞에서 알리고, 85% 아래의 안내와 겹쳐 말하지 않는다.
+    expect(a.notes[0]).toMatch(/^기록한 음식만 본 결과예요\. 기록된 열량이 하루 필요량의 47%라/);
+    expect(a.notes.filter((n) => n.includes('필요량의 47%'))).toHaveLength(1);
   });
 
   it('먹은 양 대비 기준의 배수(byEnergyRatio) — 하루 양이 기준 안이어도 식단이 짠지는 이 값으로 본다', () => {
@@ -372,8 +427,8 @@ describe('analyzeMealNutrition', () => {
     ]);
     const a = analyze(items);
     // 하루 (450 + 310) × 2 = 1,520kcal = 필요량 1,900 의 80% — 예전 기준(70%)이면 안내가 없었다.
-    expect(a.energy.percent).toBe(80);
-    expect(a.notes.some((n) => n.includes('필요량의 80%'))).toBe(true);
+    expect(a.energy).toMatchObject({ percent: 80, sparse: false });
+    expect(a.notes.some((n) => n.includes('필요량의 80%예요. 빠진 끼니·간식이 있으면'))).toBe(true);
     // 참치 4개만 — 열량을 모르는 맥주(음료)는 세지 않는다.
     expect(a.notes).toContain('열량을 모르는 음식 4개(참치)는 점검에서 빠졌어요.');
   });
@@ -464,17 +519,18 @@ describe('마그네슘·아연·엽산(2026-11-07)', () => {
 });
 
 describe('조언 후보·검사', () => {
-  const a = analyze(twoMealsPerDay(5));
+  const a = analyze(heartyMeals(5));
   const candidates = adviceCandidates(a);
 
   it('조언 대상만, 부족 → 조금 부족·비율 낮은 순, 6개까지', () => {
+    expect(a.energy).toMatchObject({ percent: 111, sparse: false });
     expect(candidates.map((c) => c.key)).toEqual([
       'vitaminD',
       'vitaminC',
       'calcium',
+      'vitaminA',
       'riboflavin',
       'potassium',
-      'vitaminA',
     ]);
     expect(adviceCandidates({ ...a, status: 'insufficient' })).toEqual([]);
   });
@@ -488,9 +544,11 @@ describe('조언 후보·검사', () => {
     expect(prompt).toContain('[대상] 30-49세 성인 기준');
     expect(prompt).toContain('하루 부족분 약 10μg(400IU)');
     expect(prompt).toContain('상한 100μg(4,000IU)');
-    expect(prompt).toContain('calcium 칼슘 — 하루 평균 260mg, 권장섭취량 700mg의 37%');
+    expect(prompt).toContain('calcium 칼슘 — 하루 평균 300mg, 권장섭취량 700mg의 43%(평균필요량 550mg보다 적음 — 부족)');
     expect(prompt).toMatch(/potassium 칼륨[\s\S]*영양제: 음식으로만/);
+    expect(prompt).toContain('영양제: 권해도 됨. 형태: 탄산칼슘');
     expect(prompt).toContain('[여러 개]');
+    expect(prompt).not.toContain('[기록 적음]');
     expect(prompt).toContain('나트륨은 하루 평균 3,610mg');
   });
 
@@ -576,7 +634,7 @@ describe('조언 후보·검사', () => {
           },
           {
             nutrient: 'potassium',
-            reason: '칼륨이 기준의 43%예요.',
+            reason: '칼륨이 기준의 62%예요.',
             foodTip: '바나나를 드셔 보세요.',
             supplementTip: '칼륨 보충제를 드세요.',
           },
@@ -586,7 +644,8 @@ describe('조언 후보·검사', () => {
     );
     expect(out.items.map((i) => i.nutrient)).toEqual(candidates.map((c) => c.key));
     expect(out.llmItems).toBe(3);
-    const [vitD, , calcium, , potassium] = out.items;
+    const itemOf = (key: string) => out.items.find((i) => i.nutrient === key);
+    const [vitD, calcium, potassium] = [itemOf('vitaminD'), itemOf('calcium'), itemOf('potassium')];
     expect(vitD!.reason).toBe('하루 평균 0μg이라 기준 10μg에 못 미쳐요.');
     expect(vitD!.supplementTip).toContain('비타민 D3(콜레칼시페롤)');
     expect(vitD!.shortfallPerDay).toBe(10);
@@ -637,6 +696,68 @@ describe('조언 후보·검사', () => {
     expect(fallbackSummary({ ...a, status: 'insufficient', insufficientReason: '기록 부족' }, [])).toBe(
       '기록 부족',
     );
+  });
+});
+
+// 기록 열량이 필요량의 60% 아래(energy.sparse) — 절반만 적힌 기록으로 부족을 단정하거나 영양제 양을 말하지 않는다(2026-12-22).
+describe('조언 — 기록이 적을 때', () => {
+  const a = analyze(twoMealsPerDay(5));
+  const candidates = adviceCandidates(a);
+  const prompt = buildMealNutritionAdviceUserPrompt({ analysis: a, candidates, sodiumHigh: null });
+
+  it("양을 채우면 부족 선을 넘는 영양소(칼륨·비타민 A)는 '양이 적어서'라 조언하지 않는다", () => {
+    expect(candidates.map((c) => c.key)).toEqual(['vitaminD', 'vitaminC', 'calcium', 'riboflavin']);
+    expect(candidates.every((c) => c.tentative)).toBe(true);
+    for (const key of ['potassium', 'vitaminA']) {
+      expect(nutrient(a, key)).toMatchObject({ status: 'low', recordGap: true, supplementCandidate: false, tentative: false });
+    }
+  });
+
+  it('프롬프트 — 부족분·종합비타민 없이, 단정하지 말라는 규칙과 영양제는 참고만', () => {
+    expect(prompt).toContain('[기록 적음]');
+    expect(prompt).toContain('기록한 음식만으로는 평균필요량 550mg보다 적음');
+    expect(prompt).toContain('영양제: 참고만. 형태: 탄산칼슘');
+    expect(prompt).not.toContain('하루 부족분');
+    expect(prompt).not.toContain('권해도 됨');
+    expect(prompt).not.toContain('[여러 개]');
+  });
+
+  it('서버 문장 — 모자란 양 없이 형태·상한만, 요약은 기록부터 채우고 음식으로', () => {
+    const calcium = fallbackAdviceItem(nutrient(a, 'calcium'));
+    expect(calcium.shortfallPerDay).toBeNull();
+    expect(calcium.supplementTip).toMatch(/^탄산칼슘[\s\S]*구연산칼슘/);
+    expect(calcium.supplementTip).toContain('상한섭취량(2,500mg)');
+    expect(calcium.supplementTip).not.toContain('부족분');
+    const summary = fallbackSummary(a, candidates);
+    expect(summary).toContain('기록한 음식만 보면 비타민 D·비타민 C·칼슘');
+    expect(summary).not.toMatch(/영양제|종합비타민|모자라요/);
+  });
+
+  it("모델이 '부족해요'라고 단정하거나 요약에서 영양제를 권하면 그 칸은 서버 문장으로", () => {
+    const run = (summary: string, reason: string) =>
+      sanitizeAdvice(
+        { summary, items: [{ nutrient: 'calcium', reason, foodTip: '두부를 곁들여 보세요.', supplementTip: '구연산칼슘을 나눠 드세요.' }] },
+        { analysis: a, candidates, allowedNumbers: allowedNumbersFor(prompt, candidates) },
+      );
+    const bad = run('종합비타민 하나로 시작해 보세요.', '평균필요량보다 적어 부족해요.');
+    expect(bad.repairs).toEqual(expect.arrayContaining(['calcium.reason:assert', 'summary:supplement']));
+    expect(bad.items.find((i) => i.nutrient === 'calcium')!.reason).toContain('수준이에요');
+    expect(bad.summary).toBe(fallbackSummary(a, candidates));
+    const good = run('안 적은 반찬이 있으면 기록부터 채워 보세요.', '기록으로는 하루 평균 260mg으로 적게 나왔어요.');
+    expect(good.repairs.filter((r) => r.startsWith('calcium') || r.startsWith('summary'))).toEqual([]);
+    // 양이 찬 기록이면 같은 문장을 그대로 쓴다.
+    const full = analyze(heartyMeals(5));
+    const fullOut = sanitizeAdvice(
+      { summary: '종합비타민 하나로 시작해 보세요.', items: [{ nutrient: 'calcium', reason: '평균필요량보다 적어 부족해요.', foodTip: 'x', supplementTip: 'x' }] },
+      { analysis: full, candidates: adviceCandidates(full), allowedNumbers: new Set() },
+    );
+    expect(fullOut.summary).toBe('종합비타민 하나로 시작해 보세요.');
+    expect(fullOut.items.find((i) => i.nutrient === 'calcium')!.reason).toBe('평균필요량보다 적어 부족해요.');
+  });
+
+  it('기록이 차서 단정할 수 있게 되면 지난 조언은 지금 점검과 다른 것으로 본다', () => {
+    const settled = { ...a, nutrients: a.nutrients.map((n) => ({ ...n, tentative: false })) };
+    expect(adviceVerdict(settled)).not.toBe(adviceVerdict(a));
   });
 });
 
@@ -868,14 +989,10 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     const first = await svc.create('nut-u', { days: 14, force: false }, '2026-08-22');
     expect(first.cached).toBe(false);
     expect(first.advice).toMatchObject({ status: 'done', model: 'kimi-k3', targetDate: '2026-08-22' });
-    expect(first.advice.items.map((i) => i.nutrient)).toEqual([
-      'vitaminD',
-      'vitaminC',
-      'calcium',
-      'riboflavin',
-      'potassium',
-      'vitaminA',
-    ]);
+    // 하루 900kcal(필요량의 47%) — 기록이 적은 상태라 모자란 양은 싣지 않는다.
+    expect(first.advice.items.map((i) => i.nutrient)).toEqual(['vitaminD', 'vitaminC', 'calcium', 'riboflavin']);
+    expect(first.advice.items.every((i) => i.shortfallPerDay === null)).toBe(true);
+    expect(first.advice.analysis.energy.sparse).toBe(true);
     expect(first.advice.items[0]!.reason).toBe('하루 평균 0μg이에요.');
     expect(first.advice.disclaimer).toContain('진단이 아니에요');
     expect(first.advice.analysis.status).toBe('ok');
@@ -931,7 +1048,7 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     const res = await svc.create('nut-u', { days: 21, force: false }, '2026-08-22');
     expect(res.advice).toMatchObject({ status: 'fallback', model: null });
     expect(res.advice.items[0]!.supplementTip).toContain('비타민 D3');
-    expect(res.advice.summary).toContain('모자라요');
+    expect(res.advice.summary).toContain('적게 나왔어요');
     provider.fail = false;
     const retry = await svc.create('nut-u', { days: 21, force: false }, '2026-08-22');
     expect(retry.cached).toBe(false);

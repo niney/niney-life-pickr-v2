@@ -43,6 +43,7 @@ import { MealNutritionService } from './meal-nutrition.service.js';
 // 영양제 조언 — 영양소 점검(결정적)이 고른 '조언 대상'만 텍스트 LLM(meal-supplement, 기본 kimi-k3)이 풀어 쓴다.
 // 모델 문장은 검사한다: 후보 밖 영양소·한자·질병 효능(치료·예방)·프롬프트에 없는 용량 숫자가 있으면 그 칸만 서버 문장으로
 // 바꾼다. 부족분·상한·주의 문구는 서버 값이다. LLM 이 없거나 실패하면 서버 문장만으로 조언한다(status=fallback).
+// 기록 열량이 너무 적으면(analysis.energy.sparse) 부족분 없이 음식 위주로 — '부족해요' 같은 단정과 요약의 영양제 권유를 막는다.
 // 같은 날·같은 점검 결과면 저장된 조언을 다시 준다(일일 한도 미차감, force 로만 새로).
 
 const LLM_TIMEOUT_MS = 90_000;
@@ -119,7 +120,7 @@ export class MealNutritionAdviceService {
 
   /**
    * 가장 최근 조언 + 지금 점검과 어긋나는지(stale). 조언 방식(프롬프트 버전)이 바뀌었거나, 같은 기간을 오늘 다시 점검한
-   * 판정(부족·조금 부족·기록 더 필요…)이 조언 때와 다르면 stale — 카탈로그 보강·연결로 판정이 바뀌었는데 "모자란
+   * 판정(부족·조금 부족·양이 적어서…)이 조언 때와 다르면 stale — 카탈로그 보강·연결로 판정이 바뀌었는데 "모자란
    * 영양소는 없어요"라는 옛 조언이 그대로 보였다(2026-11-07). 숫자만 조금 달라진 것은 stale 로 보지 않는다.
    */
   async latest(
@@ -437,7 +438,7 @@ export const adviceOverflowNote = (analysis: MealNutritionAnalysisType): string 
 export const adviceVerdict = (analysis: MealNutritionAnalysisType): string =>
   JSON.stringify([
     analysis.status,
-    analysis.nutrients.map((n) => [n.key, n.status, n.supplementCandidate, n.recordGap]),
+    analysis.nutrients.map((n) => [n.key, n.status, n.supplementCandidate, n.recordGap, n.tentative]),
   ]);
 
 const fallbackReason = (n: MealNutrientResultType): string => {
@@ -464,7 +465,8 @@ const fallbackSupplementTip = (n: MealNutrientResultType): string | null => {
   const def = defOf(n.key);
   if (!supplementAllowed(n)) return null;
   const shortfall = shortfallOf(n);
-  const parts = [`영양제를 고른다면: ${def.supplementForms}.`];
+  // 기록이 적을 때는 화면이 '영양제를 고른다면' 아래에 접어 두므로 같은 말로 시작하지 않는다.
+  const parts = [n.tentative ? `${def.supplementForms}.` : `영양제를 고른다면: ${def.supplementForms}.`];
   if (shortfall !== null && shortfall > 0) {
     parts.push(`하루 부족분(약 ${formatNutrientAmount(shortfall)}${n.unit}) 정도면 충분해요.`);
   }
@@ -506,6 +508,13 @@ export const fallbackSummary = (
       sodiumText
     );
   }
+  if (analysis.energy.sparse) {
+    return (
+      `기록한 음식만 보면 ${candidates.map((n) => n.label).join('·')} 쪽이 적게 나왔어요.` +
+      ' 안 적은 반찬·과일·음료가 있으면 먼저 기록해 보고, 없다면 아래 음식부터 더해 보세요.' +
+      sodiumText
+    );
+  }
   const supplements = candidates.filter(supplementAllowed).length;
   return (
     `최근 ${analysis.days}일 중 ${analysis.analyzedDays}일 기록으로 보면 ${candidates.map((n) => n.label).join('·')} 쪽이 모자라요.` +
@@ -542,6 +551,10 @@ const CLAIM_RE = /치료|완치|예방/;
 // 마그네슘·아연·엽산은 2026-11-07 부터 점검하는 영양소라 뺐다(조언 대상이 아닐 때는 프롬프트 규칙이 막는다).
 const OFF_LIST_RE =
   /오메가|요오드|셀레늄|유산균|프로바이오틱스|루테인|밀크씨슬|콜라겐|코엔자임|비오틴|비타민\s?(?:B6|B12|E|K)(?![A-Za-z0-9])/;
+
+// 기록이 적어 단정할 수 없을 때(tentative) 막는 말 — 이유의 '부족해요', 요약의 '부족해요'와 영양제 권유.
+const ASSERT_RE = /부족(?:해요|합니다|하며|하고|해서|한 상태)|모자라요|모자랍니다/;
+const SUPPLEMENT_RE = /영양제|보충제|비타민제|종합비타민/;
 
 const toNumber = (raw: string): number => Number(raw.replace(/,/g, ''));
 
@@ -589,9 +602,15 @@ export const sanitizeAdvice = (
 ): SanitizedAdvice => {
   const repairs: string[] = [];
   let llmItems = 0;
-  const pick = (label: string, text: string | null | undefined, fallback: string): string => {
+  const sparse = ctx.analysis.energy.sparse;
+  const pick = (
+    label: string,
+    text: string | null | undefined,
+    fallback: string,
+    banned: ReadonlyArray<readonly [problem: string, re: RegExp]> = [],
+  ): string => {
     const trimmed = (text ?? '').trim();
-    const problem = textProblem(trimmed, ctx.allowedNumbers);
+    const problem = textProblem(trimmed, ctx.allowedNumbers) ?? banned.find(([, re]) => re.test(trimmed))?.[0] ?? null;
     if (problem) {
       repairs.push(`${label}:${problem}`);
       return fallback;
@@ -608,7 +627,7 @@ export const sanitizeAdvice = (
     llmItems += 1;
     return {
       ...base,
-      reason: pick(`${n.key}.reason`, llm.reason, base.reason),
+      reason: pick(`${n.key}.reason`, llm.reason, base.reason, n.tentative ? [['assert', ASSERT_RE]] : []),
       foodTip: pick(`${n.key}.foodTip`, llm.foodTip, base.foodTip),
       // 영양제를 권하지 않는 영양소(음식으로만·조금 부족)는 모델이 뭐라 써도 영양제 칸을 비운다.
       supplementTip:
@@ -617,7 +636,12 @@ export const sanitizeAdvice = (
           : null,
     };
   });
-  const summary = pick('summary', out.summary, fallbackSummary(ctx.analysis, ctx.candidates));
+  const summary = pick(
+    'summary',
+    out.summary,
+    fallbackSummary(ctx.analysis, ctx.candidates),
+    sparse ? [['assert', ASSERT_RE], ['supplement', SUPPLEMENT_RE]] : [],
+  );
   return { items, summary, llmItems, repairs };
 };
 

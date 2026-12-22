@@ -102,12 +102,13 @@ describe('statsMealNutrients', () => {
     expect(r.counted).toEqual([true, true, true, true, false, false]);
     for (const n of analysis.nutrients) {
       const s = rowOf(r, n.key);
-      expect([s.intakePerDay, s.percent, s.status, s.coverage, s.recordGap]).toEqual([
+      expect([s.intakePerDay, s.percent, s.status, s.coverage, s.recordGap, s.tentative]).toEqual([
         n.intakePerDay,
         n.percent,
         n.status,
         n.coverage,
         n.recordGap,
+        n.tentative,
       ]);
     }
     // 하루 1,200kcal(라면 둘 + 계란말이) — 11/5 의 한 끼는 평균에 안 든다. 기준은 30-49세 남녀 중 낮은 필요량.

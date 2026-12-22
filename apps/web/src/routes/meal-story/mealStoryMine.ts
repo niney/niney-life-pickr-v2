@@ -28,10 +28,10 @@ export const useStoryMyStats = () => {
  * 2026-11-27 부터 영양 탭·통계·홈도 같은 글자다(@repo/utils mealNutrientStatusText).
  */
 export const storyStatus = (
-  row: Pick<MealStatsNutrientRowType, 'status' | 'recordGap' | 'reference'>,
+  row: Pick<MealStatsNutrientRowType, 'status' | 'recordGap' | 'tentative' | 'reference'>,
 ): { key: MealNutrientDisplayKey; label: string } | null => {
   if (!row.status) return null;
-  const key = mealNutrientDisplayStatus({ status: row.status, recordGap: row.recordGap });
+  const key = mealNutrientDisplayStatus({ status: row.status, recordGap: row.recordGap, tentative: row.tentative });
   return { key, label: key === 'ok' && row.reference?.kind === 'cdrr' ? '기준 안' : MEAL_NUTRIENT_STATUS_LABEL[key] };
 };
 

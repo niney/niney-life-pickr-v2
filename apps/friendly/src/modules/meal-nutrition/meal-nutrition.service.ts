@@ -49,7 +49,8 @@ import { NOT_MEASURED_NUTRIENTS, NUTRIENT_DEFS, isAdditiveNutrientSource, type N
 // 섭취량: 식단 항목의 저장 열량(1인분 × 양 배수) ÷ 카탈로그 100g당 열량 = 먹은 g → × 100g당 비타민·무기질.
 // 단백질·나트륨은 항목에 저장된 스냅샷을 그대로 쓴다. 두 끼 이상 기록한 날만 평균에 넣는다 — 한 끼만 적은 날이
 // 섞이면 모든 영양소가 부족해 보인다. 그래도 기록이 덜 남았을 수 있어, 부족하다고 조언하기 전에 열량을 필요량만큼
-// 채운 셈(최대 2배)으로 다시 보고 그래도 모자랄 때만 조언 대상(supplementCandidate)으로 둔다.
+// 채운 셈(최대 2배)으로 다시 보고 그래도 모자랄 때만 조언 대상(supplementCandidate)으로 둔다. 기록 열량이 필요량의 60% 에도
+// 못 미치면(SPARSE_ENERGY_RATIO) 그 '부족'도 단정하지 않는다(tentative).
 
 // 두 끼 이상 기록한 날이 이보다 적으면 판단하지 않는다.
 export const MIN_ANALYZED_DAYS = 4;
@@ -88,6 +89,10 @@ const REF_NOTE_MIN_SHARE = 0.2;
 // 기록 열량이 필요량의 이 비율 아래면 notes 에 밝힌다 — 빠진 끼니가 있으면 모든 영양소가 함께 낮게 보인다.
 // 2026-11-07 0.7 → 0.85: 아침을 거의 안 적는 사용자(필요량의 71~75%)에게 15개 중 10개가 '부족'으로 보였는데 안내가 없었다.
 const ENERGY_NOTE_RATIO = 0.85;
+// 기록 열량이 필요량의 이 비율 아래면 '기록이 적은' 상태 — 필요량의 60% 는 누워만 있어도 쓰는 열량(기초대사량)쯤이라, 며칠씩
+// 이만큼만 먹었다고 보기 어렵다. 2026-12-22 실제 계정: 하루 1,274kcal(51%)인데 손으로 적은 80끼 중 반찬이 적힌 것은 6%(사진으로
+// 남긴 17끼는 53%)이고 과일·우유는 97끼에 한 번도 없었다. 그 상태로 여섯 영양소의 영양제와 모자란 양(칼슘 하루 540mg)까지 권했다.
+export const SPARSE_ENERGY_RATIO = 0.6;
 
 export interface AnalysisItem {
   eatenDate: string;
@@ -322,8 +327,10 @@ export interface Assessment {
   percent: number | null;
   status: MealNutrientStatusType;
   supplementCandidate: boolean;
-  // low·borderline 인데 열량을 필요량만큼 채우면 기준에 닿는다 — 화면은 '양이 적어서'로(status 는 그대로).
+  // low·borderline 인데 먹는(기록된) 양이 적은 탓 — 화면은 '양이 적어서'로(status 는 그대로).
   recordGap: boolean;
+  // low 인데 기록 열량이 너무 적어 단정하지 않는다 — 화면은 '기록상 부족'으로.
+  tentative: boolean;
   note: string | null;
 }
 
@@ -345,7 +352,7 @@ export const assessNutrient = ({
   let percent = intake !== null && amount > 0 ? round((intake / amount) * 100, 0) : null;
   // 기준에 못 미치는데 반올림으로 100% 가 되면 '조금 부족 (100%)'처럼 어긋나 보인다.
   if (percent !== null && intake !== null && intake < amount && percent >= 100) percent = 99;
-  const base = { reference, upperLimit, percent, recordGap: false };
+  const base = { reference, upperLimit, percent, recordGap: false, tentative: false };
 
   if (insufficient || intake === null) {
     return { ...base, status: 'unknown', supplementCandidate: false, note: null };
@@ -369,32 +376,45 @@ export const assessNutrient = ({
   if (def.foodUpperLimit && upperLimit !== null && intake > upperLimit) {
     return { ...base, status: 'high', supplementCandidate: false, note: '상한섭취량을 넘었어요.' };
   }
-  const low =
-    kind === 'rni' ? ref.ear !== undefined && intake < ref.ear : intake < amount * AI_LOW_RATIO;
-  const status: MealNutrientStatusType = low ? 'low' : intake < amount ? 'borderline' : 'ok';
+  // '부족'의 문턱 — 평균필요량, 없으면 충분섭취량의 70%.
+  const lowLine = kind === 'rni' ? (ref.ear ?? 0) : amount * AI_LOW_RATIO;
+  const status: MealNutrientStatusType = intake < lowLine ? 'low' : intake < amount ? 'borderline' : 'ok';
   if (status === 'ok') return { ...base, status, supplementCandidate: false, note: null };
 
-  // 기록이 덜 남았을 수 있다 — 열량을 필요량만큼 채운 셈(최대 2배)으로도 모자라야 조언한다.
+  // 기록이 덜 남았을 수 있다 — 지금 식단 그대로 열량을 필요량만큼 채운 셈(최대 2배)으로 다시 본다.
   const adjust =
     energyRatio !== null && energyRatio > 0 ? Math.min(MAX_ENERGY_ADJUST, Math.max(1, 1 / energyRatio)) : 1;
-  const stillShort = intake * adjust < amount;
+  const filled = intake * adjust;
+  const sparse = energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
   if (produceGap && def.produceSensitive) {
     return {
       ...base,
       status,
+      tentative: sparse && status === 'low',
       supplementCandidate: false,
       note: '영양 정보가 없는 과일·채소 기록이 있어 실제보다 적게 잡혔을 수 있어요.',
     };
   }
-  // 판정(status)은 기록 그대로 두고, 채워 보면 기준에 닿는 것만 표시를 바꾼다(사용자 결정 2026-11-07 A안 —
-  // '부족'과 '기록이 빠진 끼니를 채우면 닿을 수준'이 함께 뜨던 어긋남).
+  // 판정(status)은 기록 그대로 두고, 양이 적은 탓인 것만 표시를 바꾼다(사용자 결정 2026-11-07 A안 — '부족'과 '기록이 빠진 끼니를
+  // 채우면 닿을 수준'이 함께 뜨던 어긋남). 기록된 양이 눈에 띄게 적으면(안내를 붙이는 85% 아래) 채워서 '부족' 선만 넘어도 양 탓으로
+  // 본다(2026-12-22). 부족·조금 부족에 같은 규칙을 써야 한다 — 부족에만 쓰면 덜 먹은 영양소가 '양이 적어서', 더 먹은 영양소가
+  // '조금 부족'으로 뒤집힌다.
+  const light = energyRatio !== null && energyRatio < ENERGY_NOTE_RATIO;
+  const recordGap = filled >= amount || (light && filled >= lowLine);
+  const filledPercent = Math.min(99, Math.round((filled / amount) * 100));
+  // 빠진 기록 탓이든 실제로 적게 먹어서든 같은 말이 맞게 — '안 먹음'을 다 표시한 사람에게 기록을 탓하지 않는다(2026-11-27).
+  const gapNote =
+    filled >= amount
+      ? '기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준에 닿는 수준이에요.'
+      : `기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준의 ${filledPercent}%쯤이에요.`;
   return {
     ...base,
     status,
-    supplementCandidate: stillShort,
-    recordGap: !stillShort,
-    // 빠진 기록 탓이든 실제로 적게 먹어서든 같은 말이 맞게 — '안 먹음'을 다 표시한 사람에게 기록을 탓하지 않는다(2026-11-27).
-    note: stillShort ? null : '기록된 양이 적어서 낮게 나왔어요. 끼니가 늘면 기준에 닿는 수준이에요.',
+    supplementCandidate: !recordGap,
+    recordGap,
+    tentative: sparse && status === 'low' && !recordGap,
+    // 양이 적은데도 '부족'으로 남은 까닭 — 양이 아니라 먹은 것의 구성 때문이다.
+    note: recordGap ? gapNote : light ? `같은 음식으로 양만 늘려도 기준의 ${filledPercent}%쯤이에요.` : null,
   };
 };
 
@@ -507,6 +527,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
   const energyPerDay = analyzedDays > 0 ? energyKcal / analyzedDays : null;
   const energyRatio = energyPerDay !== null ? energyPerDay / requirement : null;
   const produceGap = produceGapCount > 0;
+  const sparse = !insufficient && energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
 
   const nutrients: MealNutrientResultType[] = NUTRIENT_DEFS.map((def) => {
     const t = totals.get(def.key)!;
@@ -534,6 +555,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
       status: a.status,
       supplementCandidate: a.supplementCandidate,
       recordGap: a.recordGap,
+      tentative: a.tentative,
       topSources: [...t.bySource.entries()]
         .sort((x, y) => y[1] - x[1])
         .slice(0, TOP_SOURCES)
@@ -546,10 +568,16 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
   });
 
   const notes: string[] = [];
+  // 기록이 적은 상태는 맨 앞에 — 아래 판정을 읽는 법이다. 빠진 기록이 있는 사람과 정말 이만큼만 먹은 사람 모두에게 맞게 쓴다.
+  if (sparse) {
+    notes.push(
+      `기록한 음식만 본 결과예요. 기록된 열량이 하루 필요량의 ${Math.round(energyRatio * 100)}%라, 안 적은 반찬·과일·음료가 있으면 실제와 달라요. 이게 먹은 전부라면 먹는 양부터 모자란 거예요.`,
+    );
+  }
   if (profile.basis === 'default' && !unsupported) {
     notes.push('성별·출생연도를 설정하면 내 기준으로 더 정확히 봐요(지금은 30-49세 성인 기준).');
   }
-  if (!insufficient && energyRatio !== null && energyRatio < ENERGY_NOTE_RATIO) {
+  if (!insufficient && !sparse && energyRatio !== null && energyRatio < ENERGY_NOTE_RATIO) {
     notes.push(
       `기록된 열량이 하루 필요량의 ${Math.round(energyRatio * 100)}%예요. 빠진 끼니·간식이 있으면 영양소도 실제보다 적게 보여요.`,
     );
@@ -585,6 +613,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
       intakePerDay: energyPerDay === null ? null : Math.round(energyPerDay),
       requirement,
       percent: energyRatio === null ? null : Math.round(energyRatio * 100),
+      sparse,
     },
     coverage: energyKcal > 0 ? round(nutrientCoveredKcal / energyKcal, 2) : 0,
     status: insufficient ? 'insufficient' : 'ok',

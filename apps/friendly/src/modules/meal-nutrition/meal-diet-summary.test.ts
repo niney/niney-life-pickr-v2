@@ -34,6 +34,7 @@ const row = (key: MealStatsNutrientKeyType, over: Partial<MealStatsNutrientRowTy
   energyRange: null,
   status: 'ok',
   recordGap: false,
+  tentative: false,
   note: null,
   daily: [],
   topFoods: [],

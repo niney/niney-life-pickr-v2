@@ -388,6 +388,7 @@ const Recommendation = ({ latest }: { latest: MealRecommendationType | null }) =
 const FLAG_ORDER: Record<MealNutrientDisplayKey, number> = {
   high: 0,
   low: 1,
+  lowTentative: 1,
   borderline: 2,
   recordGap: 3,
   ok: 9,

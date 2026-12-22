@@ -230,6 +230,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
         energyRange: null,
         status: null,
         recordGap: false,
+        tentative: false,
         note: null,
       };
     }
@@ -261,6 +262,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
         energyRange: range ? { min: range.min, max: range.max } : null,
         status: null,
         recordGap: false,
+        tentative: false,
         note: null,
       };
     }
@@ -278,6 +280,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
       energyRange: key === 'protein' && ranges ? { ...ENERGY_RATIO_RANGE.protein } : null,
       status: n.status,
       recordGap: n.recordGap,
+      tentative: n.tentative,
       note: n.note,
     };
   };

@@ -2,14 +2,17 @@
 // utils 는 api-contract 에 의존할 수 없어(순환 금지) 값 유니온을 다시 적는다 — 계약 MealNutrientStatus·reference.kind 와 같은 값.
 
 export type MealNutrientStatusKey = 'low' | 'borderline' | 'ok' | 'high' | 'unknown';
-// 화면 상태 — 서버 판정(status)에 '양이 적어서'를 얹는다: 판정은 부족·조금 부족이지만 기록 열량을 필요량만큼 채우면
-// 기준에 닿는 영양소(계약 recordGap). 먹은 것의 구성이 아니라 먹는(기록된) 양이 적어서 낮은 것이라 빨간 '부족'으로 보이지
-// 않게 한다(2026-11-07). 글자는 처음에 '기록 더 필요'였다 — 안 먹은 끼니를 '안 먹음'으로 다 표시한 사람에게는 빠진 기록이
-// 없는데도 기록을 탓하는 말이라 2026-11-27 에 바꿨다(키 이름 recordGap 은 그대로).
-export type MealNutrientDisplayKey = MealNutrientStatusKey | 'recordGap';
+// 화면 상태 — 서버 판정(status)에 두 가지를 얹는다.
+//  recordGap    '양이 적어서' — 판정은 부족·조금 부족이지만 먹은 것의 구성이 아니라 먹는(기록된) 양이 적은 탓이라 빨간 '부족'으로
+//               보이지 않게 한다(2026-11-07). 글자는 처음에 '기록 더 필요'였다 — 안 먹은 끼니를 '안 먹음'으로 다 표시한 사람에게는
+//               빠진 기록이 없는데도 기록을 탓하는 말이라 2026-11-27 에 바꿨다(키 이름은 그대로).
+//  lowTentative '기록상 부족' — 양을 채워도 모자라지만 기록 열량이 필요량의 60% 아래라(계약 tentative) 단정하지 않는다. 메인 음식만
+//               적는 사람에게는 안 적은 반찬·과일·우유가 있을 수 있다(2026-12-22).
+export type MealNutrientDisplayKey = MealNutrientStatusKey | 'recordGap' | 'lowTentative';
 
 export const MEAL_NUTRIENT_STATUS_LABEL: Record<MealNutrientDisplayKey, string> = {
   low: '부족',
+  lowTentative: '기록상 부족',
   borderline: '조금 부족',
   recordGap: '양이 적어서',
   ok: '충분',
@@ -20,19 +23,23 @@ export const MEAL_NUTRIENT_STATUS_LABEL: Record<MealNutrientDisplayKey, string> 
 // 화면 정렬 — 모자란 것부터, 그다음 많음·양이 적어서, 판단 보류는 맨 뒤.
 export const MEAL_NUTRIENT_STATUS_ORDER: Record<MealNutrientDisplayKey, number> = {
   low: 0,
-  borderline: 1,
-  high: 2,
-  recordGap: 3,
-  ok: 4,
-  unknown: 5,
+  lowTentative: 1,
+  borderline: 2,
+  high: 3,
+  recordGap: 4,
+  ok: 5,
+  unknown: 6,
 };
 
-/** 화면에 보일 상태 — 부족·조금 부족이어도 recordGap 이면 '양이 적어서'(색·라벨·정렬이 이 값을 따른다). */
+/** 화면에 보일 상태 — 부족·조금 부족이어도 recordGap 이면 '양이 적어서', 단정할 수 없는 부족은 '기록상 부족'(색·라벨·정렬이 이 값을 따른다). */
 export const mealNutrientDisplayStatus = (n: {
   status: MealNutrientStatusKey;
   recordGap?: boolean;
-}): MealNutrientDisplayKey =>
-  n.recordGap && (n.status === 'low' || n.status === 'borderline') ? 'recordGap' : n.status;
+  tentative?: boolean;
+}): MealNutrientDisplayKey => {
+  if (n.recordGap && (n.status === 'low' || n.status === 'borderline')) return 'recordGap';
+  return n.tentative && n.status === 'low' ? 'lowTentative' : n.status;
+};
 
 // '이보다 적게'인 기준(나트륨 — 만성질환위험감소섭취량)을 지킨 것은 '충분'이 아니라 '기준 안' — '나트륨이 충분하다'로 읽힌다
 // (건강식단 이야기 2026-11-10, 영양 탭·통계·홈 2026-11-27).
