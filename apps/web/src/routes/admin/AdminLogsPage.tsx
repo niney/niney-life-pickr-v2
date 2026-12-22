@@ -51,6 +51,8 @@ const TRIGGER_LABEL: Record<string, string> = {
   search: '검색',
   auto: '자동',
   user: '사용자',
+  crawl: '크롤',
+  boot: '서버 시작',
 };
 export const triggerLabel = (t: string | null): string | null =>
   t === null ? null : (TRIGGER_LABEL[t] ?? t);

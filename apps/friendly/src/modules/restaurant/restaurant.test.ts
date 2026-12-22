@@ -244,6 +244,76 @@ describe('RestaurantService', () => {
     expect(after?.failure).toBeUndefined();
   });
 
+  it('크롤 저장과 메뉴판 읽기 저장이 겹쳐도 서로의 결과를 지우지 않는다', async () => {
+    const urls = [1, 2, 3].map((n) => `https://ldb-phinf.pstatic.net/20261209_${n}/a.jpg`);
+    const base = placeData({ menuBoardImages: urls.map((url) => ({ url, uploadedOn: '2026-12-09' })) });
+    await service.upsertRestaurantFromCrawl(base);
+    const read = (name: string) => ({
+      items: [{ name, price: '9,000', description: null }],
+      model: 'kimi-k3',
+      readAt: '2026-12-22T00:00:00.000Z',
+      promptVersion: MENU_BOARD_PROMPT_VERSION,
+    });
+    // 읽기 저장은 크롤러와 다른 인스턴스로 — 줄은 인스턴스가 아니라 가게마다 선다.
+    const other = new RestaurantService(app.prisma);
+    await Promise.all([
+      other.saveNaverMenuBoardReads(base.placeId, new Map([[urls[0]!, read('가')]])),
+      service.upsertRestaurantFromCrawl({ ...base, name: '최종 저장' }),
+      other.saveNaverMenuBoardReads(base.placeId, new Map([[urls[1]!, read('나')]])),
+      service.upsertRestaurantFromCrawl({ ...base, name: '최종 저장' }),
+      other.saveNaverMenuBoardReads(base.placeId, new Map([[urls[2]!, read('다')]])),
+    ]);
+    const row = await app.prisma.restaurant.findUnique({ where: { placeId: base.placeId } });
+    const snap = JSON.parse(row!.snapshotJson) as NaverPlaceDataType;
+    expect(snap.name).toBe('최종 저장');
+    expect(snap.menuBoardMenus?.map((m) => m.name).sort()).toEqual(['가', '나', '다']);
+  });
+
+  it('findNaverMenuBoardPending: 안 읽었거나 옛 버전으로 읽은 사진이 있는 가게만 — 포기한 사진은 빼고, 기간·개수로 자른다', async () => {
+    const at = (n: number) => `https://ldb-phinf.pstatic.net/20261209_${n}/p.jpg`;
+    const read = { items: [], model: 'm', readAt: 'x', promptVersion: MENU_BOARD_PROMPT_VERSION };
+    const failure = { count: 3, lastError: 'x', lastAt: 'x', promptVersion: MENU_BOARD_PROMPT_VERSION };
+    const unread = placeData({ menuBoardImages: [{ url: at(1), uploadedOn: null }, { url: at(2), uploadedOn: null, read }] });
+    const done = placeData({ menuBoardImages: [{ url: at(3), uploadedOn: null, read }] });
+    const gaveUp = placeData({ menuBoardImages: [{ url: at(4), uploadedOn: null, failure }] });
+    const oldPrompt = placeData({ menuBoardImages: [{ url: at(5), uploadedOn: null, read: { ...read, promptVersion: 1 } }] });
+    const none = placeData();
+    for (const d of [unread, done, gaveUp, oldPrompt, none]) await service.upsertRestaurantFromCrawl(d);
+    await app.prisma.restaurant.update({
+      where: { placeId: oldPrompt.placeId },
+      data: { lastCrawledAt: new Date('2026-01-01T00:00:00Z') },
+    });
+    const mine = new Set([unread, done, gaveUp, oldPrompt, none].map((d) => d.placeId));
+    const pendingOf = async (opts?: Parameters<typeof service.findNaverMenuBoardPending>[0]) =>
+      (await service.findNaverMenuBoardPending(opts)).filter((p) => mine.has(p.placeId)).map((p) => [p.placeId, p.pending]);
+    expect(await pendingOf()).toEqual([
+      [unread.placeId, 1],
+      [oldPrompt.placeId, 1],
+    ]);
+    expect(await pendingOf({ crawledAfter: new Date('2026-06-01T00:00:00Z') })).toEqual([[unread.placeId, 1]]);
+    expect((await pendingOf({ retryFailed: true })).map(([id]) => id)).toContain(gaveUp.placeId);
+    expect(await service.findNaverMenuBoardPending({ limit: 1 })).toHaveLength(1);
+  });
+
+  it('rematchNaverMenuBoards: 저장된 읽기 결과로 짝만 다시 계산한다 — 같으면 쓰지 않는다', async () => {
+    const url = 'https://ldb-phinf.pstatic.net/20261209_9/r.jpg';
+    const base = placeData({
+      menus: [{ name: '청수갈비', price: '22000', description: null, recommend: false, imageUrls: [] }],
+      menuBoardImages: [
+        { url, uploadedOn: null, read: { items: [{ name: '청수갈비 250g', price: '22,000', description: null }], model: 'm', readAt: 'x' } },
+      ],
+    });
+    const { id } = await service.upsertRestaurantFromCrawl(base);
+    expect(await service.rematchNaverMenuBoards(base.placeId)).toEqual({ before: 0, after: 0, changed: false });
+    const row = await app.prisma.restaurant.findUnique({ where: { id } });
+    const snap = JSON.parse(row!.snapshotJson) as NaverPlaceDataType;
+    snap.menuBoardMenus![0]!.origin = 'menu-board'; // 옛 규칙으로 저장된 상태
+    await app.prisma.restaurant.update({ where: { id }, data: { snapshotJson: JSON.stringify(snap) } });
+    expect(await service.rematchNaverMenuBoards(base.placeId)).toEqual({ before: 1, after: 0, changed: true });
+    expect((await service.findNaverMenuBoardState(base.placeId))?.menuBoardMenus?.[0]?.origin).toBe('registered');
+    expect(await service.rematchNaverMenuBoards('없는-가게')).toBeNull();
+  });
+
   it('updateNaverMenus: 메뉴판 사진을 주면 같이 바꾸고, 안 주면 그대로 둔다', async () => {
     const boards = [{ url: 'https://ldb-phinf.pstatic.net/20260615_184/b.jpg', uploadedOn: '2026-06-15' }];
     const base = placeData({ menuBoardImages: [] });

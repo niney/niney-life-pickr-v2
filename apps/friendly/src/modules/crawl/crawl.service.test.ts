@@ -17,8 +17,13 @@ vi.mock('./adapters/naver-place.playwright.adapter.js', async (importOriginal) =
   return {
     ...actual,
     fetchNaverPlaceWithPlaywright: vi.fn(
-      async (placeId: string, _url: string, hooks?: { signal?: AbortSignal }) => {
+      async (
+        placeId: string,
+        _url: string,
+        hooks?: { signal?: AbortSignal; onPartial?: (data: NaverPlaceDataType) => void },
+      ) => {
         adapterCalls.push(placeId);
+        hooks?.onPartial?.(fakePlace(placeId)); // 실제 어댑터처럼 리뷰를 모으기 전에 먼저 알린다
         const hold = holds.get(placeId);
         if (hold) await hold.promise;
         if (hooks?.signal?.aborted) throw new actual.CrawlCancelledError();
@@ -173,6 +178,42 @@ describe('CrawlService 메뉴판 사진 자동 읽기', () => {
     expect(reader.pendingCount).toHaveBeenCalledWith('777');
   });
 
+  it('리뷰를 모으는 동안 읽기 시작한다 — 크롤이 끝나지 않아도(취소·실패) 읽는다', async () => {
+    const registry = new JobRegistry();
+    const reader = {
+      pendingCount: vi.fn(async () => 1),
+      readPending: vi.fn(async () => ({ total: 1, alreadyRead: 0, read: 1, failed: [], gaveUp: 0, added: 0, noProvider: false })),
+    };
+    const release = hold('779'); // 리뷰 수집이 끝나지 않은 상태
+    const svc = new CrawlService(fakeRestaurants, fakeSummaries, registry, null, null, null, reader as never);
+    const r = await svc.startCrawl(url('779'), ACTOR);
+    if (!r.ok) throw new Error('unreachable');
+    await vi.waitFor(() => expect(reader.readPending).toHaveBeenCalledWith('779'));
+    expect(registry.get(r.jobId)?.phase).not.toBe('finished');
+    release();
+    await registry.waitForTerminal(r.jobId, 2_000);
+  });
+
+  it('서버가 뜨면 최근에 크롤했는데 못 읽은 가게를 차례로 이어 읽는다 — 조회가 실패해도 던지지 않는다', async () => {
+    const summary = { total: 1, alreadyRead: 0, read: 1, failed: [], gaveUp: 0, added: 0, noProvider: false };
+    const reader = { pendingCount: vi.fn(async () => 1), readPending: vi.fn(async (_placeId: string) => summary) };
+    const findNaverMenuBoardPending = vi.fn(async (_opts: { crawledAfter: Date; limit: number }) => [
+      { placeId: '1', name: 'a', pending: 1 },
+      { placeId: '2', name: 'b', pending: 3 },
+    ]);
+    const make = (restaurants: object, r: object | null = reader) =>
+      new CrawlService(restaurants as never, fakeSummaries, new JobRegistry(), null, null, null, r as never);
+    expect(await make({ findNaverMenuBoardPending }).resumeMenuBoardReads()).toBe(2);
+    expect(reader.readPending.mock.calls.map((c) => c[0])).toEqual(['1', '2']);
+    const opts = findNaverMenuBoardPending.mock.calls[0]![0];
+    expect(Date.now() - opts.crawledAfter.getTime()).toBeLessThan(4 * 24 * 60 * 60_000);
+    expect(opts.limit).toBeGreaterThan(0);
+
+    const broken = { findNaverMenuBoardPending: async () => Promise.reject(new Error('db')) };
+    expect(await make(broken).resumeMenuBoardReads()).toBe(0);
+    expect(await make({ findNaverMenuBoardPending }, null).resumeMenuBoardReads()).toBe(0);
+  });
+
   it('읽을 사진이 없으면 모델을 부르지 않는다', async () => {
     const registry = new JobRegistry();
     const reader = { pendingCount: vi.fn(async () => 0), readPending: vi.fn() };
@@ -199,7 +240,7 @@ describe('CrawlService 메뉴판 사진 자동 읽기', () => {
     };
     const svc = new CrawlService(fakeRestaurants, fakeSummaries, new JobRegistry(), null, null, null, reader as never);
     const trigger = (placeId: string): Promise<void> =>
-      (svc as unknown as { readMenuBoardsAfterCrawl(p: string): Promise<void> }).readMenuBoardsAfterCrawl(placeId);
+      (svc as unknown as { readMenuBoards(p: string): Promise<void> }).readMenuBoards(placeId);
 
     const first = trigger('900');
     await vi.waitFor(() => expect(reader.readPending).toHaveBeenCalledTimes(1));

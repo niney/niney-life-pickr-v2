@@ -32,9 +32,12 @@ import { cachePanoramaThumbnail, isVolatileNaverPhoto } from '../media/panorama-
 import {
   buildMenuBoardMenus,
   carryMenuBoardReads,
+  NAVER_MENU_BOARD_MAX_FAILURES,
   nextMenuBoardFailure,
   toPublicMenuBoard,
 } from '../menu-board/menu-board.naver-match.js';
+import { MENU_BOARD_PROMPT_VERSION } from '../menu-board/menu-board.prompt.js';
+import { KeyedLock } from '../../lib/keyed-lock.js';
 import { toUSVString } from 'node:util';
 import {
   emptySummaryBucket,
@@ -118,6 +121,16 @@ export const contentHashOf = (authorName: string | null, body: string): string =
 export interface ExistingReviewKeys {
   externalIds: Set<string>;
   contentHashes: Set<string>;
+}
+
+// 네이버 스냅샷(snapshotJson)은 통째로 읽고 고쳐 쓴다 — 크롤 저장과 메뉴판 읽기 저장이 겹치면 늦은 쪽이 다른 쪽을 지운다.
+// 가게마다 줄을 세운다. RestaurantService 는 여러 곳에서 따로 만들어 쓰므로 모듈에 하나 둔다.
+const naverSnapshotLock = new KeyedLock();
+
+export interface NaverMenuBoardPending {
+  placeId: string;
+  name: string;
+  pending: number;
 }
 
 export interface RestaurantPublicSeoMeta {
@@ -345,6 +358,63 @@ export class RestaurantService {
     };
   }
 
+  // 읽을 메뉴판 사진(안 읽음·옛 프롬프트 버전)이 있는 네이버 가게, 최근 크롤 순. 스냅샷을 올리지 않고 SQLite JSON 함수로
+  // 고른다. 조건은 needsMenuBoardRead(menu-board.naver)와 같다 — 실패 횟수가 찬 사진은 retryFailed 일 때만 센다.
+  async findNaverMenuBoardPending(
+    opts: { crawledAfter?: Date; limit?: number; retryFailed?: boolean } = {},
+  ): Promise<NaverMenuBoardPending[]> {
+    const giveUpAt = opts.retryFailed ? Number.MAX_SAFE_INTEGER : NAVER_MENU_BOARD_MAX_FAILURES;
+    const rows = await this.prisma.restaurant.findMany({
+      where: {
+        source: 'naver',
+        placeId: { not: null },
+        ...(opts.crawledAfter ? { lastCrawledAt: { gte: opts.crawledAfter } } : {}),
+      },
+      select: { id: true },
+    });
+    if (rows.length === 0) return [];
+    const pending = await this.prisma.$queryRaw<{ id: string; placeId: string; name: string; pending: bigint | number }[]>`
+      SELECT * FROM (
+        SELECT r.id AS id, r.placeId AS placeId, r.name AS name, r.lastCrawledAt AS crawledAt,
+               (SELECT COUNT(*) FROM json_each(r.snapshotJson, '$.menuBoardImages') AS j
+                 WHERE (json_extract(j.value, '$.read') IS NULL
+                        OR COALESCE(json_extract(j.value, '$.read.promptVersion'), 1) < ${MENU_BOARD_PROMPT_VERSION})
+                   AND NOT (COALESCE(json_extract(j.value, '$.failure.promptVersion'), 0) >= ${MENU_BOARD_PROMPT_VERSION}
+                            AND COALESCE(json_extract(j.value, '$.failure.count'), 0) >= ${giveUpAt})) AS pending
+          FROM restaurants r
+         WHERE r.id IN (SELECT value FROM json_each(${JSON.stringify(rows.map((r) => r.id))})) AND json_valid(r.snapshotJson)
+      ) WHERE pending > 0 ORDER BY crawledAt DESC`;
+    return pending
+      .slice(0, opts.limit)
+      .map((r) => ({ placeId: r.placeId, name: r.name, pending: Number(r.pending) }));
+  }
+
+  // 메뉴판 사진과 등록 메뉴의 짝을 지금 규칙으로 다시 계산해 저장한다(모델 호출 없음 — 짝짓기 규칙을 고친 뒤
+  // read:naver-menu-boards --rematch). 달라진 게 없으면 쓰지 않는다. 사진 목록이 없으면 null.
+  async rematchNaverMenuBoards(placeId: string): Promise<{ before: number; after: number; changed: boolean } | null> {
+    return naverSnapshotLock.run(placeId, async () => {
+      const row = await this.prisma.restaurant.findUnique({
+        where: { source_sourceId: { source: 'naver', sourceId: placeId } },
+        select: { id: true, snapshotJson: true },
+      });
+      if (!row) return null;
+      const snap = JSON.parse(row.snapshotJson) as NaverPlaceDataType;
+      if (!Array.isArray(snap.menuBoardImages)) return null;
+      const added = (menus: NaverPlaceDataType['menuBoardMenus']): number =>
+        (menus ?? []).filter((m) => m.origin === 'menu-board').length;
+      const boards = this.menuBoardFields(snap.menus ?? [], snap.menuBoardImages);
+      const changed = JSON.stringify(boards.menuBoardMenus) !== JSON.stringify(snap.menuBoardMenus ?? []);
+      if (changed) {
+        await this.prisma.restaurant.update({
+          where: { id: row.id },
+          data: { snapshotJson: JSON.stringify({ ...snap, ...boards }) },
+        });
+        invalidatePublicRestaurantCache();
+      }
+      return { before: added(snap.menuBoardMenus), after: added(boards.menuBoardMenus), changed };
+    });
+  }
+
   // 읽은 결과를 주소로 붙여 저장하고 짝을 다시 계산한다. 읽는 동안 재크롤이 사진 목록을 바꿨을 수 있어
   // 저장 직전 스냅샷에 붙인다(목록에서 빠진 사진의 결과는 버린다). 실패한 사진(failures: 주소 → 오류)은 실패
   // 기록에 한 번을 더하고, 읽은 사진은 실패 기록을 지운다. 붙인 장수와 다시 계산한 짝, 저장한 사진 목록을 돌려준다.
@@ -357,6 +427,14 @@ export class RestaurantService {
     menuBoardMenus: NonNullable<NaverPlaceDataType['menuBoardMenus']>;
     menuBoardImages: NonNullable<NaverPlaceDataType['menuBoardImages']>;
   }> {
+    return naverSnapshotLock.run(placeId, () => this.writeNaverMenuBoardReads(placeId, reads, failures));
+  }
+
+  private async writeNaverMenuBoardReads(
+    placeId: string,
+    reads: Map<string, NonNullable<NonNullable<NaverPlaceDataType['menuBoardImages']>[number]['read']>>,
+    failures: ReadonlyMap<string, string>,
+  ): ReturnType<RestaurantService['saveNaverMenuBoardReads']> {
     const row = await this.prisma.restaurant.findUnique({
       where: { source_sourceId: { source: 'naver', sourceId: placeId } },
       select: { id: true, snapshotJson: true },
@@ -384,6 +462,7 @@ export class RestaurantService {
       where: { id: row.id },
       data: { snapshotJson: JSON.stringify({ ...snap, ...boards }) },
     });
+    if (attached > 0) invalidatePublicRestaurantCache(); // 크롤이 끝난 뒤에 읽혀도 공개 상세에 바로 보이게
     return { attached, menuBoardMenus: boards.menuBoardMenus ?? [], menuBoardImages: images };
   }
 
@@ -406,6 +485,13 @@ export class RestaurantService {
     data: NaverPlaceDataType,
   ): Promise<{ id: string; keptMenuCount: number }> {
     const imageUrls = await this.persistVolatilePhotos(data.placeId, data.imageUrls);
+    return naverSnapshotLock.run(data.placeId, () => this.writeNaverSnapshot(data, imageUrls));
+  }
+
+  private async writeNaverSnapshot(
+    data: NaverPlaceDataType,
+    imageUrls: string[],
+  ): Promise<{ id: string; keptMenuCount: number }> {
     const { visitorReviews: _ignored, ...rest } = data;
     // 메뉴 0건으로 기존 메뉴를 덮지 않는다 — 2026-09 네이버 메뉴 구조 개편 때 파싱이
     // 조용히 0건이 되면서 재크롤마다 메뉴가 지워졌다. 메뉴를 전부 내린 가게는 드물고,
@@ -490,6 +576,15 @@ export class RestaurantService {
     } = {},
   ): Promise<{ id: string } | null> {
     if (menus.length === 0) return null;
+    return naverSnapshotLock.run(placeId, () => this.writeNaverMenus(placeId, menus, menuGroups, extra));
+  }
+
+  private async writeNaverMenus(
+    placeId: string,
+    menus: NaverPlaceDataType['menus'],
+    menuGroups: NonNullable<NaverPlaceDataType['menuGroups']>,
+    extra: { menuBoardImages?: NaverPlaceDataType['menuBoardImages'] | null; menuUpdatedOn?: string | null },
+  ): Promise<{ id: string } | null> {
     const row = await this.prisma.restaurant.findUnique({
       where: { source_sourceId: { source: 'naver', sourceId: placeId } },
       select: { id: true, snapshotJson: true },

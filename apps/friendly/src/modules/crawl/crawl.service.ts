@@ -104,6 +104,10 @@ const AUTO_DC_NAME_THRESHOLD = 0.85;
 const AUTO_DC_DISTANCE_THRESHOLD_M = 50;
 const AUTO_DC_TIE_GAP = 0.1;
 
+// 서버가 뜰 때 메뉴판을 이어 읽는 범위 — 최근 이 기간에 크롤한 가게, 한 번에 이만큼까지.
+const MENU_BOARD_RESUME_WINDOW_MS = 3 * 24 * 60 * 60_000;
+const MENU_BOARD_RESUME_MAX_PLACES = 30;
+
 export class CrawlService {
   private readonly cache = new LRUCache<string, CacheEntry>({
     max: CACHE_MAX_ENTRIES,
@@ -213,10 +217,11 @@ export class CrawlService {
     }
   }
 
-  // 크롤 뒤 메뉴판 자동 읽기 — 같은 가게는 한 번에 하나만 돈다. 읽는 중에 같은 가게 크롤이 또 끝나면 새로 읽지 않고
-  // 한 번 더 돌 표시만 해 둔다(끝난 뒤 그 크롤이 가져온 새 사진만 읽는다 — 이미 읽은 사진은 저장돼 있어 건너뛴다).
-  // 실패는 run 으로 남기고 던지지 않는다(fire-and-forget 호출).
-  private readMenuBoardsAfterCrawl(placeId: string): Promise<void> {
+  // 메뉴판 자동 읽기 — 크롤이 사진 목록을 저장하자마자(리뷰를 모으는 동안) 한 번, 크롤이 끝나면 한 번 부른다. 예전엔 끝에서만
+  // 불러, 리뷰를 모으는 중간값 13분·최대 20분 동안 사진만 보였고 그사이 서버가 내려가면 영영 읽지 않았다(2026-12-22 두 곳).
+  // 같은 가게는 한 번에 하나만 돈다. 읽는 중에 또 부르면 새로 읽지 않고 한 번 더 돌 표시만 해 둔다(끝난 뒤 새 사진만 읽는다 —
+  // 이미 읽은 사진은 저장돼 있어 건너뛴다). 실패는 run 으로 남기고 던지지 않는다(fire-and-forget 호출).
+  private readMenuBoards(placeId: string, trigger: 'crawl' | 'boot' = 'crawl'): Promise<void> {
     if (!this.menuBoardReader) return Promise.resolve();
     const running = this.menuBoardReads.get(placeId);
     if (running) {
@@ -228,7 +233,7 @@ export class CrawlService {
       try {
         do {
           entry.rerun = false;
-          await this.readMenuBoardsOnce(placeId);
+          await this.readMenuBoardsOnce(placeId, trigger);
         } while (entry.rerun);
       } finally {
         this.menuBoardReads.delete(placeId);
@@ -238,7 +243,25 @@ export class CrawlService {
     return entry.done;
   }
 
-  private async readMenuBoardsOnce(placeId: string): Promise<void> {
+  // 서버가 뜬 뒤 한 번 — 최근에 크롤했는데 메뉴판 사진을 다 못 읽은 가게를 이어서 읽는다(크롤이 재시작·오류로 끊긴 가게).
+  // 한 가게씩 차례로. 오래전에 크롤한 가게는 여기서 읽지 않는다 — 밀린 사진이 많으면 뜰 때마다 LLM 한도를 쓰므로
+  // read:naver-menu-boards 로 나눠 돌린다. 이어 읽은 가게 수를 돌려준다(던지지 않는다).
+  async resumeMenuBoardReads(): Promise<number> {
+    if (!this.menuBoardReader) return 0;
+    try {
+      const places = await this.restaurants.findNaverMenuBoardPending({
+        crawledAfter: new Date(Date.now() - MENU_BOARD_RESUME_WINDOW_MS),
+        limit: MENU_BOARD_RESUME_MAX_PLACES,
+      });
+      for (const { placeId } of places) await this.readMenuBoards(placeId, 'boot');
+      return places.length;
+    } catch (e) {
+      console.warn(`[menu-board-read] 이어 읽기 실패: ${e instanceof Error ? e.message : String(e)}`);
+      return 0;
+    }
+  }
+
+  private async readMenuBoardsOnce(placeId: string, trigger: 'crawl' | 'boot'): Promise<void> {
     const reader = this.menuBoardReader;
     if (!reader) return;
     const oplog = this.operationLog;
@@ -247,7 +270,7 @@ export class CrawlService {
       const pending = await reader.pendingCount(placeId);
       if (pending === 0) return; // 읽을 사진이 없으면(실패 횟수가 찬 사진뿐이어도) run 도 만들지 않는다
       runId = oplog
-        ? await oplog.startRun({ feature: 'menu-board-read', subjectId: placeId, trigger: 'crawl', meta: { pending } })
+        ? await oplog.startRun({ feature: 'menu-board-read', subjectId: placeId, trigger, meta: { pending } })
         : null;
       const summary = await reader.readPending(placeId);
       if (!summary) return;
@@ -1294,6 +1317,8 @@ export class CrawlService {
           persistTail = persistTail.then(async () => {
             const { id } = await this.restaurants.upsertRestaurantFromCrawl(partial);
             restaurantId = id;
+            // 사진 목록이 저장됐으니 리뷰를 기다리지 않고 메뉴판을 읽는다.
+            void this.readMenuBoards(placeId);
           });
         },
         onMenuExtracted: (info) =>
@@ -1360,9 +1385,9 @@ export class CrawlService {
         if (canonicalIdForAuto) {
           void this.tryAutoMatchDiningcode(canonicalIdForAuto);
         }
-        // 메뉴판 사진 중 새 사진만 읽어 등록 메뉴와 짝짓는다(가게당 평균 3장·장당 약 6초) — done 을 막지 않게
-        // fire-and-forget. 결과는 작업 로그 'menu-board-read' run 으로 남는다.
-        void this.readMenuBoardsAfterCrawl(placeId);
+        // 메뉴판 사진은 위(onPartial)에서 이미 읽기 시작했다 — 한 번에 읽는 상한을 넘었거나 방금 실패한 사진만 남아 있다.
+        // done 을 막지 않게 fire-and-forget. 결과는 작업 로그 'menu-board-read' run 으로 남는다.
+        void this.readMenuBoards(placeId);
       }
 
       this.logStep(jobId, 'done', 'info', '크롤 완료', {

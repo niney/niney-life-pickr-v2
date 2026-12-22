@@ -38,6 +38,9 @@ const start = async (): Promise<void> => {
 
     await app.listen({ port: env.PORT, host: env.HOST });
 
+    // 7) 재시작으로 끊긴 크롤의 메뉴판 사진 이어 읽기 — 백그라운드(최근 크롤한 가게만).
+    void app.crawl.resumeMenuBoardReads();
+
     // graceful shutdown — 중복 호출 가드, 스케줄러 정지, 진행 중 작업 취소,
     // 그리고 app.close() 가 매달릴 때를 대비한 unref 안전망. abort 된 주기
     // 작업은 식당 경계에서 멈추며, DB 에 running 으로 남으면 다음 부팅의
