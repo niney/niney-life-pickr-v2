@@ -35,6 +35,7 @@ import {
   nextMenuBoardFailure,
   toPublicMenuBoard,
 } from '../menu-board/menu-board.naver-match.js';
+import { toUSVString } from 'node:util';
 import {
   emptySummaryBucket,
   foldAscii,
@@ -976,7 +977,10 @@ export class RestaurantService {
     const existing = await this.getExistingReviewKeys(restaurantId);
     const newReviews: VisitorReviewWithSummaryType[] = [];
 
-    for (const r of batch) {
+    for (const raw of batch) {
+      // 반쪽만 남은 이모지(짝 없는 서로게이트)가 든 글은 Prisma 가 요청을 만들지 못해 그 배치의 나머지 리뷰까지 버려졌다
+      // (2026-12 유닭스토리 크롤, "unexpected end of hex escape"). 깨진 반쪽만 대체 문자로 바꾼다.
+      const r = { ...raw, body: toUSVString(raw.body), authorName: raw.authorName === null ? null : toUSVString(raw.authorName) };
       const contentHash = contentHashOf(r.authorName, r.body);
       if (r.externalId && existing.externalIds.has(r.externalId)) continue;
       if (existing.contentHashes.has(contentHash)) continue;

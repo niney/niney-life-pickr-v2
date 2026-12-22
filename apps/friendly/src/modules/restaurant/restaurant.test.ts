@@ -299,6 +299,18 @@ describe('RestaurantService', () => {
     expect(r2.newReviews).toHaveLength(1);
   });
 
+  it('persistReviewBatch: 반쪽만 남은 이모지가 든 리뷰도 저장한다 — 같은 배치의 다른 리뷰를 버리지 않는다', async () => {
+    const { id: rid } = await service.upsertRestaurantFromCrawl(placeData());
+    const broken = '맛있어요 \uD83D'; // 이모지가 잘려 앞 반쪽만 남은 글
+    const saved = await service.persistReviewBatch(rid, [
+      review({ externalId: 'emoji-1', body: broken }),
+      review({ externalId: 'emoji-2', body: '정상 😀' }),
+    ]);
+    expect(saved.newReviews.map((r) => r.body)).toEqual(['맛있어요 \uFFFD', '정상 😀']);
+    // 재크롤에서 같은 글이 와도 한 번만.
+    expect((await service.persistReviewBatch(rid, [review({ externalId: null, authorName: saved.newReviews[0]!.authorName, body: broken })])).newReviews).toHaveLength(0);
+  });
+
   it('persistReviewBatch: dedups by contentHash when externalId is null', async () => {
     const { id: rid } = await service.upsertRestaurantFromCrawl(placeData());
     const r1 = await service.persistReviewBatch(rid, [
