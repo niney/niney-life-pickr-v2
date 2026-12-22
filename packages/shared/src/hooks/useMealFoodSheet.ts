@@ -59,7 +59,7 @@ export interface MealFoodSheetMenus {
   items: MealPlaceMenuType[];
   /** 보여 주지 않은 메뉴 수(치기 전 15개 제한) — "메뉴가 N개 더 있어요". */
   more: number;
-  /** 서버가 코스·세트 구성을 읽는 중이다(곧 목록이 바뀐다). */
+  /** 서버가 코스·세트 구성이나 열량을 찾는 중이다(곧 목록이 바뀐다). */
   pending: boolean;
 }
 

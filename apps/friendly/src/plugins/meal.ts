@@ -4,6 +4,7 @@ import fp from 'fastify-plugin';
 import { env, isTest } from '../config/env.js';
 import { AiConfigService } from '../modules/ai/ai.config.service.js';
 import { buildLlmProviderEnv } from '../modules/ai/llm-provider-env.js';
+import { getMenuServingResolver } from '../modules/food/brand-food.data.js';
 import { FoodService } from '../modules/food/food.service.js';
 import { FoodNutrientRefService } from '../modules/food/food-nutrient-ref.service.js';
 import { FoodWebEstimateService } from '../modules/food/food-web-estimate.service.js';
@@ -71,6 +72,7 @@ export default fp(
         food,
         resolver,
         estimator: app.mealNutritionEstimator,
+        menuServing: getMenuServingResolver(),
         ...(isTest
           ? {}
           : {

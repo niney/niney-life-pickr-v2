@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { MEAL_MENU_NAME_MAX } from '@repo/api-contract';
 import { DEFAULT_LEXICON, MenuNutritionEngine, buildCatalogIndex, catalogRow } from '../food/engine/index.js';
+import { MenuServingResolver } from '../food/brand-food.js';
 import { compositionKey, type MenuComposition } from '../food/menu-composition.js';
 import type { MenuLine } from '../food/menu-composition.service.js';
 import { MealPlaceMenuService, parseMenuPrice, type MealPlaceMenuSource } from './meal-place-menu.service.js';
@@ -27,7 +28,7 @@ type Deps = ConstructorParameters<typeof MealPlaceMenuService>[0];
 const makeService = (
   place: MealPlaceMenuSource | null,
   opts: { inactive?: string[]; food?: Partial<Deps['food']> } & Partial<
-    Pick<Deps, 'compositions' | 'estimator' | 'loadPlace'>
+    Pick<Deps, 'compositions' | 'estimator' | 'loadPlace' | 'menuServing'>
   > = {},
 ) =>
   new MealPlaceMenuService({
@@ -56,6 +57,7 @@ const makeService = (
     loadPlace: opts.loadPlace ?? (async () => place),
     ...(opts.compositions ? { compositions: opts.compositions } : {}),
     ...(opts.estimator ? { estimator: opts.estimator } : {}),
+    ...(opts.menuServing ? { menuServing: opts.menuServing } : {}),
   });
 
 const menusOf = async (menus: MealPlaceMenuSource['menus'], opts?: { inactive?: string[] }) =>
@@ -377,7 +379,7 @@ describe('MealPlaceMenuService.forPlace — 메뉴 설명의 구성', () => {
         },
         estimator: {
           // 꽃빵만 아직 안 물어본 이름.
-          lookup: async (name: string) => ({ estimate: null, askable: name === '꽃빵' }),
+          lookup: async (name: string) => ({ estimate: null, askable: name === '꽃빵' && !asked.includes(name) }),
           ask: async (names: string[]) => {
             asked.push(...names);
           },
@@ -401,6 +403,63 @@ describe('MealPlaceMenuService.forPlace — 메뉴 설명의 구성', () => {
     ]);
     // 읽은 구성 가운데 열량을 모르는 이름만 미리 물어 둔다.
     expect(asked).toEqual(['꽃빵']);
+  });
+
+  it('프랜차이즈 메뉴는 업체 제공 값으로 — 세트는 버거·감자튀김·콜라로 풀고 콜라는 카탈로그 음식이다', async () => {
+    const menuServing = new MenuServingResolver({
+      brands: [{ name: 'KFC', items: [['버거', '징거타워버거', 238, null, null, 303]] }],
+    });
+    const service = makeService(
+      {
+        name: 'KFC 목동점',
+        menus: [{ name: '징거타워 세트', price: '9100' }, { name: '징거타워 박스' }, { name: '텐더 4조각' }, { name: '김치찌개' }],
+      },
+      { menuServing },
+    );
+    const { menus } = (await service.forPlace('place-1'))!;
+    expect(menus.map((m) => m.foods.map((f) => [f.name, f.kcal, f.foodId]))).toEqual([
+      [['징거타워', 721, null], ['감자튀김', 275, null], ['콜라', 105, 'id-콜라']],
+      [['징거타워 박스', null, null]],
+      [['텐더', 342, null]],
+      [['김치찌개', 240, 'id-김치찌개']],
+    ]);
+    expect(menus[0]!.foods[0]).toMatchObject({ dishType: 'bakery', cuisine: 'fast_food', isMain: true });
+  });
+
+  it('설명의 구성으로 풀린 버거도 저장할 때와 같은 업체 값이다', async () => {
+    const menuServing = new MenuServingResolver({
+      brands: [{ name: '맘스터치', items: [['버거', '불싸이버거', 236, null, null, 230]] }],
+    });
+    const menu = { name: '쿵파오 스페셜 세트', description: '쿵파오싸이버거 + 콜라 + (김치찌개,된장찌개 택1)' };
+    const compositions = fakeCompositions([[menu, { fixed: ['쿵파오싸이버거', '콜라'], choices: [] }]]);
+    const service = makeService({ name: '맘스터치 목동점', menus: [menu] }, { menuServing, compositions: compositions.service });
+    const foods = (await service.forPlace('place-1'))!.menus[0]!.foods;
+    expect(foods.map((f) => [f.name, f.kcal])).toEqual([['쿵파오싸이버거', 543], ['콜라', 105]]);
+    expect(Math.round(menuServing.resolveItem({ name: '쿵파오싸이버거', menuName: menu.name, placeName: '맘스터치 목동점' }, DEFAULT_LEXICON)!.kcal!)).toBe(543);
+  });
+
+  it('열량을 모르는 이름은 응답 뒤에 묻고 다시 부르면 채워져 있다 — 여럿을 묶은 메뉴는 묻지 않는다', async () => {
+    const asked: string[] = [];
+    const service = makeService(
+      { name: '숯토리', menus: [{ name: '주모의 한상' }, { name: '잡채밥+군만두' }] },
+      {
+        estimator: {
+          lookup: async (name: string) =>
+            asked.includes(name)
+              ? { estimate: { kcal: 500, proteinG: null, sodiumMg: null, nutritionFrom: 'x', basis: 'donor_estimate' as const }, askable: false }
+              : { estimate: null, askable: true },
+          ask: async (names: string[]) => {
+            asked.push(...names);
+          },
+        },
+      },
+    );
+    const first = (await service.forPlace('place-1'))!;
+    expect(first.pending).toBe(true);
+    expect(first.menus[0]!.foods[0]!.kcal).toBeNull();
+    await vi.waitFor(async () => expect((await service.forPlace('place-1'))!.pending).toBeUndefined());
+    expect(asked).toEqual(['주모의 한상']);
+    expect((await service.forPlace('place-1'))!.menus.map((m) => m.foods[0]!.kcal)).toEqual([500, null]);
   });
 
   it('한 줄도 못 읽었으면(LLM 미설정) 그 식당은 한동안 pending 을 주지 않는다', async () => {

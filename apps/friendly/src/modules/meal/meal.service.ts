@@ -47,8 +47,9 @@ import {
 } from '@repo/utils';
 import { normalizeTerm } from '../../lib/text.js';
 import { FoodService } from '../food/food.service.js';
+import type { MenuServingResolver } from '../food/brand-food.js';
 import { mealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
-import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
+import { isEstimableMenu, type MealNutritionEstimator } from './meal-nutrition-estimate.js';
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
 import {
   findMealRecommendationCandidate,
@@ -267,6 +268,8 @@ export interface MealServiceDeps {
   food?: FoodService;
   /** 없으면 카탈로그로 못 채운 열량은 빈 채로 둔다. */
   estimator?: Pick<MealNutritionEstimator, 'lookup' | 'schedule'>;
+  /** 프랜차이즈 제공 영양정보·조각 수 규칙(brand-food). 없으면 카탈로그부터 본다. */
+  menuServing?: Pick<MenuServingResolver, 'resolveItem' | 'uniqueByName'>;
   /** 영양 기준 음식 — 비타민·무기질이 없는 이름을 저장 뒤 백그라운드로 표준 음식에 잇는다(영양소 점검용). */
   nutrientRefs?: Pick<FoodNutrientRefService, 'schedule'>;
 }
@@ -491,8 +494,10 @@ export class MealService {
   }
 
   // 항목 입력 → DB 행 데이터. 분류가 비어 있으면 카탈로그 매칭으로 채운다.
+  // placeName 은 기록의 식당 이름 — 프랜차이즈면 그 업체가 제공한 값을 먼저 쓴다.
   private async buildItemData(
     items: MealItemInputType[],
+    placeName: string | null,
   ): Promise<Omit<Prisma.MealItemCreateManyEntryInput, 'entryId'>[]> {
     const out: Omit<Prisma.MealItemCreateManyEntryInput, 'entryId'>[] = [];
     const lexicon = await this.food.servingLexicon();
@@ -519,9 +524,14 @@ export class MealService {
           invalidSuppliedFoodId = true;
         }
       }
+      // 메뉴 이름으로 정해지는 값(업체 제공·조각 수) — 카탈로그보다 먼저. 식당 메뉴 목록이 미리 보여 준 값과 같다.
+      const served =
+        this.deps.menuServing?.resolveItem({ name, menuName: item.menuName ?? null, placeName }, lexicon) ?? null;
       let fallbackMatch: Awaited<ReturnType<FoodService['matchFood']>> = null;
       if (!foodId || !dishType || !mainIngredient || !cuisine || !catalogRow) {
-        const match = await this.food.matchFood(name);
+        const matched = await this.food.matchFood(name);
+        // 업체 메뉴는 이름이 비슷할 뿐인 카탈로그 음식에 잇지 않는다('트위스터' → 다른 샌드위치).
+        const match = served && matched?.matchedBy === 'fuzzy' ? null : matched;
         fallbackMatch = match;
         if (match) {
           foodId = foodId ?? match.foodId;
@@ -532,10 +542,12 @@ export class MealService {
         }
       }
       // 한 끼 1인분 — 카탈로그 1인분이 식약처 시료·급식 중량(≤100g)이면 주식은 통상 1인분으로 환산한다.
-      let nutrition = mealServingNutrition(catalogRow, { isMain: item.isMain }, lexicon);
+      let nutrition = served ?? mealServingNutrition(catalogRow, { isMain: item.isMain }, lexicon);
+      // 업체를 몰라도 한 업체에만 있는 이름('빅맥')이면 그 값.
+      if (nutrition.basis === 'missing') nutrition = this.deps.menuServing?.uniqueByName(name, lexicon) ?? nutrition;
       // 카탈로그로 못 채운 이름은 메뉴 칼로리와 같은 규칙·LLM·웹 캐시로 "○○ 기준 추정"을 붙인다(캐시만 — 빠르게).
       // 아직 안 물어본 이름은 커밋 뒤 백그라운드가 묻고 채운다(scheduleEstimates).
-      if (nutrition.basis === 'missing' && this.deps.estimator) {
+      if (nutrition.basis === 'missing' && this.deps.estimator && (!item.menuName || isEstimableMenu(item.menuName))) {
         const { estimate } = await this.deps.estimator.lookup(name, item.isMain);
         if (estimate) nutrition = estimate;
       }
@@ -614,7 +626,7 @@ export class MealService {
     if (input.photoTokens.length > 0) {
       await this.deps.photos.validateForEntry(userId, null, input.photoTokens);
     }
-    const itemData = await this.buildItemData(input.items);
+    const itemData = await this.buildItemData(input.items, input.placeName ?? null);
     const entry = await this.prisma.$transaction(async (tx) => {
       let recommendationFeedback: {
         id: string;
@@ -724,9 +736,17 @@ export class MealService {
 
   // 커밋 뒤 — 열량이 빈 항목 이름을 백그라운드로 추정해 채운다(LLM·웹). 저장 응답은 기다리지 않는다.
   private scheduleEstimates(
-    itemData: { name: string; nutritionBasis?: string | null; foodId?: string | null; dishType?: string | null }[],
+    itemData: {
+      name: string;
+      menuName?: string | null;
+      nutritionBasis?: string | null;
+      foodId?: string | null;
+      dishType?: string | null;
+    }[],
   ): void {
-    const missing = itemData.filter((d) => d.nutritionBasis === 'missing').map((d) => d.name);
+    const missing = itemData
+      .filter((d) => d.nutritionBasis === 'missing' && (!d.menuName || isEstimableMenu(d.menuName)))
+      .map((d) => d.name);
     if (missing.length > 0) this.deps.estimator?.schedule(missing);
     // 영양 기준 음식 — 행에 비타민·무기질이 없거나 카탈로그 밖 이름이면 백그라운드로 잇는다(이미 이은 이름은 그대로).
     this.deps.nutrientRefs?.schedule(
@@ -758,7 +778,7 @@ export class MealService {
   ): Promise<MealEntryType> {
     const existing = await this.prisma.mealEntry.findFirst({
       where: { id, userId },
-      select: { id: true, eatenDate: true, slot: true },
+      select: { id: true, eatenDate: true, slot: true, placeName: true },
     });
     if (!existing) throw new MealServiceError('not_found', '기록을 찾을 수 없습니다.');
     // 다른 날로 옮길 때만 그 날의 끼니 상한을 본다(같은 날 수정은 수가 늘지 않는다).
@@ -783,7 +803,8 @@ export class MealService {
     // 사진 attach와 같은 transaction에서 해제해 메타데이터와 실제 연결이 엇갈리지 않게 한다.
     if (input.photoTokens !== undefined && input.photoTokens.length > 0) data.photoPurgedAt = null;
     // 영양/카탈로그 조회는 트랜잭션 밖에서 끝내 잠금 시간을 짧게 유지한다.
-    const itemData = input.items !== undefined ? await this.buildItemData(input.items) : null;
+    const placeName = input.placeName !== undefined ? input.placeName : existing.placeName;
+    const itemData = input.items !== undefined ? await this.buildItemData(input.items, placeName) : null;
     let detachedFiles: MealPhotoFileRef[] = [];
     await this.prisma.$transaction(async (tx) => {
       // 항목은 전량 교체 — 편집 화면이 항상 전체를 들고 있다(부분 패치 계약이 아니다).

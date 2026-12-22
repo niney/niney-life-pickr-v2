@@ -291,6 +291,8 @@ const FoodRow = ({ item, label }: { item: MealItem; label: string }) => {
           <p className="meal-food-note">{item.nutritionFrom ?? '유사 음식'} 기준 추정</p>
         ) : item.nutritionBasis === 'missing' ? (
           <p className="meal-food-note">공개된 영양 근거 없음</p>
+        ) : item.nutritionFrom ? (
+          <p className="meal-food-note">{item.nutritionFrom}</p>
         ) : null}
         <RecipeStoryLink foodId={item.foodId} />
       </div>

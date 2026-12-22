@@ -67,7 +67,7 @@ export const MealPlaceMenus = () => {
       <div className="flex items-center justify-between gap-2">
         <p className="meal-field-label">
           {menus.data?.placeName ?? placeName} 메뉴 <span className="font-normal">{list.length}개</span>
-          {menus.data?.pending ? <span className="font-normal"> · 코스·세트 구성을 읽는 중…</span> : null}
+          {menus.data?.pending ? <span className="font-normal"> · 구성과 열량을 찾는 중…</span> : null}
         </p>
         {list.length > FILTER_FROM ? (
           <input

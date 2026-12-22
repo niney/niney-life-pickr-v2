@@ -155,6 +155,47 @@ describe('meal place menu routes (격리 DB)', () => {
     expect(patched.json<MealEntryType>().items).toMatchObject([{ name: '김치찌개', menuName: null, menuPrice: null }]);
   });
 
+  it('프랜차이즈 세트 — 목록에서 본 열량이 저장한 뒤에도 같고, 수정해도 식당 이름을 기억한다', async () => {
+    const id = 'place-menu-kfc';
+    await app.prisma.restaurant.create({
+      data: {
+        source: 'naver',
+        sourceId: id,
+        placeId: id,
+        name: 'KFC 목동점',
+        rawSourceUrl: 'https://x',
+        snapshotJson: JSON.stringify({
+          placeId: id,
+          name: 'KFC 목동점',
+          imageUrls: [],
+          menus: [{ name: '징거타워 세트', price: '9100', description: null, recommend: null, imageUrls: [] }],
+        }),
+        canonical: { create: { name: 'KFC 목동점' } },
+      },
+    });
+    const [menu] = (await app.inject({ method: 'GET', url: `${PLACE_MENUS}?placeId=${id}`, headers: auth })).json<MealPlaceMenusResultType>().menus;
+    expect(menu!.foods.map((f) => [f.name, f.kcal])).toEqual([['징거타워', 721], ['감자튀김', 275], ['콜라', null]]);
+    const items = menu!.foods.map((f) => ({ name: f.name, foodId: f.foodId, isMain: f.isMain, source: 'catalog', menuName: menu!.menuName }));
+    const saved = await app.inject({
+      method: 'POST',
+      url: ENTRIES,
+      headers: auth,
+      payload: { eatenAt: '2026-11-12T03:00:00.000Z', eatenDate: '2026-11-12', slot: 'lunch', placeId: id, placeName: 'KFC 목동점', source: 'manual', items },
+    });
+    expect(saved.statusCode).toBe(201);
+    const entry = saved.json<MealEntryType>();
+    expect(entry.items.map((i) => i.kcal)).toEqual(menu!.foods.map((f) => f.kcal));
+    expect(entry.items[0]).toMatchObject({ foodId: null, nutritionBasis: 'direct', nutritionFrom: 'KFC 제공 영양정보 · 징거타워버거 303g' });
+    // 항목만 고쳐 보내도 기록에 남은 식당 이름으로 계산한다. 양은 그대로 곱한다.
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `${ENTRIES}/${entry.id}`,
+      headers: auth,
+      payload: { items: [{ name: '징거타워', isMain: true, source: 'manual', servings: 0.5 }] },
+    });
+    expect(patched.json<MealEntryType>().items.map((i) => i.kcal)).toEqual([361]);
+  });
+
   it('백업에 메뉴명·가격이 실리고, 그 칸이 없는 예전 백업도 복원된다(없으면 null)', async () => {
     const entry = await createEntry(
       [{ name: '곰탕', isMain: true, source: 'manual', menuName: '특곰탕', menuPrice: 15000 }],

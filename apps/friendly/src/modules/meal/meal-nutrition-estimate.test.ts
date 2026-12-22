@@ -6,7 +6,7 @@ import { DEFAULT_LEXICON, MenuNutritionEngine, buildCatalogIndex, catalogRow } f
 import type { ServingCatalogRow } from '../food/food-serving.js';
 import type { WebEstimateHit } from '../food/food-web-estimate.service.js';
 import type { MenuLlmMatchLookup } from '../food/menu-llm-match.service.js';
-import { MealNutritionEstimator } from './meal-nutrition-estimate.js';
+import { isEstimableMenu, MealNutritionEstimator } from './meal-nutrition-estimate.js';
 
 // 식단 이름 추정 — 카탈로그로 못 채운 이름을 규칙 → LLM 매칭 → 웹 실측 캐시 순으로 "○○ 기준 추정"으로 채운다.
 // DB·LLM·웹 없이 인메모리 카탈로그와 가짜 캐시로 단계별 규칙과 백그라운드 채우기를 고정한다.
@@ -123,6 +123,19 @@ describe('MealNutritionEstimator.lookup', () => {
     await est.ask(['없는음식', '이상한음식']);
     expect(await est.lookup('없는음식', true)).toEqual({ estimate: null, askable: false });
     expect(await est.lookup('이상한음식', true)).toEqual({ estimate: null, askable: false });
+  });
+
+  it('양이나 구성을 이름으로 알 수 없는 것은 묻지 않는다 — 소스·사리·추가·세트·꼬치·무알코올', async () => {
+    const llm = makeLlm({});
+    const estimator = makeEstimator({ llm });
+    for (const name of ['커넬오리지널시즈닝', '칼국수사리', '묵은지 추가', '징거 박스', '정식 B세트', '세트 C', '삼겹꼬치', '하이네켄 무알콜', '예담 잔술']) {
+      expect(await estimator.lookup(name, true)).toEqual({ estimate: null, askable: false });
+    }
+    await estimator.ask(['칼국수사리', '짜글이']);
+    expect(llm.asked).toEqual([['짜글이']]);
+    expect(isEstimableMenu('탄산음료+감자튀김')).toBe(false);
+    expect(isEstimableMenu('너겟 4조각')).toBe(false);
+    expect(isEstimableMenu('모둠찜(굴+조개)')).toBe(true);
   });
 
   it('너무 짧거나 긴 이름은 외부로 보내지 않는다', async () => {

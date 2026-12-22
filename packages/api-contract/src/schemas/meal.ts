@@ -346,7 +346,7 @@ export const MealPlaceMenusResult = z.object({
   placeName: z.string(),
   // 식당이 올린 순서 그대로(같은 이름은 한 번만). 그 뒤에 메뉴판 사진에서 찾은 메뉴(fromMenuBoard)가 이어진다.
   menus: z.array(MealPlaceMenu),
-  // 메뉴 설명의 구성을 읽는 중 — 몇 초 뒤 다시 부르면 코스·세트가 구성으로 풀려 온다.
+  // 메뉴 설명의 구성을 읽거나 모르는 열량을 찾는 중 — 몇 초 뒤 다시 부르면 구성으로 풀리고 열량이 채워져 온다.
   pending: z.boolean().optional(),
 });
 export type MealPlaceMenusResultType = z.infer<typeof MealPlaceMenusResult>;

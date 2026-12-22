@@ -16,11 +16,12 @@ import { mealPortionFactor } from '@repo/utils';
 import { AsyncGate } from '../../lib/async-gate.js';
 import { normalizeTerm } from '../../lib/text.js';
 import type { FoodMatch, FoodService } from '../food/food.service.js';
-import { mealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
+import type { FoodClass, MenuServingFood, MenuServingResolver } from '../food/brand-food.js';
+import { mealServingNutrition, type MealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
 import { compositionKey, isCompositionCandidate, type MenuComposition } from '../food/menu-composition.js';
 import type { MenuCompositionService, MenuLine } from '../food/menu-composition.service.js';
 import { parseMenuName, type MenuKcalResult, type MenuNutritionResolver } from '../food/menu-nutrition.js';
-import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
+import { isEstimableMenu, type MealNutritionEstimator } from './meal-nutrition-estimate.js';
 
 // 식당 메뉴에서 넣기 — 기록에 식당이 정해지면 그 집 등록 메뉴를 "넣을 음식"으로 바꿔 준다. 메뉴판 사진에서 찾은, 등록 메뉴에
 // 없는 메뉴도 뒤에 이어 준다(fromMenuBoard) — 메뉴를 사진으로만 올린 집이 있다(광어삼촌: 등록 0개, 사진 85개).
@@ -37,9 +38,12 @@ import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 //   - 이름으로 못 이은 코스·세트("이 코스(2인이상)")는 **설명**에 적힌 구성으로 푼다 — 읽는 것은 LLM 이 한 번 해 두고
 //     (menu_llm_compositions) 여기서는 저장된 구성만 본다. 정해진 구성은 foods, 그중 하나를 고르는 것("짜장, 짬뽕 택1")은
 //     choices. 코스는 여러 접시를 조금씩 먹으니 구성마다 양을 '조금'으로 준다.
-//   - 열량은 저장 때와 같은 계산(카탈로그 매칭 → mealServingNutrition → 이름 추정 캐시)이라 넣은 뒤 숫자가 달라지지 않는다.
-// 응답은 DB 만 읽는다(식당을 고를 때마다 불린다). 아직 읽지 않은 구성이 있으면 응답 뒤 백그라운드로 읽고(pending),
-// 화면이 잠시 뒤 다시 부른다.
+//   - 프랜차이즈 메뉴와 조각 수를 적은 치킨은 카탈로그보다 먼저 brand-food 규칙으로 정한다(업체 제공 영양정보, 버거 세트는
+//     버거 + 감자튀김 + 콜라).
+//   - 열량은 저장 때와 같은 계산(업체 제공·조각 규칙 → 카탈로그 매칭 → mealServingNutrition → 이름 추정 캐시)이라 넣은 뒤
+//     숫자가 달라지지 않는다.
+// 응답은 DB 만 읽는다(식당을 고를 때마다 불린다). 아직 읽지 않은 구성이나 아직 안 물어본 이름의 열량이 있으면 응답 뒤
+// 백그라운드로 읽고(pending), 화면이 잠시 뒤 다시 부른다.
 //
 // 비용(2026-11-14 운영 사본 407곳 실측) — 엔진이 못 이은 이름마다 저장 경로의 이름 매칭을 하나씩 물으면 메뉴 141개
 // 가게가 쿼리 543회·0.7초였다. 이름 매칭은 한 번에 맞추고(FoodService.matchFoods), 다 만든 응답은 식당별로 잠깐
@@ -58,7 +62,8 @@ const READ_QUEUE = 2;
 const MAX_READ_ROUNDS = 4;
 // 한 줄도 못 읽었으면(LLM 미설정·장애) 이만큼은 그 식당을 다시 시도하지 않는다 — 화면이 pending 만 보고 돌지 않게.
 const READ_RETRY_AFTER_MS = 10 * 60_000;
-// 읽은 구성의 음식 가운데 열량을 모르는 이름을 미리 물어 두는 상한(이름 추정 — 저장 때 쓰는 것과 같은 캐시).
+// 열량을 모르는 이름(메뉴 한 줄·읽은 구성의 음식)을 한 번에 미리 물어 두는 상한(이름 추정 — 저장 때 쓰는 것과 같은 캐시).
+// 남은 것은 다음에 그 식당을 부를 때 이어 묻는다.
 const WARM_NAMES_MAX = 40;
 // 이름 → 카탈로그 매칭 메모(같은 식당을 다시 부를 때 — pending 동안 몇 초 간격으로 불린다).
 const MATCH_MEMO_TTL_MS = 10 * 60_000;
@@ -107,6 +112,8 @@ export interface MealPlaceMenuServiceDeps {
   resolver: Pick<MenuNutritionResolver, 'resolveMany'>;
   /** 카탈로그 행에 영양이 비었을 때만 본다(저장 경로와 같은 캐시 조회). 없으면 그 열량은 빈 채로. */
   estimator?: Pick<MealNutritionEstimator, 'lookup' | 'ask'>;
+  /** 프랜차이즈 제공 영양정보·조각 수 규칙(brand-food). */
+  menuServing?: Pick<MenuServingResolver, 'resolveMenu' | 'resolveItem' | 'uniqueByName'>;
   /** 메뉴 설명의 구성 읽기(LLM, 글 단위 캐시). 없으면 구성을 풀지 않는다(테스트 환경). */
   compositions?: Pick<MenuCompositionService, 'lookupCached' | 'readMany'>;
   /** placeId 의 식당 이름과 공개 메뉴(상세 응답과 같은 목록). 식당이 없으면 null. */
@@ -217,6 +224,12 @@ export class MealPlaceMenuService {
     const names = [...byName.keys()];
     if (names.length === 0) return { placeId, placeName: place.name, menus: [] };
 
+    const lexicon = await this.deps.food.servingLexicon();
+    const served = new Map<string, MenuServingFood[]>();
+    for (const name of names) {
+      const foods = byName.get(name)!.free ? null : this.deps.menuServing?.resolveMenu(name, place.name, lexicon);
+      if (foods) served.set(name, foods);
+    }
     const resolved = await this.deps.resolver.resolveMany(names);
     // 메뉴마다 넣을 음식의 재료 — 카탈로그로 이었으면 foodId, 못 이었으면 다듬은 이름.
     const plans = names.map((name) => ({ name, parts: partsOf(name, resolved.get(name)) }));
@@ -226,7 +239,7 @@ export class MealPlaceMenuService {
     if (this.deps.compositions) {
       for (const plan of plans) {
         const meta = byName.get(plan.name)!;
-        if (plan.parts.length !== 1 || plan.parts[0]!.foodId !== null || meta.free) continue;
+        if (served.has(plan.name) || plan.parts.length !== 1 || plan.parts[0]!.foodId !== null || meta.free) continue;
         if (isCompositionCandidate(plan.name, meta.description)) {
           lineOf.set(plan.name, { name: plan.name, description: meta.description });
         }
@@ -245,6 +258,9 @@ export class MealPlaceMenuService {
     const componentNames = [
       ...new Set(
         plans.flatMap((plan) => {
+          // 업체 세트의 콜라처럼 카탈로그에서 찾을 음식.
+          const own = served.get(plan.name);
+          if (own) return own.flatMap((food) => (food.nutrition ? [] : [food.name]));
           const c = compositionOf(plan.name);
           return c ? [...c.fixed, ...c.choices.flatMap((g) => g.options)] : [];
         }),
@@ -265,18 +281,21 @@ export class MealPlaceMenuService {
         }),
       ]),
     ];
-    const [rows, lexicon] = await Promise.all([
+    const rows =
       foodIds.length > 0
-        ? this.deps.prisma.foodItem.findMany({ where: { id: { in: foodIds }, active: true }, select: FOOD_SELECT })
-        : Promise.resolve([]),
-      this.deps.food.servingLexicon(),
-    ]);
+        ? await this.deps.prisma.foodItem.findMany({ where: { id: { in: foodIds }, active: true }, select: FOOD_SELECT })
+        : [];
     const rowById = new Map<string, FoodRow>(rows.map((row) => [row.id, row]));
 
     // 엔진이 못 이은 이름(메뉴 한 줄·구성 음식)은 아래 fromName 이 저장 경로의 이름 매칭을 거친다 — 메뉴마다 하나씩
     // 묻지 않게 여기서 한 번에 맞춰 둔다. 구성이 통째로 버려지면 메뉴 한 줄로 돌아가므로 그 이름도 함께 넣는다.
     const loose = new Set<string>();
     for (const plan of plans) {
+      const own = served.get(plan.name);
+      if (own) {
+        for (const food of own) if (!food.nutrition && !componentFoodId(food.name)) loose.add(food.name);
+        continue;
+      }
       const composition = compositionOf(plan.name);
       if (composition) {
         for (const name of [...composition.fixed, ...composition.choices.flatMap((g) => g.options)]) {
@@ -293,10 +312,17 @@ export class MealPlaceMenuService {
     const scaled = (kcal: number | null, portion: MealPortionType | undefined): number | null =>
       kcal === null ? null : Math.round(kcal * mealPortionFactor(portion));
 
+    // 음식 하나의 1인분 — 저장(MealService.buildItemData)과 같은 순서: 업체 제공·조각 규칙 → 카탈로그 → 한 업체에만 있는 이름.
+    const nutritionOf = (name: string, row: ServingCatalogRow | null, isMain: boolean): MealServingNutrition => {
+      const own = this.deps.menuServing?.resolveItem({ name, placeName: place.name }, lexicon);
+      const nutrition = own ?? mealServingNutrition(row, { isMain }, lexicon);
+      return nutrition.basis === 'missing' ? (this.deps.menuServing?.uniqueByName(name, lexicon) ?? nutrition) : nutrition;
+    };
+
     // 카탈로그 행으로 이은 음식 — 표준명·분류·1인분 열량.
     const fromRow = async (row: FoodRow, portion?: MealPortionType): Promise<MealPlaceMenuFoodType> => {
       const isMain = !SIDE_DISH_TYPES.has(row.dishType ?? '');
-      let nutrition = mealServingNutrition(row, { isMain }, lexicon);
+      let nutrition = nutritionOf(row.name, row, isMain);
       if (nutrition.basis === 'missing' && this.deps.estimator) {
         const { estimate } = await this.deps.estimator.lookup(row.name, isMain);
         if (estimate) nutrition = estimate;
@@ -316,14 +342,21 @@ export class MealPlaceMenuService {
     // 엔진이 못 이은 이름 — 기록에는 그 이름 그대로 들어가고(자유 입력과 같다), 열량은 저장할 때 서버가 붙일 값을
     // 미리 같은 순서로 계산해 보여 준다(카탈로그 이름 매칭 → 1인분 → 이름 추정 캐시). 이름이 정확히 같은 카탈로그
     // 음식이 있을 때만 표준명·분류를 싣는다 — 퍼지로 닿은 음식은 다른 음식일 수 있다.
-    const fromName = async (name: string, portion?: MealPortionType): Promise<MealPlaceMenuFoodType> => {
+    // 열량이 비었고 아직 AI·웹에 안 물어본 이름은 모아 두었다가 응답 뒤에 묻는다(toAsk).
+    const toAsk = new Set<string>();
+    const fromName = async (
+      name: string,
+      portion?: MealPortionType,
+      estimable = true,
+    ): Promise<MealPlaceMenuFoodType> => {
       const match = await this.matchFood(name);
       const same = match && match.matchedBy !== 'fuzzy' ? match : null;
       const isMain = !SIDE_DISH_TYPES.has(same?.dishType ?? '');
-      let nutrition = mealServingNutrition(match, { isMain }, lexicon);
-      if (nutrition.basis === 'missing' && this.deps.estimator) {
-        const { estimate } = await this.deps.estimator.lookup(name, isMain);
+      let nutrition = nutritionOf(name, match, isMain);
+      if (nutrition.basis === 'missing' && this.deps.estimator && estimable) {
+        const { estimate, askable } = await this.deps.estimator.lookup(name, isMain);
         if (estimate) nutrition = estimate;
+        else if (askable) toAsk.add(name);
       }
       return {
         name: same?.name ?? name,
@@ -353,6 +386,12 @@ export class MealPlaceMenuService {
         ...(meta.fromMenuBoard ? { fromMenuBoard: meta.fromMenuBoard } : {}),
       };
 
+      const own = served.get(plan.name);
+      if (own) {
+        menus.push({ ...base, foods: await Promise.all(own.map((food) => servedFood(food, component))) });
+        continue;
+      }
+
       const composition = compositionOf(plan.name);
       if (composition) {
         const portion: MealPortionType | undefined = COURSE_RE.test(plan.name) ? 'small' : undefined;
@@ -369,21 +408,23 @@ export class MealPlaceMenuService {
         foods = await Promise.all(rowsOfParts.map((row) => fromRow(row!)));
       } else {
         // 못 이은 메뉴이거나, 풀어 둔 구성요소 가운데 카탈로그 행이 사라진 것이 있으면(비활성) 메뉴 한 줄로 둔다.
-        const single = await fromName(plainName(plan.name));
+        const single = await fromName(plainName(plan.name), undefined, isEstimableMenu(plan.name));
         // 메뉴명은 그 집 표기라, 이름이 같은 카탈로그 음식이 있더라도 여기서는 잇지 않는다(엔진이 같은 음식으로 보지 않았다).
         foods = [{ ...single, name: plainName(plan.name), foodId: null, dishType: null, mainIngredient: null, cuisine: null }];
       }
       menus.push({ ...base, foods });
     }
 
-    const pending = unread.length > 0 ? this.startReading(placeId, unread) : this.reading.has(placeId);
+    const ask = [...toAsk];
+    const left = unread.length > 0 || ask.length > 0;
+    const pending = left ? this.startReading(placeId, unread, ask) : this.reading.has(placeId);
     const result: MealPlaceMenusResultType = {
       placeId,
       placeName: place.name,
       menus,
       ...(pending ? { pending: true } : {}),
     };
-    if (!pending) this.keep(placeId, result, unread.length > 0);
+    if (!pending) this.keep(placeId, result, left);
     return result;
   }
 
@@ -392,7 +433,7 @@ export class MealPlaceMenuService {
   private keep(placeId: string, value: MealPlaceMenusResultType, unread: boolean): void {
     const now = Date.now();
     const until =
-      !unread || !this.deps.compositions
+      !unread || !this.canRead
         ? now + RESULT_MEMO_TTL_MS
         : Math.min(now + RESULT_MEMO_TTL_MS, this.retryAt.get(placeId) ?? 0);
     if (until <= now) return;
@@ -428,11 +469,11 @@ export class MealPlaceMenuService {
   }
 
   /**
-   * 아직 읽지 않은 메뉴 글을 백그라운드로 읽는다. 읽는 중(이미 읽고 있었거나 지금 시작)이면 true — 화면이 잠시 뒤 다시
+   * 아직 읽지 않은 메뉴 글과 아직 안 물어본 이름의 열량을 백그라운드로 읽는다. 읽는 중(이미 읽고 있었거나 지금 시작)이면 true — 화면이 잠시 뒤 다시
    * 부른다. 자리가 없거나 방금 한 줄도 못 읽은 식당이면 false(다음에 그 식당을 고를 때 다시 시도).
    */
-  private startReading(placeId: string, lines: MenuLine[]): boolean {
-    if (!this.deps.compositions) return false;
+  private startReading(placeId: string, lines: MenuLine[], names: string[]): boolean {
+    if (!this.canRead) return false;
     if (this.reading.has(placeId)) return true;
     if ((this.retryAt.get(placeId) ?? 0) > Date.now()) return false;
     const immediate = this.gate.tryAcquire();
@@ -441,7 +482,7 @@ export class MealPlaceMenuService {
     void (async () => {
       const release = immediate ?? (await this.gate.acquire());
       try {
-        const read = await this.readAndWarm(lines);
+        const read = (await this.readAndWarm(lines)) + (await this.askKcal(names));
         if (read === 0) this.retryAt.set(placeId, Date.now() + READ_RETRY_AFTER_MS);
         else this.retryAt.delete(placeId);
       } finally {
@@ -467,8 +508,8 @@ export class MealPlaceMenuService {
     const fresh: MenuComposition[] = [];
     let read = 0;
     let remaining = lines;
-    for (let round = 0; round < MAX_READ_ROUNDS && remaining.length > 0; round += 1) {
-      const got = await this.deps.compositions!.readMany(remaining);
+    for (let round = 0; this.deps.compositions && round < MAX_READ_ROUNDS && remaining.length > 0; round += 1) {
+      const got = await this.deps.compositions.readMany(remaining);
       if (got.size === 0) break;
       read += got.size;
       for (const composition of got.values()) if (composition) fresh.push(composition);
@@ -486,7 +527,47 @@ export class MealPlaceMenuService {
     if (ask.length > 0) await estimator.ask(ask);
     return read;
   }
+
+  // 열량을 모르는 메뉴 이름을 묻는다(이름마다 한 번 — 못 찾았다는 답도 저장된다). 이번에 답이 난 이름 수를 돌려준다.
+  private async askKcal(names: string[]): Promise<number> {
+    const estimator = this.deps.estimator;
+    const batch = names.slice(0, WARM_NAMES_MAX);
+    if (!estimator || batch.length === 0) return 0;
+    await estimator.ask(batch);
+    let answered = 0;
+    for (const name of batch) if (!(await estimator.lookup(name, true)).askable) answered += 1;
+    return answered;
+  }
+
+  // 백그라운드로 읽을 수 있는 환경인지 — 테스트처럼 LLM 이 없으면 읽지 않는다(이름 추정은 LLM 이 없으면 물을 이름도 내지 않는다).
+  private get canRead(): boolean {
+    return this.deps.compositions !== undefined || this.deps.estimator !== undefined;
+  }
 }
+
+// 업체 메뉴의 종류 → 기록의 분류. 버거는 카탈로그 '햄버거' 와 같은 빵류로 둔다.
+const SERVED_CLASS: Record<FoodClass, Pick<MealPlaceMenuFoodType, 'dishType' | 'mainIngredient' | 'cuisine' | 'isMain'>> = {
+  burger: { dishType: 'bakery', mainIngredient: null, cuisine: 'fast_food', isMain: true },
+  pizza: { dishType: 'bakery', mainIngredient: null, cuisine: 'western', isMain: true },
+  chicken: { dishType: 'fried', mainIngredient: 'chicken', cuisine: 'fast_food', isMain: true },
+  drink: { dishType: 'beverage', mainIngredient: null, cuisine: null, isMain: false },
+  sauce: { dishType: 'other', mainIngredient: null, cuisine: null, isMain: false },
+  other: { dishType: null, mainIngredient: null, cuisine: null, isMain: true },
+};
+
+const servedFood = async (
+  food: MenuServingFood,
+  fromCatalog: (name: string) => Promise<MealPlaceMenuFoodType>,
+): Promise<MealPlaceMenuFoodType> => {
+  if (!food.nutrition) return fromCatalog(food.name);
+  const kcal = food.nutrition.kcal;
+  return {
+    name: food.name.slice(0, ITEM_NAME_MAX),
+    foodId: null,
+    ...SERVED_CLASS[food.kind],
+    kcal: kcal === null ? null : Math.round(kcal),
+  };
+};
 
 /**
  * 읽어 둔 구성 → 넣을 음식(정해진 구성)과 고르는 묶음. 표준명으로 바꾸고 나면 같은 음식이 되는 것은 하나로 합친다

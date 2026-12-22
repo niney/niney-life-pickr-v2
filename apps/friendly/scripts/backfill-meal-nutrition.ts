@@ -11,7 +11,7 @@
 //   --estimate: 카탈로그로도 못 채운 이름을 식단 저장과 같은 이름 추정(규칙 → LLM 매칭 → 웹 실측)으로 채운다.
 //               아직 안 물어본 이름은 LLM·웹에 묻는다(--dry-run 이면 묻지 않고 캐시로 채울 수 있는 것만 보인다).
 //
-// 계산은 저장 경로(MealService)와 같은 mealServingNutrition 을 쓴다 — 주식의 카탈로그 1인분이 기준량(100g)
+// 계산은 저장 경로(MealService)와 같다 — 프랜차이즈 제공 영양정보·조각 수 규칙(brand-food)을 먼저 보고, 없으면 mealServingNutrition 을 쓴다 — 주식의 카탈로그 1인분이 기준량(100g)
 // 이하이면 종류별 통상 1인분으로 환산하고, 양은 사용자가 적은 인분 수 → 서수(조금·보통·많이) 순으로 곱한다.
 
 import { PrismaClient } from '@prisma/client';
@@ -20,6 +20,7 @@ import { env } from '../src/config/env.js';
 import { AiConfigService } from '../src/modules/ai/ai.config.service.js';
 import { buildLlmProviderEnv } from '../src/modules/ai/llm-provider-env.js';
 import { FoodService } from '../src/modules/food/food.service.js';
+import { getMenuServingResolver } from '../src/modules/food/brand-food.data.js';
 import { mealServingNutrition } from '../src/modules/food/food-serving.js';
 import { FoodWebEstimateService } from '../src/modules/food/food-web-estimate.service.js';
 import { MenuLlmMatchService } from '../src/modules/food/menu-llm-match.service.js';
@@ -58,6 +59,8 @@ const main = async (): Promise<void> => {
       sodiumMg: true,
       nutritionFrom: true,
       nutritionBasis: true,
+      menuName: true,
+      entry: { select: { placeName: true } },
     },
   });
   console.log(`${REFRESH ? '재계산 대상' : '영양이 빈 항목'} ${items.length}건`);
@@ -72,7 +75,11 @@ const main = async (): Promise<void> => {
   for (const item of items) {
     // 저장 당시 매칭된 행을 우선 보고, 없으면(삭제·비활성) 이름으로 다시 찾는다.
     const row = (item.foodId ? await food.getServingRow(item.foodId) : null) ?? (await food.matchFood(item.name));
-    let n = mealServingNutrition(row, { isMain: item.isMain }, lexicon);
+    const serving = getMenuServingResolver();
+    let n =
+      serving.resolveItem({ name: item.name, menuName: item.menuName, placeName: item.entry.placeName }, lexicon) ??
+      mealServingNutrition(row, { isMain: item.isMain }, lexicon);
+    if (n.basis === 'missing') n = serving.uniqueByName(item.name, lexicon) ?? n;
     // 이름 추정으로 채운 항목 — 기준 음식의 카탈로그 값이 바뀌었을 수 있다(소시지 770 → 72kcal, 2026-12-07).
     if (n.basis === 'missing' && REFRESH && item.nutritionBasis === 'donor_estimate') {
       const { estimate } = await estimatorFor().lookup(item.name, item.isMain);

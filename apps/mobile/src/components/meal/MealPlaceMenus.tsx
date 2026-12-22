@@ -74,7 +74,7 @@ export const MealPlaceMenus = ({
     <View style={styles.wrap}>
       <Text style={styles.label}>
         {menus.data?.placeName ?? placeName} 메뉴 <Text style={styles.labelCount}>{list.length}개</Text>
-        {menus.data?.pending ? <Text style={styles.labelCount}> · 코스·세트 구성을 읽는 중…</Text> : null}
+        {menus.data?.pending ? <Text style={styles.labelCount}> · 구성과 열량을 찾는 중…</Text> : null}
       </Text>
       <View style={styles.card}>
         {shown.map((menu, index) => {

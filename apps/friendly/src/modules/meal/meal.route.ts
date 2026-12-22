@@ -43,6 +43,7 @@ import {
 } from '@repo/api-contract';
 import { daysBetween } from '@repo/utils';
 import { RATE } from '../../plugins/rate-limit.js';
+import { getMenuServingResolver } from '../food/brand-food.data.js';
 import { MealDataError, MealDataService } from './meal-data.service.js';
 import { MealPhotoError, isValidMealPhotoToken } from './meal-photo.service.js';
 import { MealPreferenceService } from './meal-preference.service.js';
@@ -63,6 +64,7 @@ const mealRoutes: FastifyPluginAsync = async (app) => {
   const meals = new MealService(app.prisma, {
     photos,
     estimator: app.mealNutritionEstimator,
+    menuServing: getMenuServingResolver(),
     nutrientRefs: app.foodNutrientRefs,
   });
   const mealData = new MealDataService(app.prisma, { photos });
