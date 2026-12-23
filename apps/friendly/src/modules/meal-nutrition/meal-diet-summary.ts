@@ -7,6 +7,7 @@ import {
   type MealStatsNutrientKeyType,
   type MealStatsNutrientRowType,
 } from '@repo/api-contract';
+import { energyShareText } from '@repo/utils';
 import { normalizeTerm } from '../../lib/text.js';
 import { isSoupDish } from './soup-dish.js';
 
@@ -19,7 +20,10 @@ import { isSoupDish } from './soup-dish.js';
 //
 // 판정은 느리게 변한다(식단의 성향이라 그렇다) — 그래서 변화를 따라가는 숫자가 아니라 지금 상태의 설명으로 쓴다. 먹은 것으로
 // 본 근거는 끼니 단위 횟수다(그 종류가 하나라도 든 끼니 수). 주재료가 음식마다 하나라 비빔밥 속 채소는 못 세므로 채소는
-// '나물·샐러드·김치 같은 채소 반찬'처럼 뜻이 분명한 것만 센다.
+// '나물·샐러드·김치 같은 채소 반찬'처럼 뜻이 분명한 것만 센다(vegetable-side).
+//
+// 채울 축은 기록이 적으면 단정하지 않는다(2026-12-22) — 먹은 양 대비라 끼니 수에는 흔들리지 않지만, 반찬·과일·우유를 안 적었으면
+// 채소·과일·칼슘은 그만큼 낮게 나온다. 영양소 줄이 '기록상 부족'일 때 같은 화면의 축이 '부족'이라고 하던 것을 맞췄다.
 
 export const DIET_AXES: ReadonlyArray<{
   key: MealDietAxisKeyType;
@@ -70,6 +74,9 @@ export interface DietCounts {
   vegSide: number;
   fruit: number;
   dairy: number;
+  /** 과일·우유를 묻는 칸에 '없음'이라고 답했고 기록에도 없는 날 수 — 0번이 안 먹은 것인지 안 적은 것인지 가른다. */
+  noFruitDays: number;
+  noDairyDays: number;
 }
 
 export interface DietSummaryInput {
@@ -79,6 +86,8 @@ export interface DietSummaryInput {
   ratios: ReadonlyMap<MealStatsNutrientKeyType, number | null>;
   /** 기간 판정이 나왔는가(평균에 든 날이 모자라면 false — 축은 모두 'unknown'). */
   judged: boolean;
+  /** 기록이 적어 모자람을 단정하지 않는가 — 영양소 점검의 energy.sparse(줄의 '기록상 부족'과 같은 조건). */
+  sparse: boolean;
   /** 평균에 든 날 가운데 나트륨이 기준을 넘은 날. */
   sodiumDaysOver: number;
   counts: DietCounts;
@@ -96,6 +105,9 @@ const pct = (ratio: number): string => `${Math.round(ratio * 100)}%`;
 /** '약 2배'·'약 1.3배' — 소수 첫째까지, 정수면 정수로. */
 const times = (ratio: number): string => `약 ${String(round(ratio, 1)).replace(/\.0$/, '')}배`;
 const sharePct = (share: number): string => `${Math.round(share * 100)}%`;
+/** '과일 2번' · '과일 안 먹은 날 10일' · '과일 기록 없음' — 적힌 것이 없다고 안 먹었다고 하지 않는다. */
+const eatenNote = (label: string, count: number, unit: string, noneDays = 0): string =>
+  count > 0 ? `${label} ${count}${unit}` : noneDays > 0 ? `${label} 안 먹은 날 ${noneDays}일` : `${label} 기록 없음`;
 /** 받침이 있으면 '은', 없으면 '는' — '라면은', '부대찌개는'. */
 const topicParticle = (word: string): string => {
   const c = word.charCodeAt(word.length - 1);
@@ -158,7 +170,7 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
       if (known(sat) && sat.energyShare !== null && sat.energyRange?.max) {
         parts.push({
           ratio: sat.energyShare / sat.energyRange.max,
-          note: `포화지방이 열량의 ${sharePct(sat.energyShare)} (${sharePct(sat.energyRange.max)} 미만 권장)`,
+          note: `포화지방이 열량의 ${energyShareText(sat.energyShare, sat.energyRange.max)} (${sharePct(sat.energyRange.max)} 미만 권장)`,
         });
       }
       const fat = rowOf('fat');
@@ -166,7 +178,7 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
         const min = fat.energyRange.min;
         parts.push({
           ratio: fat.energyShare / fat.energyRange.max,
-          note: `지방이 열량의 ${sharePct(fat.energyShare)} (적정 ${min !== null ? `${Math.round(min * 100)}~` : ''}${sharePct(fat.energyRange.max)})`,
+          note: `지방이 열량의 ${energyShareText(fat.energyShare, fat.energyRange.max)} (적정 ${min !== null ? `${Math.round(min * 100)}~` : ''}${sharePct(fat.energyRange.max)})`,
         });
       }
       const worst = parts.sort((a, b) => b.ratio - a.ratio)[0];
@@ -193,7 +205,10 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
           ratio: round(ratio, 2),
           nutrientNote:
             short.length > 0 ? `${short.map((m) => `${m.label} ${pct(m.ratio)}`).join(' · ')} (먹은 양 대비)` : '비타민 A·C·엽산·칼륨·식이섬유가 고르게 들어 있어요',
-          foodNote: `채소 반찬 ${counts.vegSide}끼 · 과일 ${counts.fruit}번`,
+          foodNote:
+            counts.vegSide === 0 && counts.fruit === 0 && counts.noFruitDays === 0
+              ? '채소 반찬·과일 기록 없음'
+              : `${eatenNote('채소 반찬', counts.vegSide, '끼')} · ${eatenNote('과일', counts.fruit, '번', counts.noFruitDays)}`,
         });
       }
     }
@@ -209,18 +224,22 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
         verdict: needVerdict(ratio),
         ratio: round(ratio, 2),
         nutrientNote: join([ratio >= 1 ? `먹은 양 대비 기준의 ${times(ratio)}` : `먹은 양 대비 기준의 ${pct(ratio)}`, byAmount]),
-        foodNote: key === 'calcium' ? `유제품 ${counts.dairy}번` : sources.length > 0 ? `주로 ${sources.join('·')}에서` : null,
+        foodNote: key === 'calcium' ? eatenNote('유제품', counts.dairy, '번', counts.noDairyDays) : sources.length > 0 ? `주로 ${sources.join('·')}에서` : null,
       });
     }
   }
 
-  const axes: MealDietAxisType[] = DIET_AXES.map((a) => ({
-    key: a.key,
-    label: a.label,
-    kind: a.kind,
-    ...(built.get(a.key) ?? unknown),
-    nutrients: [...a.nutrients],
-  }));
+  const axes: MealDietAxisType[] = DIET_AXES.map((a) => {
+    const axis = built.get(a.key) ?? unknown;
+    return {
+      key: a.key,
+      label: a.label,
+      kind: a.kind,
+      ...axis,
+      tentative: input.sparse && (axis.verdict === 'low' || axis.verdict === 'slightly_low'),
+      nutrients: [...a.nutrients],
+    };
+  });
 
   // 구성은 괜찮은데 양이 적어 낮은 것 — 영양소 줄의 '양이 적어서'(recordGap)와 같은 것을 이름으로. 축이 이미 말한 영양소
   // (단백질·식이섬유…)는 빼고 축 밖의 것(철·아연·비타민 B군…)만 든다.
@@ -252,14 +271,14 @@ const MILD: ReadonlySet<MealDietVerdictType> = new Set(['slightly_high', 'slight
 
 /**
  * 한 줄 결론 — 크게 어긋난 축(많음·부족)만으로 말하고, 없으면 조금 어긋난 축으로, 그것도 없으면 고르다고 한다.
- * '먹는 양에 비해 짠 편이고, 채소·과일·칼슘 쪽이 모자라요.'
+ * '먹는 양에 비해 짠 편이고, 채소·과일·칼슘 쪽이 모자라요.' 기록이 적으면 모자람은 '…칼슘은 기록상 모자라요'로.
  */
 const headlineOf = (axes: readonly MealDietAxisType[]): string | null => {
   const judged = axes.filter((a) => a.verdict !== 'unknown');
   if (judged.length === 0) return null;
   const pick = (level: ReadonlySet<MealDietVerdictType>) => ({
     limits: judged.filter((a) => a.kind === 'limit' && level.has(a.verdict)).map((a) => a.key),
-    needs: judged.filter((a) => a.kind === 'need' && level.has(a.verdict)).map((a) => a.label),
+    needs: judged.filter((a) => a.kind === 'need' && level.has(a.verdict)),
   });
   let level = pick(STRONG);
   let soft = '';
@@ -271,7 +290,12 @@ const headlineOf = (axes: readonly MealDietAxisType[]): string | null => {
   const salty = level.limits.includes('salt');
   const fatty = level.limits.includes('fat');
   const limit = salty && fatty ? `먹는 양에 비해 ${soft}짜고 기름진 편` : salty ? `먹는 양에 비해 ${soft}짠 편` : fatty ? `먹는 양에 비해 ${soft}기름진 편` : null;
-  const need = level.needs.length > 0 ? `${level.needs.join('·')} 쪽이 ${soft}모자라요` : null;
+  const needs = level.needs.map((a) => a.label).join('·');
+  const need = !needs
+    ? null
+    : level.needs.some((a) => a.tentative)
+      ? `${needs}${topicParticle(needs)} 기록상 ${soft}모자라요`
+      : `${needs} 쪽이 ${soft}모자라요`;
   if (limit && need) return `${limit}이고, ${need}.`;
   return limit ? `${limit}이에요.` : `${need}.`;
 };
@@ -339,7 +363,9 @@ const focusOf = (
       return {
         axis: 'produce',
         direction: 'increase',
-        text: '끼니에 나물·샐러드 같은 채소 반찬이나 과일을 하나 곁들여 보세요.',
+        text: axis.tentative
+          ? '먹고도 안 적은 채소 반찬·과일이 있으면 함께 적어 주세요. 안 먹었다면 끼니에 하나 곁들여 보세요.'
+          : '끼니에 나물·샐러드 같은 채소 반찬이나 과일을 하나 곁들여 보세요.',
         nutrients: members,
       };
     }
@@ -347,7 +373,9 @@ const focusOf = (
       return {
         axis: 'calcium',
         direction: 'increase',
-        text: '우유·요거트를 하루 한 번 곁들이면 칼슘이 가장 쉽게 채워져요.',
+        text: axis.tentative
+          ? '먹고도 안 적은 우유·요거트가 있으면 함께 적어 주세요. 안 먹었다면 하루 한 번 곁들이면 칼슘이 가장 쉽게 채워져요.'
+          : '우유·요거트를 하루 한 번 곁들이면 칼슘이 가장 쉽게 채워져요.',
         nutrients: ['calcium'],
       };
     case 'protein':

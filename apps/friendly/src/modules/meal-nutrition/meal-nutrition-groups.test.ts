@@ -116,6 +116,17 @@ describe('groupMealNutrition', () => {
     expect(result().byCuisine.find((g) => g.key === 'korean')).toMatchObject({ mainCount: 2, sideCount: 1 });
   });
 
+  it('분류가 빈 음식도 이름으로 알면 그 묶음에 든다 — 저장된 분류가 있으면 그것이 먼저', () => {
+    const r = groupMealNutrition({
+      items: [item({ name: '돼지고기 고추장찌개' }), item({ entryId: 'e2', name: '토마토 파스타', dishType: 'other' })],
+      rowsById: ROWS,
+      from: '2026-10-10',
+      to: '2026-11-08',
+    });
+    expect(r.byDishType.map((g) => [g.key, g.mainCount])).toEqual([['stew', 1], ['other', 1]]);
+    expect(r.byMainIngredient.map((g) => g.key).sort()).toEqual(['grain', 'pork']);
+  });
+
   it('열량 구성 — 탄수화물·단백질·지방(4·4·9kcal) 비율, 내 평균도 같은 규칙', () => {
     // 치킨: 탄수화물 40g(160) · 단백질 80g(320) · 지방 60g(540) = 1,020kcal.
     expect(group('fried').composition).toEqual({ carb: 0.157, protein: 0.314, fat: 0.529, count: 1 });

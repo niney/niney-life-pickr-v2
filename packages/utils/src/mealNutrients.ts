@@ -66,6 +66,16 @@ export const formatNutrientAmount = (v: number): string => {
   return String(Math.round(v * 100) / 100);
 };
 
+/**
+ * 열량 중 비율(0~1) — 정수 %. 위 한계를 넘었는데 반올림하면 한계와 같아지는 때만 소수 첫째까지('7.3%') — '7% 미만 권장' 옆의
+ * '7%' 는 지킨 것으로 읽히는데 판정은 '조금 많음'이었다(2026-12-22).
+ */
+export const energyShareText = (share: number, max?: number | null): string => {
+  const rounded = Math.round(share * 100);
+  const hidesOver = typeof max === 'number' && share > max && rounded <= Math.round(max * 100);
+  return `${hidesOver ? (share * 100).toFixed(1) : rounded}%`;
+};
+
 /** 막대 폭(0~100%) — 기준 대비 150% 까지 그리고 자른다(기준선은 66.7% 위치). */
 export const NUTRIENT_BAR_MAX_PERCENT = 150;
 export const nutrientBarWidth = (percent: number | null): number =>

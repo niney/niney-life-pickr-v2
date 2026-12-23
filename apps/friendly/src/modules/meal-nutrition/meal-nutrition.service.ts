@@ -104,8 +104,9 @@ export interface AnalysisItem {
   nameNorm?: string | null;
   foodId: string | null;
   dishType: string | null;
-  /** 주재료 — 통계 '한눈에'의 끼니 단위 횟수(과일·유제품)가 쓴다. 점검은 보지 않는다. */
+  /** 주재료와 주식 여부 — 통계 '한눈에'의 끼니 단위 횟수(채소 반찬·과일·유제품)가 쓴다. 점검은 보지 않는다. */
   mainIngredient?: string | null;
+  isMain?: boolean;
   kcal: number | null;
   proteinG: number | null;
   sodiumMg: number | null;

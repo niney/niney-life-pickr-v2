@@ -17,6 +17,7 @@ import {
   type MealType,
 } from '@repo/utils';
 import { parseMealRecommendationFeedback } from '../meal-recommendation/meal-recommendation.feedback.js';
+import { mealItemClass } from './meal-item-class.js';
 import { skippedByDate } from './meal-skip.service.js';
 import { computeWeeklyMealInsights } from './meal-stats.insights.js';
 
@@ -49,6 +50,10 @@ export interface RecommendationStatRow {
 }
 
 const TOP_FOODS_LIMIT = 10;
+// '자주 먹은 음식'에 드는 횟수 — 한 번 먹은 것까지 내면 1주 화면이 모두 1회짜리로 찬다.
+const TOP_FOODS_MIN_COUNT = 2;
+// 연속 기록을 거슬러 세는 한도(일).
+const STREAK_MAX_DAYS = 400;
 // 같은 음식을 며칠 안에 다시 먹으면 "겹침"으로 볼지.
 export const REPEAT_WINDOW_DAYS = 7;
 
@@ -77,6 +82,8 @@ export const computeMealStats = (
   recommendationRows: RecommendationStatRow[] = [],
   // 끼니 '안 먹음' 표시 — 하루 평균에 넣을 날을 고를 때 기록과 함께 센다.
   skips: ReadonlyArray<{ date: string; slot: string }> = [],
+  // 기간 밖까지의 기록한 날 — 연속은 고른 기간(1주·1달)과 상관없이 센다. 없으면 기간 안에서만.
+  recordedDates: Iterable<string> = [],
 ): MealStatsResultType => {
   const days = dateKeyRange(from, to);
   const bySlot = new Map<string, number>();
@@ -97,9 +104,14 @@ export const computeMealStats = (
       itemCount += 1;
       // 분포는 "주식"만 — 반찬까지 넣으면 김치·나물이 모든 축을 지배한다.
       if (!item.isMain) continue;
-      byDishType.set(item.dishType ?? 'unknown', (byDishType.get(item.dishType ?? 'unknown') ?? 0) + 1);
-      byIngredient.set(item.mainIngredient ?? 'unknown', (byIngredient.get(item.mainIngredient ?? 'unknown') ?? 0) + 1);
-      byCuisine.set(item.cuisine ?? 'unknown', (byCuisine.get(item.cuisine ?? 'unknown') ?? 0) + 1);
+      const cls = mealItemClass(item);
+      for (const [counts, key] of [
+        [byDishType, cls.dishType ?? 'unknown'],
+        [byIngredient, cls.mainIngredient ?? 'unknown'],
+        [byCuisine, cls.cuisine ?? 'unknown'],
+      ] as const) {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
       const key = item.nameNorm || item.name;
       let f = foodDates.get(key);
       if (!f) {
@@ -121,17 +133,19 @@ export const computeMealStats = (
       const gap = daysBetween(dates[i - 1]!, dates[i]!);
       if (gap !== null && gap <= REPEAT_WINDOW_DAYS) repeats += 1;
     }
-    topFoods.push({ name: f.name, count: dates.length, lastEatenDate: dates[dates.length - 1]! });
+    if (dates.length >= TOP_FOODS_MIN_COUNT) {
+      topFoods.push({ name: f.name, count: dates.length, lastEatenDate: dates[dates.length - 1]! });
+    }
   }
   topFoods.sort((a, b) => b.count - a.count || b.lastEatenDate.localeCompare(a.lastEatenDate));
 
-  // 연속 기록 일수 — 오늘(또는 기간 마지막 날)부터 거꾸로 기록이 있는 날을 센다. 오늘 아직
-  // 기록이 없으면 어제부터 세어 "어제까지 N일 연속"을 보여 준다(0 으로 떨어뜨리지 않는다).
-  const recorded = new Set(byDate.keys());
-  const anchor = recorded.has(today) ? today : shiftDate(today, -1);
+  // 연속 기록 일수 — 오늘부터 거꾸로 기록이 있는 날을 센다. 오늘 아직 기록이 없으면 어제부터 세어 "어제까지 N일 연속"을
+  // 보여 준다(0 으로 떨어뜨리지 않는다). 기간 안에서만 세면 같은 날 1주 화면은 6일, 1달 화면은 14일이 된다(2026-12-22).
+  const everRecorded = new Set([...byDate.keys(), ...recordedDates]);
+  const anchor = everRecorded.has(today) ? today : shiftDate(today, -1);
   let streak = 0;
   let cursor = anchor;
-  while (cursor && recorded.has(cursor) && streak < 400) {
+  while (cursor && everRecorded.has(cursor) && streak < STREAK_MAX_DAYS) {
     streak += 1;
     cursor = shiftDate(cursor, -1);
   }
@@ -182,7 +196,7 @@ export const computeMealStats = (
   // 꽉 찬 주를 견줘, 29일 연속 기록 중인데도 자정 직후마다 "기록 빈도가 줄었어요"가 떴다(2026-11-27 실제 계정: 6일 대 7일,
   // 끼니 수는 9 대 9).
   const yesterday = shiftDate(today, -1);
-  const insightTo = to === today && !recorded.has(today) && yesterday >= from ? yesterday : to;
+  const insightTo = to === today && !byDate.has(today) && yesterday >= from ? yesterday : to;
 
   let chosenCount = 0;
   let loggedCount = 0;
@@ -234,7 +248,7 @@ export const computeMealStats = (
         shownCount > 0 ? Math.min(1, Math.round((loggedCount / shownCount) * 1000) / 1000) : 0,
     },
     insights: computeWeeklyMealInsights(rows, from, insightTo, recommendationRows),
-    recordedDays: recorded.size,
+    recordedDays: byDate.size,
     totalDays: days.length,
     bySlot: bucket<MealSlot>(bySlot, (k) => labelOf(MEAL_SLOT_LABEL, k), MEAL_SLOT_ORDER),
     byDishType: bucket<FoodDishType>(byDishType, (k) => labelOf(FOOD_DISH_TYPE_LABEL, k)),
@@ -291,7 +305,7 @@ export class MealStatsService {
   }
 
   async stats(userId: string, from: string, to: string, today: string): Promise<MealStatsResultType> {
-    const [rows, recommendationRows, skips] = await Promise.all([
+    const [rows, recommendationRows, skips, recorded] = await Promise.all([
       this.load(userId, from, to),
       this.prisma.mealRecommendation.findMany({
         // 노출·닫기 이벤트는 legacy feedbackJson 없이도 존재한다. feedback 행만 읽으면
@@ -303,7 +317,11 @@ export class MealStatsService {
         where: { userId, date: { gte: from, lte: to } },
         select: { date: true, slot: true },
       }),
+      this.prisma.mealEntry.groupBy({
+        by: ['eatenDate'],
+        where: { userId, eatenDate: { gte: shiftDate(today, -STREAK_MAX_DAYS), lte: today } },
+      }),
     ]);
-    return computeMealStats(rows, from, to, today, recommendationRows, skips);
+    return computeMealStats(rows, from, to, today, recommendationRows, skips, recorded.map((r) => r.eatenDate));
   }
 }

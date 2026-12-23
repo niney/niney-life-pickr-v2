@@ -557,13 +557,13 @@ export const MealStatsResult = z.object({
   byMainIngredient: z.array(CountBucket),
   byCuisine: z.array(CountBucket),
   byMealType: z.array(CountBucket),
-  // 많이 먹은 음식(주식 기준) — 이름 정규화로 묶는다.
+  // 자주 먹은 음식(주식 기준) — 이 기간에 두 번 이상 먹은 것만, 이름 정규화로 묶는다.
   topFoods: z.array(
     z.object({ name: z.string(), count: z.number().int(), lastEatenDate: DateString }),
   ),
   // 같은 음식을 7일 안에 다시 먹은 비율(0~1) — "겹침" 지표.
   repeatRate: z.number(),
-  // 연속 기록 일수(오늘/마지막 기록일 기준).
+  // 연속 기록 일수 — 고른 기간과 상관없이 오늘(오늘 기록 전이면 어제)부터 거꾸로 센다.
   streakDays: z.number().int(),
   // 날짜별 끼니 수 — 막대 그래프용.
   byDate: z.array(z.object({ date: DateString, count: z.number().int() })),
@@ -985,11 +985,15 @@ export const MealDietAxis = z.object({
   // limit = 넘치면 줄일 것, need = 모자라면 채울 것.
   kind: z.enum(['limit', 'need']),
   verdict: MealDietVerdict,
+  // 모자란 판정(low·slightly_low)인데 기록이 적어 단정하지 않는다 — 영양소 줄의 '기록상 부족'(tentative)과 같은 조건(2026-12-22).
+  // 반찬·과일·우유를 안 적었을 수 있는 사람의 채소·과일·칼슘은 안 먹은 것인지 안 적은 것인지 모른다. 옛 응답에는 없어 기본 false.
+  tentative: z.boolean().default(false),
   // 먹은 양 대비 기준의 배수(1 = 기준) — 하루 양이 이미 기준을 넘거나 채웠으면 그 배수. 판정하지 않았으면 null.
   ratio: z.number().nullable(),
   // 영양으로 본 근거 한 줄('먹은 양에 비해 기준의 약 2배 · 기준을 넘은 날 12일').
   nutrientNote: z.string().nullable(),
-  // 먹은 것으로 본 근거 한 줄('국·찌개·면 32끼 · 라면 5번') — 끼니 단위로 센다.
+  // 먹은 것으로 본 근거 한 줄('국·찌개·면 32끼 · 라면 5번') — 끼니 단위로 센다. 없는 것은 '0번'이 아니라 '기록 없음'이고,
+  // '없음'이라고 답한 날이 있으면 그 날 수('과일 안 먹은 날 10일').
   foodNote: z.string().nullable(),
   // 이 축 아래로 묶는 영양소 줄(rows 의 key, 보이는 차례).
   nutrients: z.array(MealStatsNutrientKey),
@@ -1014,7 +1018,8 @@ export const MealDietSummary = z.object({
       nutrients: z.array(MealStatsNutrientKey),
     })
     .nullable(),
-  // 끼니 단위 횟수 — 그 종류가 하나라도 든 끼니 수(반찬 포함). 국·찌개·면 / 튀김 / 나물·샐러드·김치 / 과일 / 유제품.
+  // 끼니 단위 횟수 — 그 종류가 하나라도 든 끼니 수(반찬 포함). 국·찌개·면 / 튀김 / 채소 반찬(나물·샐러드·김치·생채소, 단무지·피클·
+  // 젓갈은 빼고) / 과일·유제품(기록할 때 묻는 '같이 먹은 것'과 같은 규칙 — 에이드·크림파스타는 아니다).
   counts: z.object({
     meals: z.number().int(),
     soupNoodle: z.number().int(),
@@ -1032,6 +1037,8 @@ export const MealStatsNutrientsResult = z.object({
   days: z.number().int(),
   // 두 끼 이상 기록한 날 — 하루 평균은 이 날들로만 낸다.
   analyzedDays: z.number().int(),
+  // 그중 반찬·우유·과일까지 아는 날(먹었거나 '없음'이라고 답했다) — 영양소 점검과 같은 셈. 옛 응답에는 없어 기본 0(2026-12-22).
+  extrasKnownDays: z.number().int().default(0),
   status: z.enum(['ok', 'insufficient']),
   insufficientReason: z.string().nullable(),
   profile: z.object({

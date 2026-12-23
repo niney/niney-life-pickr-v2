@@ -633,6 +633,30 @@ describe('meal routes (격리 DB)', () => {
     expect((await stats('2000-01-01', '2026-08-22')).statusCode).toBe(400);
   });
 
+  it('연속 기록은 고른 기간 앞까지 이어서 센다 — 기간의 기록일 수는 그 안에서만', async () => {
+    await seedAuthUsers(app, [{ id: 'meal-streak', role: 'USER' }]);
+    const streakAuth = {
+      authorization: `Bearer ${app.jwt.sign({ userId: 'meal-streak', email: 'streak@x.com', role: 'USER' })}`,
+    };
+    const daysAgo = (n: number) =>
+      new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
+    // 어제까지 사흘을 적고(오늘은 아직), 닷새 전은 따로 떨어진 기록이다.
+    await app.prisma.mealEntry.createMany({
+      data: [1, 2, 3, 5].map((n) => ({
+        userId: 'meal-streak',
+        eatenAt: new Date(`${daysAgo(n)}T12:00:00+09:00`),
+        eatenDate: daysAgo(n),
+        slot: 'lunch',
+      })),
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: `${ENTRIES}/stats?from=${daysAgo(1)}&to=${daysAgo(0)}`,
+      headers: streakAuth,
+    });
+    expect(res.json<MealStatsResultType>()).toMatchObject({ recordedDays: 1, totalDays: 2, streakDays: 3 });
+  });
+
   it('하루 끼니 상한(30)을 넘는 생성·날짜 이동은 409, 다른 날은 그대로 저장된다', async () => {
     await seedAuthUsers(app, [{ id: 'meal-cap', role: 'USER' }]);
     const capAuth = {

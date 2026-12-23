@@ -100,11 +100,24 @@ describe('computeMealStats', () => {
   });
 
   it('많이 먹은 음식·겹침 비율·연속 일수', () => {
-    expect(stats.topFoods[0]).toMatchObject({ name: '김치찌개', count: 2, lastEatenDate: '2026-08-21' });
+    // 한 번 먹은 것(공깃밥·된장찌개·토스트)은 '자주 먹은 음식'이 아니다.
+    expect(stats.topFoods).toEqual([{ name: '김치찌개', count: 2, lastEatenDate: '2026-08-21' }]);
     // 주식 등장 5회(김치찌개 2 + 공깃밥·된장찌개·토스트) 중 7일 내 재등장 1회.
     expect(stats.repeatRate).toBeCloseTo(0.2, 3);
     // 8/22·8/21 연속, 8/20 은 비어 있다.
     expect(stats.streakDays).toBe(2);
+  });
+
+  it('연속은 고른 기간과 상관없다 — 기간 앞까지 이어진 기록도 센다', () => {
+    // 기간(8/21~8/22) 앞의 8/18~8/20 도 기록했다.
+    const recorded = ['2026-08-18', '2026-08-19', '2026-08-20', '2026-08-21', '2026-08-22'];
+    const inRange = rows.filter((r) => r.eatenDate >= '2026-08-21');
+    const s = computeMealStats(inRange, '2026-08-21', '2026-08-22', '2026-08-22', [], [], recorded);
+    expect(s.streakDays).toBe(5);
+    // 기간의 기록일 수는 그대로 기간 안에서만.
+    expect([s.recordedDays, s.totalDays]).toEqual([2, 2]);
+    // 지난 기간을 봐도 지금의 연속이다.
+    expect(computeMealStats([], '2026-07-01', '2026-07-31', '2026-08-22', [], [], recorded).streakDays).toBe(5);
   });
 
   it('오늘 기록이 없으면 어제까지의 연속을 센다', () => {
@@ -150,6 +163,17 @@ describe('computeMealStats', () => {
       '2026-08-22',
     );
     expect(s.byDishType[0]).toMatchObject({ key: 'unknown', label: '미분류', count: 1 });
+  });
+
+  it('분류가 비었어도 이름으로 알면 그 버킷 — 카탈로그에 없는 식당 메뉴 이름', () => {
+    const s = computeMealStats(
+      [{ eatenDate: '2026-08-22', slot: 'lunch', mealType: null, items: [item('돼지고기 애호박 고추장찌개'), item('토마토 미트소스 파스타')] }],
+      '2026-08-22',
+      '2026-08-22',
+      '2026-08-22',
+    );
+    expect(s.byDishType.map((b) => b.key).sort()).toEqual(['noodle', 'stew']);
+    expect(s.byMainIngredient.map((b) => b.key).sort()).toEqual(['grain', 'pork']);
   });
 
   it('주식 영양 커버리지가 낮으면 불완전한 하루 평균을 숨기고 근거 비율만 낸다', () => {

@@ -1265,14 +1265,12 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     expect(body.itemCount).toBe(20);
     expect(body.totals.find((t) => t.key === 'kcal')?.amount).toBe(4500);
     expect(body.totals.find((t) => t.key === 'sodium')?.amount).toBe(18050);
-    // 분류 없이 저장된 기록은 미분류 한 묶음 — 몫 100%.
+    // 분류 없이 저장된 기록도 이름으로 아는 묶음에 든다 — 현미밥은 밥, 된장찌개는 찌개.
     expect(body.byDishType.map((g) => [g.key, g.mainCount, g.nutrients.find((n) => n.key === 'kcal')?.share])).toEqual([
-      ['unknown', 20, 1],
+      ['rice', 10, 0.667],
+      ['stew', 10, 0.333],
     ]);
-    expect(body.byDishType[0]?.foods).toEqual([
-      { name: '된장찌개', count: 10 },
-      { name: '현미밥', count: 10 },
-    ]);
+    expect(body.byDishType.map((g) => g.foods)).toEqual([[{ name: '현미밥', count: 10 }], [{ name: '된장찌개', count: 10 }]]);
   });
 
   it('통계 영양소별 하루 평균 라우트 — 로그인 필요, 기간 검사, 같은 기간 영양 탭 점검과 같은 숫자·판정', async () => {

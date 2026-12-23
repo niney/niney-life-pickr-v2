@@ -41,7 +41,7 @@ const row = (key: MealStatsNutrientKeyType, over: Partial<MealStatsNutrientRowTy
   ...over,
 });
 
-const COUNTS: DietCounts = { meals: 43, days: 29, soupNoodle: 32, fried: 8, vegSide: 2, fruit: 0, dairy: 0 };
+const COUNTS: DietCounts = { meals: 43, days: 29, soupNoodle: 32, fried: 8, vegSide: 2, fruit: 0, dairy: 0, noFruitDays: 0, noDairyDays: 0 };
 
 // 실제 계정의 한 달과 같은 모양 — 하루 양은 기준 아래인데 먹은 양 대비로는 짜고, 채소·과일·칼슘이 모자라고, 단백질은 넉넉하다.
 const SALTY: DietSummaryInput = {
@@ -99,6 +99,7 @@ const SALTY: DietSummaryInput = {
     ['thiamin', 2],
   ]),
   judged: true,
+  sparse: false,
   sodiumDaysOver: 12,
   counts: COUNTS,
   totalKcal: 32_562,
@@ -157,6 +158,42 @@ describe('summarizeDiet', () => {
     // 청소년(포화지방 기준 없음)은 지방 비율만 본다.
     const teen = summarizeDiet(withRows(SALTY, { saturatedFat: { energyRange: null } }));
     expect(axisOf(teen, 'fat')).toMatchObject({ verdict: 'slightly_high', ratio: 1.1, nutrientNote: '지방이 열량의 33% (적정 15~30%)' });
+    // 반올림하면 한계와 같아지는 만큼만 넘었으면 소수 첫째까지 — '7% (7% 미만 권장)'인데 '조금 많음'으로 보이지 않게.
+    const edge = summarizeDiet(withRows(SALTY, { fat: { energyShare: 0.28 }, saturatedFat: { energyShare: 0.073 } }));
+    expect(axisOf(edge, 'fat')).toMatchObject({ verdict: 'slightly_high', nutrientNote: '포화지방이 열량의 7.3% (7% 미만 권장)' });
+  });
+
+  it("기록이 적으면(sparse) 모자란 축은 단정하지 않는다 — 결론은 '기록상 모자라요', 먼저 하나만은 안 적은 것부터", () => {
+    const s = summarizeDiet({ ...SALTY, sparse: true });
+    expect(s.axes.map((a) => [a.key, a.verdict, a.tentative])).toEqual([
+      ['salt', 'high', false],
+      ['fat', 'slightly_high', false],
+      ['produce', 'low', true],
+      ['calcium', 'low', true],
+      ['protein', 'ok', false],
+    ]);
+    expect(s.headline).toBe('먹는 양에 비해 짠 편이고, 채소·과일·칼슘은 기록상 모자라요.');
+    // 넘친 축이 없으면 모자란 축이 먼저 하나만 — 안 적은 것인지부터 묻는다.
+    const calm = summarizeDiet({
+      ...withRows(SALTY, { fat: { energyShare: 0.25 }, saturatedFat: { energyShare: 0.05 } }),
+      ratios: new Map([...SALTY.ratios, ['sodium', 0.8]]),
+      sodiumDaysOver: 0,
+      sparse: true,
+    });
+    expect(calm.headline).toBe('채소·과일·칼슘은 기록상 모자라요.');
+    expect(calm.focus?.text).toBe('먹고도 안 적은 우유·요거트가 있으면 함께 적어 주세요. 안 먹었다면 하루 한 번 곁들이면 칼슘이 가장 쉽게 채워져요.');
+    // 기록이 넉넉하면 예전처럼 단정한다.
+    expect(summarizeDiet(SALTY).axes.every((a) => !a.tentative)).toBe(true);
+  });
+
+  it("먹은 것 근거 — 적힌 것이 없으면 '기록 없음', '없음'이라고 답한 날이 있으면 안 먹은 날 수", () => {
+    const notes = (counts: Partial<DietCounts>) => {
+      const s = summarizeDiet({ ...SALTY, counts: { ...COUNTS, ...counts } });
+      return [axisOf(s, 'produce').foodNote, axisOf(s, 'calcium').foodNote];
+    };
+    expect(notes({ vegSide: 0 })).toEqual(['채소 반찬·과일 기록 없음', '유제품 기록 없음']);
+    expect(notes({ vegSide: 0, noFruitDays: 10, noDairyDays: 9 })).toEqual(['채소 반찬 기록 없음 · 과일 안 먹은 날 10일', '유제품 안 먹은 날 9일']);
+    expect(notes({ vegSide: 4, fruit: 2, dairy: 3, noFruitDays: 10 })).toEqual(['채소 반찬 4끼 · 과일 2번', '유제품 3번']);
   });
 
   it('채소·과일 — 다섯 영양소의 배수(1 에서 자름) 평균, 근거는 가장 낮은 둘과 채소 반찬·과일 횟수', () => {
@@ -167,7 +204,7 @@ describe('summarizeDiet', () => {
       verdict: 'low',
       ratio: 0.64,
       nutrientNote: '비타민 C 37% · 비타민 A 38% (먹은 양 대비)',
-      foodNote: '채소 반찬 2끼 · 과일 0번',
+      foodNote: '채소 반찬 2끼 · 과일 기록 없음',
       nutrients: ['vitaminA', 'vitaminC', 'folate', 'potassium', 'fiber'],
     });
   });
@@ -178,7 +215,7 @@ describe('summarizeDiet', () => {
       verdict: 'low',
       ratio: 0.59,
       nutrientNote: '먹은 양 대비 기준의 59%',
-      foodNote: '유제품 0번',
+      foodNote: '유제품 기록 없음',
       nutrients: ['calcium', 'vitaminD'],
     });
     expect(axisOf(s, 'protein')).toMatchObject({

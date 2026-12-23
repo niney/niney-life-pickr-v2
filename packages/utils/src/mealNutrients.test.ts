@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MEAL_NUTRIENT_STATUS_LABEL,
+  energyShareText,
   MEAL_NUTRIENT_STATUS_ORDER,
   formatNutrientAmount,
   mealNutrientDisplayStatus,
@@ -46,6 +47,19 @@ describe('mealNutrientProfileLabel', () => {
     expect(mealNutrientProfileLabel({ sex: null, ageGroup: '30-49', basis: 'default' })).toBe(
       '30-49세 성인 기준',
     );
+  });
+});
+
+describe('energyShareText', () => {
+  it('정수 % — 한계를 넘었는데 반올림하면 한계와 같아 보일 때만 소수 첫째까지', () => {
+    expect(energyShareText(0.073, 0.07)).toBe('7.3%');
+    expect(energyShareText(0.304, 0.3)).toBe('30.4%');
+    expect(energyShareText(0.082, 0.07)).toBe('8%');
+    // 한계 아래면 그대로, 한계를 모르면 정수.
+    expect(energyShareText(0.068, 0.07)).toBe('7%');
+    expect(energyShareText(0.07, 0.07)).toBe('7%');
+    expect(energyShareText(0.538)).toBe('54%');
+    expect(energyShareText(0.073, null)).toBe('7%');
   });
 });
 

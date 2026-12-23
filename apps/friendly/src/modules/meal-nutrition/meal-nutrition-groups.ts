@@ -6,6 +6,7 @@ import type {
   MealStatsNutritionResultType,
 } from '@repo/api-contract';
 import { FOOD_CUISINE_LABEL, FOOD_DISH_TYPE_LABEL, FOOD_MAIN_INGREDIENT_LABEL } from '@repo/utils';
+import { mealItemClass } from '../meal/meal-item-class.js';
 import type { KdriNutrient } from './kdri.js';
 import { NUTRIENT_DEFS } from './meal-nutrition.defs.js';
 import {
@@ -155,10 +156,12 @@ export const groupMealNutrition = (input: GroupInput): MealStatsNutritionResultT
   };
 
   for (const it of input.items) {
+    // 분류가 빈 음식은 이름으로 짐작한다 — 통계 막대의 끼니 수(meal-stats)와 같은 규칙.
+    const cls = mealItemClass(it);
     const keys: Record<Axis, string> = {
-      dishType: it.dishType ?? UNKNOWN,
-      mainIngredient: it.mainIngredient ?? UNKNOWN,
-      cuisine: it.cuisine ?? UNKNOWN,
+      dishType: cls.dishType ?? UNKNOWN,
+      mainIngredient: cls.mainIngredient ?? UNKNOWN,
+      cuisine: cls.cuisine ?? UNKNOWN,
     };
     const accs = (Object.keys(groups) as Axis[]).map((axis) => {
       const map = groups[axis];

@@ -27181,6 +27181,10 @@
                     "analyzedDays": {
                       "type": "integer"
                     },
+                    "extrasKnownDays": {
+                      "type": "integer",
+                      "default": 0
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -27510,6 +27514,10 @@
                                   "low",
                                   "unknown"
                                 ]
+                              },
+                              "tentative": {
+                                "type": "boolean",
+                                "default": false
                               },
                               "ratio": {
                                 "type": "number",

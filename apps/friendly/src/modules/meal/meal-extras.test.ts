@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extrasKnownDates,
   mealExtraDefaultNames,
+  noExtrasDates,
   noExtrasToJson,
   parseNoExtras,
   pickMealExtraChoices,
@@ -118,5 +119,21 @@ describe("'없음' 답 저장값", () => {
       { eatenDate: '2026-12-22', noExtrasJson: null, items: noodle },
     ]);
     expect([...known]).toEqual(['2026-12-20']);
+  });
+
+  it("우유·과일을 '없음'이라고 답한 날 — 같은 날 다른 끼니에 먹었으면 빼고, 반찬은 날마다가 아니라 세지 않는다", () => {
+    const soup = [{ name: '미역국', dishType: 'soup', mainIngredient: null, isMain: true, source: 'manual' }];
+    const fruit = [{ name: '귤', dishType: 'other', mainIngredient: 'fruit', isMain: false, source: 'manual' }];
+    const none = noExtrasDates([
+      { eatenDate: '2026-12-20', noExtrasJson: '["side","dairy","fruit"]', items: soup },
+      // 점심에 '과일 없음'이라고 답하고 저녁에 귤을 먹었다.
+      { eatenDate: '2026-12-21', noExtrasJson: '["dairy","fruit"]', items: soup },
+      { eatenDate: '2026-12-21', noExtrasJson: null, items: fruit },
+      { eatenDate: '2026-12-22', noExtrasJson: null, items: soup },
+    ]);
+    expect([...none].map(([kind, dates]) => [kind, [...dates]])).toEqual([
+      ['dairy', ['2026-12-20', '2026-12-21']],
+      ['fruit', ['2026-12-20']],
+    ]);
   });
 });

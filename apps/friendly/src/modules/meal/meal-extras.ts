@@ -1,5 +1,6 @@
 import type { FrequentMealItemType, MealExtraKindType } from '@repo/api-contract';
 import {
+  MEAL_DAY_EXTRA_KINDS,
   MEAL_EXTRA_KINDS,
   isExtrasKnownDay,
   isMealTableFood,
@@ -97,15 +98,37 @@ export const parseNoExtras = (json: string | null | undefined): MealExtraKindTyp
 export const noExtrasToJson = (kinds: readonly MealExtraKindType[]): string | null =>
   kinds.length > 0 ? JSON.stringify(kinds) : null;
 
-/** 곁들인 것까지 다 아는 날 — 영양소 점검·통계가 기록이 적은지 판단할 때 쓴다. */
-export const extrasKnownDates = (
-  entries: ReadonlyArray<{ eatenDate: string; noExtrasJson: string | null; items: readonly MealExtraFood[] }>,
-): Set<string> => {
+type ExtrasRow = { eatenDate: string; noExtrasJson: string | null; items: readonly MealExtraFood[] };
+
+const extrasByDate = (entries: readonly ExtrasRow[]): Map<string, MealExtrasEntry[]> => {
   const byDate = new Map<string, MealExtrasEntry[]>();
   for (const e of entries) {
     const list = byDate.get(e.eatenDate) ?? [];
     list.push({ items: e.items, noExtras: parseNoExtras(e.noExtrasJson) });
     byDate.set(e.eatenDate, list);
   }
-  return new Set([...byDate].filter(([, list]) => isExtrasKnownDay(list)).map(([date]) => date));
+  return byDate;
+};
+
+/** 곁들인 것까지 다 아는 날 — 영양소 점검·통계가 기록이 적은지 판단할 때 쓴다. */
+export const extrasKnownDates = (entries: readonly ExtrasRow[]): Set<string> =>
+  new Set([...extrasByDate(entries)].filter(([, list]) => isExtrasKnownDay(list)).map(([date]) => date));
+
+/** 우유·과일을 '없음'이라고 답했고 그날 기록에도 없는 날 — 통계 한눈에의 '과일 안 먹은 날 N일'. */
+export const noExtrasDates = (entries: readonly ExtrasRow[]): Map<MealExtraKindType, Set<string>> => {
+  const days = [...extrasByDate(entries)];
+  return new Map(
+    MEAL_DAY_EXTRA_KINDS.map((kind) => [
+      kind,
+      new Set(
+        days
+          .filter(
+            ([, list]) =>
+              list.some((e) => e.noExtras.includes(kind)) &&
+              !list.some((e) => e.items.some((it) => mealExtraKindOf(it) === kind)),
+          )
+          .map(([date]) => date),
+      ),
+    ]),
+  );
 };

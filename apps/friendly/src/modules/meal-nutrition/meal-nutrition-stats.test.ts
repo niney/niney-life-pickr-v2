@@ -329,6 +329,57 @@ describe('statsMealNutrients', () => {
     expect(r.summary.axes.flatMap((a) => a.nutrients).every((k) => keys.has(k))).toBe(true);
   });
 
+  it('한눈에의 횟수 — 에이드는 과일이 아니고 단무지는 채소 반찬이 아니다, 분류가 빈 이름은 이름으로 짐작한다', () => {
+    const side = (eatenDate: string, slot: 'l' | 'd', name: string, dishType: string | null, mainIngredient: string | null): AnalysisItem => ({
+      eatenDate,
+      entryId: `${eatenDate}-${slot}`,
+      name,
+      foodId: null,
+      dishType,
+      mainIngredient,
+      isMain: false,
+      kcal: null,
+      proteinG: null,
+      sodiumMg: null,
+    });
+    const r = run([
+      ...ITEMS.map((it) => ({ ...it, dishType: 'rice' })),
+      side('2026-11-01', 'l', '자몽에이드', 'beverage', 'fruit'),
+      side('2026-11-01', 'd', '크림파스타', 'stir_fry', 'dairy'),
+      side('2026-11-02', 'l', '단무지', 'kimchi', 'vegetable'),
+      side('2026-11-02', 'd', '귤', 'other', 'fruit'),
+      side('2026-11-03', 'l', '상추쌈', 'other', 'vegetable'),
+      // 카탈로그에 없어 분류 없이 저장된 이름.
+      side('2026-11-03', 'd', '돼지고기 애호박 고추장찌개', null, null),
+      side('2026-11-04', 'l', '부라타치즈 샌드위치', null, null),
+    ]);
+    expect(r.summary.counts).toEqual({ meals: 9, soupNoodle: 1, fried: 0, vegSide: 1, fruit: 1, dairy: 0 });
+  });
+
+  it("한눈에 — 기록 열량이 적으면 채소·과일·칼슘을 단정하지 않고, 우유·과일까지 답한 날이 대부분이면 단정한다", () => {
+    const days = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04'];
+    const stats = (known: string[]) =>
+      statsMealNutrients({
+        items: ITEMS,
+        rowsById: ROWS,
+        // 필요량 2,500kcal — 하루 1,200kcal 은 그 60% 아래다.
+        profile: profileFrom('male', 1985, TO),
+        from: FROM,
+        to: TO,
+        extrasKnownDates: new Set(known),
+        noExtrasDates: new Map([['dairy', new Set(known)]]),
+      });
+    const calcium = (r: ReturnType<typeof stats>) => r.summary.axes.find((a) => a.key === 'calcium')!;
+    const unsure = stats([]);
+    expect(rowOf(unsure, 'calcium')).toMatchObject({ status: 'low', tentative: true });
+    expect(calcium(unsure)).toMatchObject({ verdict: 'low', tentative: true, foodNote: '유제품 기록 없음' });
+    expect([unsure.extrasKnownDays, unsure.summary.headline]).toEqual([0, expect.stringContaining('칼슘은 기록상 모자라요')]);
+    const sure = stats(days.slice(0, 3));
+    expect(rowOf(sure, 'calcium')).toMatchObject({ status: 'low', tentative: false });
+    expect(calcium(sure)).toMatchObject({ verdict: 'low', tentative: false, foodNote: '유제품 안 먹은 날 3일' });
+    expect([sure.extrasKnownDays, sure.summary.headline]).toEqual([3, expect.stringContaining('칼슘 쪽이 모자라요')]);
+  });
+
   it('한눈에 — 판정이 보류된 기간에는 축도 보류하고 한 줄 결론을 내지 않는다', () => {
     const r = run(ITEMS.filter((it) => it.eatenDate !== '2026-11-04'));
     expect(r.status).toBe('insufficient');
