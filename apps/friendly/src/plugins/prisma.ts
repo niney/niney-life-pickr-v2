@@ -20,6 +20,13 @@ export const withSqlitePoolParams = (url: string | undefined): string | undefine
   return `${base}?${params.toString()}`;
 };
 
+// Prisma 엔진 스레드 수. 기본은 코어 수(운영 4)인데, SQLite 잠금을 기다리는 쿼리는 스레드를 붙잡고 있다.
+// 쓰기 넷이 기다리면 잠금을 쥔 여러 단계 트랜잭션($transaction(async tx …))이 다음 단계·커밋을 돌릴 스레드가 없어
+// socket_timeout 30초까지 읽기도 함께 멈춘다(2026-12-23 운영에서 97초). 연결 수(12)보다 많으면 늘 남는 스레드가 있다.
+// 엔진이 처음 연결될 때 한 번 읽으므로 그 전에 넣는다. 그래도 여러 건을 저장할 땐 Promise.all 로 따로 쓰지 말고
+// $transaction([...]) 로 묶어 차례로 쓴다 — 잠금 다툼 자체가 준다(review-search.lock.test.ts).
+const ENGINE_THREADS = '16';
+
 // 플래너 통계 유지 — 통계(sqlite_stat1)가 없으면 저선택도 인덱스를 골라 집값 지도 등이 10~30배 느렸다(X-2).
 // 0x10002 = 필요한 테이블만 ANALYZE(통계가 없거나 크게 바뀐 테이블) + 표본 한도(2000행) 없이 — 기본 한도는
 // 단일값 열(kind)을 잘못 추정해 효과가 없었다. 통계가 맞으면 100ms 안팎의 no-op 이다. 첫 통계는 배포 때
@@ -28,6 +35,7 @@ const OPTIMIZE_CRON = '30 4 * * *';
 
 export default fp(
   async (app) => {
+    process.env.TOKIO_WORKER_THREADS ??= ENGINE_THREADS;
     const prisma = new PrismaClient({
       datasourceUrl: withSqlitePoolParams(process.env.DATABASE_URL),
       log: app.log.level === 'debug' ? ['warn', 'error'] : ['error'],

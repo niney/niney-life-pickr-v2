@@ -179,6 +179,16 @@ export class ReviewSearchService {
     private readonly deps: { cache?: AdapterCache } = {},
   ) {}
 
+  // enrich 저장은 식당이 여럿이어도 한 번에 한 묶음만. 동시에 쓰면 SQLite 잠금을 기다리는 쓰기가 Prisma 엔진 스레드를
+  // 모두 붙잡아, 요약·군집 저장이 커밋하지 못하고 DB 전체가 30초씩 멈춘다(plugins/prisma.ts ENGINE_THREADS 주석).
+  // LLM·임베딩 호출은 그대로 동시에 돈다. 앞 묶음이 실패해도 뒤는 이어서 저장한다.
+  private lastPersist: Promise<unknown> = Promise.resolve();
+  private persistInOrder<T>(write: () => Promise<T>): Promise<T> {
+    const current = this.lastPersist.then(write);
+    this.lastPersist = current.catch(() => undefined);
+    return current;
+  }
+
   // 리뷰가 있는 식당 — 리뷰 많은 순. 드롭다운용.
   async listRestaurants(): Promise<Array<{ id: string; name: string; reviewCount: number }>> {
     const rows = await this.prisma.restaurant.findMany({
@@ -231,8 +241,8 @@ export class ReviewSearchService {
       // 2) (문맥+본문) 임베딩.
       const texts = batch.map((b, j) => `${meta[j]?.context ?? ''} ${b.body}`.trim());
       const vecs = await this.embed(texts);
-      // 3) persist.
-      await Promise.all(
+      // 3) persist — 묶음을 트랜잭션 하나로, 묶음끼리는 차례로.
+      await this.persistInOrder(() => this.prisma.$transaction(
         batch.map((b, j) =>
           this.prisma.reviewSummary.update({
             where: { id: b.id },
@@ -244,7 +254,7 @@ export class ReviewSearchService {
             },
           }),
         ),
-      );
+      ));
       enriched += batch.length;
       onProgress?.(enriched, targets.length); // 배치 완료마다 진행률 보고(SSE/상태용)
     };

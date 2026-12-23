@@ -467,6 +467,10 @@ pm2 save
 SQLite PRAGMA 는 실행한 연결에만 걸리므로 busy_timeout 을 PRAGMA 로 주면 풀의 첫 연결만 30초를 기다리고 나머지는 5초에
 `database is locked` 로 실패했다. 쓰기 트랜잭션은 DB 전체 쓰기 락이라 본문에서 외부 호출·긴 계산을 하지 않는다.
 
+같은 곳에서 Prisma 엔진 스레드를 16개로 늘린다(`TOKIO_WORKER_THREADS`, 이미 있으면 그대로). 기본은 코어 수(운영 4)인데 잠금을
+기다리는 쿼리가 스레드를 붙잡아, 쓰기 여럿과 여러 단계 트랜잭션이 겹치면 읽기까지 30초씩 멈췄다(2026-12-23 97초). 확인:
+`P=$(pgrep -f friendly/dist/server.js); cat /proc/$P/task/*/comm | grep -c tokio` → 16.
+
 ### Cloudflare·nginx (성능 2차 권장)
 
 - **공개 JSON 캐시**: 공개 맛집 목록·랭킹(30초)·상세류(60초)·여행·집값 상태 등 사용자 무관 GET 은 `Cache-Control: public`
