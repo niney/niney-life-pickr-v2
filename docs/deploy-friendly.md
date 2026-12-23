@@ -90,6 +90,27 @@ pnpm --filter friendly backfill:meal-nutrition --estimate           # 열량이 
 pm2 reload friendly                                                 # 어휘·제안 후보 메모 캐시 비우기
 ```
 
+**밀린 영양 적재를 한 번에(2026-12-22)** — 2026-12-22 운영 사본에는 아래 항목들의 적재가 들어 있지 않았다(해장국 철 6.83mg, 치킨 342kcal,
+영양 기준 음식 43개). 그래서 통계의 철·비타민 B1·B2 가 '충분'으로 부풀어 있었다 — 같은 사본에서 이 순서를 돌리니 한 달 철 106 → 67%, B1 133 →
+82%, B2 101 → 96%. **배포가 먼저다**: 업체를 모르는 '소세지'가 피자 값을 받던 버그를 고친 판이어야 한다(그 전 판으로 아래 재계산을 돌리면 소세지
+기록 두 건이 72·43kcal 가 아니라 641·384kcal 가 된다). 파일 네 개(`mfds-nutrition.csv`·`mfds-nutrition-15100065.csv`·엑셀 2개)가
+`data/open/food/` 에 있는지 먼저 보고, DB 를 백업한다(아래 'SQLite 백업').
+
+```bash
+./deploy.sh 4
+pnpm --filter friendly load:food-catalog --source=nutrition --refresh-nutrients --backfill-nutrition
+pnpm --filter friendly load:food-catalog --source=raw
+pnpm --filter friendly load:food-catalog --source=curated
+pnpm --filter friendly link:food-nutrients --llm
+pnpm --filter friendly backfill:meal-nutrition --refresh --name=치킨,닭갈비,북엇국,참치김밥,칠리새우,양념치킨,등심돈가스,소세지,소시지 --dry-run   # 보고 나서 --dry-run 을 뺀다
+pnpm --filter friendly backfill:meal-nutrition --estimate   # 열량이 빈 기록(AI·웹에 묻는다)
+pm2 reload friendly
+```
+
+확인: `SELECT json_extract(nutrientsPer100gJson,'$.ironMg') FROM food_items WHERE name='해장국'` 이 2.03, `SELECT servingG, kcalPer100g FROM
+food_items WHERE name='치킨'` 이 `300.0|301.0`, `SELECT kcal FROM meal_items WHERE name='소세지'` 가 72·43. 앞의 적재 셋은 로컬에서 모두 30초
+안에 끝난다.
+
 - 영양성분은 **파일이 기본**이고 `DATA_GO_KR_API_KEY`(data.go.kr 15100070)는 선택이다 — 같은 데이터를
   쿼터 써 가며 받을 뿐이다. 레시피만 `FOOD_RECIPE_API_KEY`(식품안전나라)가 필요하다.
 - **영양소 점검(마그네슘·아연·엽산·원재료 영양소)** 은 엑셀 2개가 더 있어야 한다 — `YYYYMMDD_음식DB_*.xlsx`(K-FIND 음식 DB)와
