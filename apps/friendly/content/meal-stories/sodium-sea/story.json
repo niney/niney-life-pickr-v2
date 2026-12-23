@@ -1,0 +1,101 @@
+{
+  "slug": "sodium-sea",
+  "status": "published",
+  "title": "나트륨 바다",
+  "summary": "음식은 한 그릇에 든 나트륨만큼 깊은 곳에 살아요. 수면의 현미밥부터 바닥의 우동까지, 하루 기준선을 지나 내려가 봐요.",
+  "topic": { "nutrient": "sodium", "direction": "reduce" },
+  "look": "sea",
+  "publishedAt": "2026-12-23",
+  "reviewedAt": "2026-12-23",
+  "poster": "poster-201c0786.jpg",
+  "sources": [],
+  "foods": [
+    { "id": "rice", "label": "현미밥", "ref": { "db": "dish", "code": "D101-050000000-0001" } },
+    { "id": "salad", "label": "채소 샐러드", "ref": { "db": "dish", "code": "D114-640320000-0001" } },
+    { "id": "mackerel", "label": "고등어구이", "ref": { "db": "dish", "code": "D108-357110000-0001" } },
+    { "id": "steamed-egg", "label": "달걀찜", "ref": { "db": "dish", "code": "D107-317120000-0001" } },
+    { "id": "gimbap", "label": "김밥", "ref": { "db": "dish", "code": "D101-007000000-0001" } },
+    { "id": "dumpling", "label": "군만두", "ref": { "db": "dish", "code": "D103-150030000-0001" } },
+    { "id": "pizza", "label": "페퍼로니 피자", "ref": { "db": "dish", "code": "D302-120410000-0001" } },
+    { "id": "bibimbap", "label": "비빔밥", "ref": { "db": "dish", "code": "D101-018000000-0001" } },
+    { "id": "perilla-noodle", "label": "들깨칼국수", "ref": { "db": "dish", "code": "D303-174120000-0001" } },
+    { "id": "galbitang", "label": "갈비탕", "ref": { "db": "dish", "code": "D105-199000000-0001" } },
+    { "id": "sundaeguk", "label": "순대국", "ref": { "db": "dish", "code": "D305-234000000-0001" } },
+    { "id": "ramen", "label": "라면", "ref": { "db": "dish", "code": "D103-148000000-0001" } },
+    { "id": "pho", "label": "쌀국수", "ref": { "db": "dish", "code": "D303-162000000-0001" } },
+    { "id": "kimchi-jjigae", "label": "김치찌개", "ref": { "db": "dish", "code": "D306-266000000-0001" } },
+    { "id": "jajangmyeon", "label": "자장면", "ref": { "db": "dish", "code": "D303-168000000-0001" } },
+    { "id": "kimchi-ramen", "label": "김치라면", "ref": { "db": "dish", "code": "D303-148050000-0001" } },
+    { "id": "jjamppong", "label": "삼선짬뽕", "ref": { "db": "dish", "code": "D303-172310000-0001" } },
+    { "id": "kimchi-udon", "label": "김치우동", "ref": { "db": "dish", "code": "D303-164050000-0001" } },
+    { "id": "haejangguk", "label": "뼈다귀해장국", "ref": { "db": "dish", "code": "D305-256210000-0001" } },
+    { "id": "naengmyeon", "label": "열무냉면", "ref": { "db": "dish", "code": "D303-144360000-0001" } },
+    { "id": "udon", "label": "중식 우동", "ref": { "db": "dish", "code": "D303-164430000-0001" } }
+  ],
+  "scenes": [
+    {
+      "type": "cover",
+      "kicker": "깊이로 보는 나트륨",
+      "title": "나트륨 바다",
+      "subtitle": "음식은 한 그릇에 든 나트륨만큼 깊은 곳에 살아요"
+    },
+    {
+      "type": "dive",
+      "title": "한 그릇에 든 나트륨의 깊이",
+      "basis": "식당·집 음식 한 그릇",
+      "each": "한 그릇",
+      "limit": { "label": "하루 기준", "value": { "kdri": "sodium" } },
+      "items": [
+        { "id": "rice", "label": "현미밥", "sub": "집 한 공기", "creature": "rice", "value": { "dish": "rice", "nutrient": "sodiumMg" } },
+        { "id": "salad", "label": "채소 샐러드", "sub": "집 한 접시", "creature": "salad", "value": { "dish": "salad", "nutrient": "sodiumMg" } },
+        { "id": "mackerel", "label": "고등어구이", "sub": "집 한 접시", "creature": "grilledfish", "value": { "dish": "mackerel", "nutrient": "sodiumMg" } },
+        { "id": "steamed-egg", "label": "달걀찜", "sub": "집 한 그릇", "creature": "steamedegg", "value": { "dish": "steamed-egg", "nutrient": "sodiumMg" } },
+        { "id": "gimbap", "label": "김밥", "sub": "집 한 접시", "creature": "gimbap", "value": { "dish": "gimbap", "nutrient": "sodiumMg" } },
+        { "id": "dumpling", "label": "군만두", "sub": "집 한 접시", "creature": "dumpling", "value": { "dish": "dumpling", "nutrient": "sodiumMg" } },
+        { "id": "pizza", "label": "페퍼로니 피자", "sub": "식당", "creature": "pizza", "value": { "dish": "pizza", "nutrient": "sodiumMg" } },
+        { "id": "bibimbap", "label": "비빔밥", "sub": "집 한 그릇", "creature": "bibimbap", "value": { "dish": "bibimbap", "nutrient": "sodiumMg" } },
+        { "id": "perilla-noodle", "label": "들깨칼국수", "sub": "식당 한 그릇", "creature": "perillanoodle", "value": { "dish": "perilla-noodle", "nutrient": "sodiumMg" } },
+        { "id": "galbitang", "label": "갈비탕", "sub": "집 한 그릇", "creature": "galbitang", "value": { "dish": "galbitang", "nutrient": "sodiumMg" } },
+        { "id": "sundaeguk", "label": "순대국", "sub": "식당 한 그릇", "creature": "sundaeguk", "value": { "dish": "sundaeguk", "nutrient": "sodiumMg" } },
+        { "id": "ramen", "label": "라면", "sub": "집 한 그릇", "creature": "ramen", "value": { "dish": "ramen", "nutrient": "sodiumMg" } },
+        { "id": "pho", "label": "쌀국수", "sub": "식당 한 그릇", "creature": "pho", "value": { "dish": "pho", "nutrient": "sodiumMg" } },
+        { "id": "kimchi-jjigae", "label": "김치찌개", "sub": "식당 한 그릇", "creature": "kimchijjigae", "value": { "dish": "kimchi-jjigae", "nutrient": "sodiumMg" } },
+        { "id": "jajangmyeon", "label": "자장면", "sub": "식당 한 그릇", "creature": "jajangmyeon", "value": { "dish": "jajangmyeon", "nutrient": "sodiumMg" } },
+        { "id": "kimchi-ramen", "label": "김치라면", "sub": "식당 한 그릇", "creature": "kimchiramen", "value": { "dish": "kimchi-ramen", "nutrient": "sodiumMg" } },
+        { "id": "jjamppong", "label": "삼선짬뽕", "sub": "식당 한 그릇", "creature": "jjamppong", "value": { "dish": "jjamppong", "nutrient": "sodiumMg" } },
+        { "id": "kimchi-udon", "label": "김치우동", "sub": "식당 한 그릇", "creature": "kimchiudon", "value": { "dish": "kimchi-udon", "nutrient": "sodiumMg" } },
+        { "id": "haejangguk", "label": "뼈다귀해장국", "sub": "식당 한 그릇", "creature": "haejangguk", "value": { "dish": "haejangguk", "nutrient": "sodiumMg" } },
+        { "id": "naengmyeon", "label": "열무냉면", "sub": "식당 한 그릇", "creature": "naengmyeon", "value": { "dish": "naengmyeon", "nutrient": "sodiumMg" } },
+        { "id": "udon", "label": "중식 우동", "sub": "식당 한 그릇", "creature": "udon", "value": { "dish": "udon", "nutrient": "sodiumMg" } }
+      ],
+      "zones": [
+        { "before": "steamed-egg", "label": "햇빛이 드는 바다", "text": "밥과 채소, 구운 생선이 살아요" },
+        { "before": "kimchi-jjigae", "label": "어스름한 바다", "text": "국물과 면이 모여 살아요" }
+      ],
+      "swaps": [
+        { "from": "udon", "to": "pho" },
+        { "from": "haejangguk", "to": "sundaeguk" },
+        { "from": "jjamppong", "to": "perilla-noodle" }
+      ],
+      "my": "sodium",
+      "census": "eatout",
+      "note": "식약처가 식당과 집 음식을 모아 분석한 값이에요. 국물까지 다 먹었을 때이고, 가게와 양에 따라 달라요."
+    },
+    {
+      "type": "list",
+      "title": "얕은 곳에서 먹는 요령",
+      "items": [
+        { "title": "국물은 남기기", "text": "국물에 녹은 나트륨은 남긴 만큼 덜 먹어요" },
+        { "title": "큰 그릇은 나눠 먹기", "text": "같은 음식도 양이 많을수록 깊어져요" },
+        { "title": "소스와 양념장은 따로", "text": "덜어 놓고 맛을 보며 조금씩 더해요" },
+        { "title": "김치와 단무지는 조금만", "text": "짠 반찬을 곁들인 만큼 더 내려가요" }
+      ]
+    },
+    {
+      "type": "outro",
+      "title": "오늘 한 그릇은 어디쯤일까요",
+      "text": "먹은 메뉴를 기록해 두면 내 하루 평균이 잠수함이 되어 이 바다에 떠요.",
+      "actions": ["log", "stats", "share"]
+    }
+  ]
+}

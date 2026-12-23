@@ -1,0 +1,390 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "rice": {
+      "per100": {
+        "kcal": 172,
+        "carbG": 38.9,
+        "proteinG": 3.1,
+        "fatG": 0.47,
+        "sugarG": 0,
+        "fiberG": 2,
+        "sodiumMg": 2,
+        "potassiumMg": 41,
+        "calciumMg": 5,
+        "vitaminCMg": 0.8
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D101-050000000-0001 '현미밥' · 가정식(분석 함량) · 한 그릇 230g",
+      "source": "mfds-dish",
+      "servingG": 230
+    },
+    "salad": {
+      "per100": {
+        "kcal": 145,
+        "carbG": 5.1,
+        "proteinG": 1.16,
+        "fatG": 13.35,
+        "sugarG": 4.72,
+        "fiberG": 1.7,
+        "sodiumMg": 74,
+        "potassiumMg": 219,
+        "calciumMg": 23,
+        "vitaminCMg": 0.8
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D114-640320000-0001 '샐러드_채소' · 가정식(분석 함량) · 한 그릇 160g",
+      "source": "mfds-dish",
+      "servingG": 160
+    },
+    "mackerel": {
+      "per100": {
+        "kcal": 340,
+        "carbG": 3.79,
+        "proteinG": 23.38,
+        "fatG": 25.69,
+        "sugarG": 0,
+        "fiberG": 2.4,
+        "sodiumMg": 126,
+        "potassiumMg": 330,
+        "calciumMg": 102,
+        "vitaminCMg": 2.41
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D108-357110000-0001 '고등어구이_석쇠' · 가정식(분석 함량) · 한 그릇 200g",
+      "source": "mfds-dish",
+      "servingG": 200
+    },
+    "steamed-egg": {
+      "per100": {
+        "kcal": 58,
+        "carbG": 0.47,
+        "proteinG": 4.98,
+        "fatG": 4.04,
+        "sugarG": 0,
+        "fiberG": 0.1,
+        "sodiumMg": 247,
+        "potassiumMg": 56,
+        "calciumMg": 25,
+        "vitaminCMg": 0.21
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D107-317120000-0001 '달걀찜_새우젓' · 가정식(분석 함량) · 한 그릇 200g",
+      "source": "mfds-dish",
+      "servingG": 200
+    },
+    "gimbap": {
+      "per100": {
+        "kcal": 140,
+        "carbG": 19.98,
+        "proteinG": 4.84,
+        "fatG": 4.55,
+        "sugarG": 0,
+        "fiberG": 1.4,
+        "sodiumMg": 307,
+        "potassiumMg": 118,
+        "calciumMg": 36,
+        "vitaminCMg": 3.76
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D101-007000000-0001 '김밥' · 가정식(분석 함량) · 한 그릇 230g",
+      "source": "mfds-dish",
+      "servingG": 230
+    },
+    "dumpling": {
+      "per100": {
+        "kcal": 234,
+        "carbG": 25.57,
+        "proteinG": 7.03,
+        "fatG": 11.5,
+        "sugarG": 2.77,
+        "fiberG": 3.5,
+        "sodiumMg": 385,
+        "potassiumMg": 214,
+        "calciumMg": 41,
+        "vitaminCMg": 4.7
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-150030000-0001 '만두_군만두' · 가정식(분석 함량) · 한 그릇 220g",
+      "source": "mfds-dish",
+      "servingG": 220
+    },
+    "pizza": {
+      "per100": {
+        "kcal": 266,
+        "carbG": 35.15,
+        "proteinG": 14.7,
+        "fatG": 7.4,
+        "sugarG": 3.75,
+        "fiberG": 2.8,
+        "sodiumMg": 473,
+        "potassiumMg": 152,
+        "calciumMg": 269,
+        "vitaminCMg": 1.6
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D302-120410000-0001 '피자_페퍼로니피자' · 외식(분석함량) · 한 그릇 200g",
+      "source": "mfds-dish",
+      "servingG": 200
+    },
+    "bibimbap": {
+      "per100": {
+        "kcal": 142,
+        "carbG": 18.84,
+        "proteinG": 6.86,
+        "fatG": 4.32,
+        "sugarG": 0.05,
+        "fiberG": 2,
+        "sodiumMg": 232,
+        "potassiumMg": 180,
+        "calciumMg": 31,
+        "vitaminCMg": 2.02
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D101-018000000-0001 '비빔밥' · 가정식(분석 함량) · 한 그릇 450g",
+      "source": "mfds-dish",
+      "servingG": 450
+    },
+    "perilla-noodle": {
+      "per100": {
+        "kcal": 76,
+        "carbG": 9.97,
+        "proteinG": 2.93,
+        "fatG": 2.75,
+        "sugarG": 0.23,
+        "fiberG": 1.4,
+        "sodiumMg": 199,
+        "potassiumMg": 92,
+        "calciumMg": 29,
+        "vitaminCMg": 0.67
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-174120000-0001 '칼국수_들깨' · 외식(분석함량) · 한 그릇 600g",
+      "source": "mfds-dish",
+      "servingG": 600
+    },
+    "galbitang": {
+      "per100": {
+        "kcal": 54,
+        "carbG": 0.4,
+        "proteinG": 8.51,
+        "fatG": 2.06,
+        "sugarG": 0.11,
+        "fiberG": 1.9,
+        "sodiumMg": 199,
+        "potassiumMg": 106,
+        "calciumMg": 14,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D105-199000000-0001 '갈비탕' · 가정식(분석 함량) · 한 그릇 670g",
+      "source": "mfds-dish",
+      "servingG": 670
+    },
+    "sundaeguk": {
+      "per100": {
+        "kcal": 68,
+        "carbG": 2.16,
+        "proteinG": 5.44,
+        "fatG": 4.13,
+        "sugarG": 0,
+        "fiberG": 3.3,
+        "sodiumMg": 188,
+        "potassiumMg": 57,
+        "calciumMg": 13,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D305-234000000-0001 '순대국' · 외식(분석함량) · 한 그릇 800g",
+      "source": "mfds-dish",
+      "servingG": 800
+    },
+    "ramen": {
+      "per100": {
+        "kcal": 82,
+        "carbG": 13.65,
+        "proteinG": 1.72,
+        "fatG": 2.28,
+        "sugarG": 0,
+        "fiberG": 1,
+        "sodiumMg": 283,
+        "potassiumMg": 57,
+        "calciumMg": 33,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-148000000-0001 '라면' · 가정식(분석 함량) · 한 그릇 550g",
+      "source": "mfds-dish",
+      "servingG": 550
+    },
+    "pho": {
+      "per100": {
+        "kcal": 53,
+        "carbG": 9.18,
+        "proteinG": 2.6,
+        "fatG": 0.7,
+        "sugarG": 0.72,
+        "fiberG": 0.3,
+        "sodiumMg": 275,
+        "potassiumMg": 42,
+        "calciumMg": 7,
+        "vitaminCMg": 0.06
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-162000000-0001 '쌀국수' · 외식(분석함량) · 한 그릇 600g",
+      "source": "mfds-dish",
+      "servingG": 600
+    },
+    "kimchi-jjigae": {
+      "per100": {
+        "kcal": 61,
+        "carbG": 2.98,
+        "proteinG": 3.77,
+        "fatG": 3.75,
+        "sugarG": 0.76,
+        "fiberG": 2.1,
+        "sodiumMg": 491,
+        "potassiumMg": 160,
+        "calciumMg": 38,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D306-266000000-0001 '김치찌개' · 외식(분석함량) · 한 그릇 400g",
+      "source": "mfds-dish",
+      "servingG": 400
+    },
+    "jajangmyeon": {
+      "per100": {
+        "kcal": 123,
+        "carbG": 20.56,
+        "proteinG": 3.04,
+        "fatG": 3.13,
+        "sugarG": 1.2,
+        "fiberG": 3.3,
+        "sodiumMg": 368,
+        "potassiumMg": 71,
+        "calciumMg": 13,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-168000000-0001 '자장면' · 외식(분석함량) · 한 그릇 650g",
+      "source": "mfds-dish",
+      "servingG": 650
+    },
+    "kimchi-ramen": {
+      "per100": {
+        "kcal": 85,
+        "carbG": 13.26,
+        "proteinG": 2.12,
+        "fatG": 2.6,
+        "sugarG": 0.18,
+        "fiberG": 1.3,
+        "sodiumMg": 389,
+        "potassiumMg": 91,
+        "calciumMg": 45,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-148050000-0001 '라면_김치' · 외식(분석함량) · 한 그릇 650g",
+      "source": "mfds-dish",
+      "servingG": 650
+    },
+    "jjamppong": {
+      "per100": {
+        "kcal": 74,
+        "carbG": 11.3,
+        "proteinG": 4.4,
+        "fatG": 1.2,
+        "sugarG": 0.12,
+        "fiberG": 0.9,
+        "sodiumMg": 299,
+        "potassiumMg": 73,
+        "calciumMg": 45,
+        "vitaminCMg": 1.03
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-172310000-0001 '짬뽕_삼선' · 외식(분석함량) · 한 그릇 900g",
+      "source": "mfds-dish",
+      "servingG": 900
+    },
+    "kimchi-udon": {
+      "per100": {
+        "kcal": 63,
+        "carbG": 12.39,
+        "proteinG": 1.94,
+        "fatG": 0.58,
+        "sugarG": 0.27,
+        "fiberG": 1.1,
+        "sodiumMg": 359,
+        "potassiumMg": 59,
+        "calciumMg": 14,
+        "vitaminCMg": 0.17
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-164050000-0001 '우동_김치' · 외식(분석함량) · 한 그릇 800g",
+      "source": "mfds-dish",
+      "servingG": 800
+    },
+    "haejangguk": {
+      "per100": {
+        "kcal": 71,
+        "carbG": 2.34,
+        "proteinG": 7.46,
+        "fatG": 3.57,
+        "sugarG": 0.57,
+        "fiberG": 1.7,
+        "sodiumMg": 309,
+        "potassiumMg": 120,
+        "calciumMg": 67,
+        "vitaminCMg": 1.99
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D305-256210000-0001 '해장국_뼈다귀' · 외식(분석함량) · 한 그릇 1,000g",
+      "source": "mfds-dish",
+      "servingG": 1000
+    },
+    "naengmyeon": {
+      "per100": {
+        "kcal": 66,
+        "carbG": 12.19,
+        "proteinG": 2.61,
+        "fatG": 0.72,
+        "sugarG": 3.39,
+        "fiberG": 5.1,
+        "sodiumMg": 394,
+        "potassiumMg": 79,
+        "calciumMg": 22,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-144360000-0001 '냉면_열무냉면' · 외식(분석함량) · 한 그릇 800g",
+      "source": "mfds-dish",
+      "servingG": 800
+    },
+    "udon": {
+      "per100": {
+        "kcal": 65,
+        "carbG": 8.54,
+        "proteinG": 2.95,
+        "fatG": 2.1,
+        "sugarG": 0.11,
+        "fiberG": 2.2,
+        "sodiumMg": 340,
+        "potassiumMg": 46,
+        "calciumMg": 19,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D303-164430000-0001 '우동_중식' · 외식(분석함량) · 한 그릇 1,000g",
+      "source": "mfds-dish",
+      "servingG": 1000
+    }
+  },
+  "census": {
+    "scope": "eatout",
+    "nutrient": "sodiumMg",
+    "limit": 2300,
+    "total": 198,
+    "over": 33
+  }
+}
