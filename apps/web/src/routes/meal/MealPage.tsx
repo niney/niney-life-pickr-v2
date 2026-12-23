@@ -11,13 +11,19 @@ import type {
   MealTypeType,
 } from '@repo/api-contract';
 import {
+  MEAL_BAR_METRICS,
+  comparesPreviousPeriod,
+  flaggedNutrients,
   useInfiniteMealEntries,
   useMealCalendar,
   useMealEntries,
+  mealDaysBefore,
+  mealSkipsByDate,
   useMealSkips,
   useMealStats,
   useMealStatsNutrients,
   useMealStatsNutrition,
+  type MealBarMetric,
 } from '@repo/shared';
 import {
   FOOD_CUISINE_LABEL,
@@ -39,13 +45,11 @@ import {
 import { useIsDesktopLg } from '~/lib/useMediaQuery';
 import { cn } from '~/lib/utils';
 import { MEAL_MAIN_CLASS, MEAL_SIDE_CLASS, MEAL_SPLIT_CLASS } from './mealLayout';
-import { MEAL_BAR_METRICS, type MealBarMetric } from './mealBarMetrics';
 import { MealBarSummary } from './MealBarSummary';
 import { dietGroupDomId } from './mealDiet';
 import { MealDietGlance } from './MealDietGlance';
 import { MealGroupBars } from './MealGroupBars';
 import { MealLink } from './MealLink';
-import { flaggedNutrients } from './mealNutrientTone';
 import { MEAL_PATH } from './mealPaths';
 import { MealPageHeader } from './MealPageHeader';
 import { MealPhotoImg } from './MealPhotoImg';
@@ -91,10 +95,6 @@ export const MealStatsPage = () => (
 const SEARCH_DEBOUNCE_MS = 250;
 // '안 먹음' 표시를 함께 받는 기간 상한(서버 MEAL_STATS_MAX_DAYS 400 안쪽) — 더 오래된 묶음엔 표시를 그리지 않는다.
 const SKIP_RANGE_DAYS = 365;
-const daysBefore = (key: string, n: number): string => {
-  const [y = 1970, m = 1, d = 1] = key.split('-').map(Number);
-  return toLocalDateKey(new Date(y, m - 1, d - n));
-};
 
 const SOURCE_FILTERS = [
   ['photo', '사진'],
@@ -161,13 +161,9 @@ const MealList = () => {
   // 보이는 날짜 묶음의 '안 먹음' 표시 — 조건 없이 볼 때만(끼니·방식으로 거른 목록에선 빈 끼니를 따질 수 없다).
   const newest = groups[0]?.date ?? '';
   const oldest = groups[groups.length - 1]?.date ?? '';
-  const skipFrom = newest && oldest < daysBefore(newest, SKIP_RANGE_DAYS) ? daysBefore(newest, SKIP_RANGE_DAYS) : oldest;
+  const skipFrom = newest && oldest < mealDaysBefore(newest, SKIP_RANGE_DAYS) ? mealDaysBefore(newest, SKIP_RANGE_DAYS) : oldest;
   const skipsQuery = useMealSkips(skipFrom, newest, !filtered && groups.length > 0);
-  const skipsByDate = useMemo(() => {
-    const out = new Map<string, MealSkipSlotType[]>();
-    for (const s of skipsQuery.data?.skips ?? []) out.set(s.date, [...(out.get(s.date) ?? []), s.slot]);
-    return out;
-  }, [skipsQuery.data]);
+  const skipsByDate = useMemo(() => mealSkipsByDate(skipsQuery.data?.skips ?? []), [skipsQuery.data]);
 
   const status = list.isLoading ? (
     <Loading />
@@ -651,8 +647,8 @@ const MealStats = () => {
   // (먹은 양 대비)도 같은 응답에 실려 온다. 통계 화면 안에서는 모두 고른 기간 한 가지로 말한다.
   const nutrients = useMealStatsNutrients(from, to);
   // 직전 같은 길이 기간(1달이면 그 앞 30일) — 영양소 줄마다 하루 평균이 얼마나 달라졌는지 견준다(2026-11-09). 같은 조회를 앞 기간으로.
-  // 1주는 견주지 않는다 — 열 끼 안팎의 평균은 날마다의 출렁임이 차이보다 크다(2026-12-22, mealNutrientChange).
-  const compares = days > 7;
+  // 1주는 견주지 않는다(comparesPreviousPeriod).
+  const compares = comparesPreviousPeriod(days);
   const prev = useMemo(() => {
     const end = new Date();
     end.setDate(end.getDate() - days);

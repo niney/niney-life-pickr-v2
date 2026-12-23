@@ -2,9 +2,8 @@ import { Loader2, NotebookPen, Share2, Utensils } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { MealStoryType } from '@repo/api-contract';
-import { useAuthStore, useMealStoryFood } from '@repo/shared';
+import { prepareMealEntry, useAuthStore, useMealStoryFood } from '@repo/shared';
 import { cn } from '~/lib/utils';
-import { prepareMealEntry } from '../meal/mealDraftStart';
 import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
 
 // 스토리 끝의 행동 — [이 레시피로 기록]은 레시피를 카탈로그 음식으로 맞춘 뒤(서버) 새 기록을 그 음식으로 채워 입력 화면으로

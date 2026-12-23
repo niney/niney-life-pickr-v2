@@ -1,7 +1,5 @@
 import { useMemo } from 'react';
 import type { MealEntryType, MealItemType, MealStatsNutrientKeyType, MealStatsNutrientRowType, MealStatsNutrientsResultType } from '@repo/api-contract';
-import { useAuthStore, useMealEntries, useMealStatsNutrients } from '@repo/shared';
-import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus, type MealNutrientDisplayKey } from '@repo/utils';
 import {
   comparableNutrientChange,
   isComparablePeriod,
@@ -9,7 +7,11 @@ import {
   nutrientChangeText,
   periodAndPrevious,
   periodValueOf,
-} from '../meal/mealNutrientChange';
+  useAuthStore,
+  useMealEntries,
+  useMealStatsNutrients,
+} from '@repo/shared';
+import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus, type MealNutrientDisplayKey } from '@repo/utils';
 import type { MotionMine } from './motion/types';
 
 // 스토리의 '내 최근 2주 하루 평균' — 글 장면(MealStoryFigure)과 영상(MealStoryMotion)이 같은 요청을 나눠 쓴다.
@@ -81,7 +83,7 @@ export const storyStatus = (
 
 /**
  * 직전 2주보다 달라진 정도 — 두 기간 모두 견줄 만하고(평균에 든 날 5일 이상), 하루 평균이 날마다의 출렁임보다 크게 달라졌고, 두
- * 기간의 기록량(하루 평균 열량)이 비슷할 때만(통계 탭과 같은 규칙 — mealNutrientChange). full 은 글로 보기('직전 2주보다 하루
+ * 기간의 기록량(하루 평균 열량)이 비슷할 때만(통계 탭과 같은 규칙 — @repo/shared nutrientChange). full 은 글로 보기('직전 2주보다 하루
  * 2.1g(20%) 늘었어요 · 직전엔 부족'), short 는 영상 쪽지('직전 2주보다 20% 늘었어요').
  */
 export const storyChange = (

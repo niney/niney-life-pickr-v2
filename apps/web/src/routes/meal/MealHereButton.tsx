@@ -1,8 +1,7 @@
 import { Utensils } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuthStore, useMealDraftStore } from '@repo/shared';
+import { prepareMealEntry, useAuthStore, useMealDraftStore } from '@repo/shared';
 import { Button } from '~/components/ui/button';
-import { prepareMealEntry } from './mealDraftStart';
 import { MEAL_PATH } from './mealPaths';
 import { useMealDraftReady } from './useMealDraftReady';
 

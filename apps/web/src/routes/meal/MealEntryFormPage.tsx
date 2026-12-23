@@ -7,11 +7,14 @@ import {
   draftItemToInput,
   emptyMealItem,
   getMealDraftIdentity,
+  isMealDraftChanged,
   isMealDraftIdentityCurrent,
+  isMealDraftStale,
   mealDraftInitFromEntry,
   mealDraftNoExtras,
   mealItemNameKey,
   runMealDraftSaveSingleFlight,
+  startFreshMealDraft,
   useCreateMealEntry,
   useCurrentUser,
   useFrequentMealItems,
@@ -21,6 +24,7 @@ import {
   useUpdateMealEntry,
 } from '@repo/shared';
 import {
+  MEAL_NEARBY_AUTO_WINDOW_MS,
   MEAL_SLOTS,
   MEAL_SLOT_LABEL,
   MEAL_TYPES,
@@ -43,11 +47,6 @@ import { MealSurface } from './MealSurface';
 import { useMealDraftReady } from './useMealDraftReady';
 import { useMealNearbyPlaces } from './useMealNearbyPlaces';
 import { useMealPhotoIntake } from './useMealPhotoIntake';
-import {
-  isMealDraftChanged,
-  isMealDraftStale,
-  startFreshMealDraft,
-} from './mealDraftStart';
 import { useMealFrame, useMealLeave, useMealOpen } from './mealPanel';
 import { receiveMealPhotos } from './mealPhotoHandoff';
 import { MEAL_PATH } from './mealPaths';
@@ -70,8 +69,6 @@ const timeValue = (iso: string): string => {
 };
 
 const NEW_FALLBACK = { to: MEAL_PATH.home, label: '식단 홈' };
-// 먹은 시각이 지금에서 이만큼 안쪽이면 '지금 먹은 기록'으로 보고 열자마자 근처 식당을 찾아본다.
-const NEARBY_AUTO_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 export const MealNewPage = () => (
   <MealDraftGate fallback={NEW_FALLBACK}>
@@ -208,7 +205,7 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
     () =>
       entryId === null &&
       useMealDraftStore.getState().placeName === null &&
-      Math.abs(Date.now() - new Date(useMealDraftStore.getState().eatenAt).getTime()) <= NEARBY_AUTO_WINDOW_MS,
+      Math.abs(Date.now() - new Date(useMealDraftStore.getState().eatenAt).getTime()) <= MEAL_NEARBY_AUTO_WINDOW_MS,
   );
   const nearby = useMealNearbyPlaces({ photoLocation: photoIntake.photoLocation, auto: nearbyOnOpen });
   const [error, setError] = useState<string | null>(null);

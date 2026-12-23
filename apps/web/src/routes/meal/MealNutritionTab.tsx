@@ -8,6 +8,8 @@ import type {
   MealSkipSlotType,
 } from '@repo/api-contract';
 import {
+  mealNutrientVsRefText,
+  prepareMealEntry,
   useCreateMealNutritionAdvice,
   useLatestMealNutritionAdvice,
   useMealNutrition,
@@ -25,10 +27,8 @@ import {
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { cn } from '~/lib/utils';
-import { prepareMealEntry } from './mealDraftStart';
 import { MealLink } from './MealLink';
 import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
-import { nutrientVsRefText } from './mealNutrientTone';
 import { useMealOpen } from './mealPanel';
 import { MEAL_PATH } from './mealPaths';
 import { NutrientStoryLink } from './MealStoryLink';
@@ -205,7 +205,7 @@ const NutrientRow = ({ n }: { n: MealNutrientResultType }) => {
         status={shown}
         // 지킨 나트륨 기준은 '충분'이 아니라 '기준 안'(나트륨이 충분하다로 읽힌다).
         statusLabel={mealNutrientStatusText(shown, n.reference.kind)}
-        value={nutrientVsRefText(
+        value={mealNutrientVsRefText(
           n.intakePerDay,
           n.unit,
           MEAL_NUTRIENT_REFERENCE_LABEL[n.reference.kind],

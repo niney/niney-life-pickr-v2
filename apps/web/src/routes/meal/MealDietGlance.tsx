@@ -2,10 +2,19 @@ import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import type { MealDietAxisKeyType, MealStatsNutrientsResultType } from '@repo/api-contract';
-import { useMealStories } from '@repo/shared';
+import {
+  MEAL_DIET_JUDGE_NOTE,
+  MEAL_DIET_NO_NUTRIENT_NOTE,
+  MEAL_DIET_NO_SUMMARY,
+  MEAL_DIET_TENTATIVE_NOTE,
+  focusStory,
+  mealDietMetaText,
+  mealDietVerdictLabel,
+  useMealStories,
+} from '@repo/shared';
 import { mealExtrasProgressText } from '@repo/utils';
 import { cn } from '~/lib/utils';
-import { DIET_VERDICT_TONE, dietVerdictLabel, focusStory } from './mealDiet';
+import { DIET_VERDICT_TONE } from './mealDiet';
 import { MEAL_STORY_PATH } from './mealPaths';
 
 // 통계 한눈에(2026-11-27) — 영양소 스물한 줄을 읽기 전에 "그래서 내 식단이 어떤가"를 한 표로. 다섯 축(짠맛·기름·채소과일·
@@ -13,8 +22,6 @@ import { MEAL_STORY_PATH } from './mealPaths';
 // 판정은 서버가 먹은 양 대비로 낸다(하루 양 ÷ 기준은 기록한 끼니 수를 따라가서 — 계약 MealDietSummary 머리말).
 // 이 표는 지금 상태의 설명이다 — 지난 기간과 견주는 칸은 두지 않는다(식단 성향은 느리게 변하고, 주 10끼 안팎의 영양 추정치는
 // 한 끼에 출렁인다). 줄을 누르면 아래 영양소 묶음이 열린다.
-
-const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
 export const MealDietGlance = ({
   data,
@@ -50,22 +57,14 @@ export const MealDietGlance = ({
   }
 
   const { summary } = data;
-  const days = data.meals.filter((m) => m > 0).length;
-  const meta = [
-    `${days}일`,
-    `${summary.counts.meals}끼`,
-    summary.mealsPerDay !== null ? `하루 ${summary.mealsPerDay}끼` : null,
-    summary.kcalPerMeal !== null ? `한 끼 ${fmt(summary.kcalPerMeal)}kcal` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const meta = mealDietMetaText(data);
 
   // 기록이 모자라 판정하지 않은 기간 — 축을 모두 '판단 보류'로 늘어놓지 않고 까닭만 말한다.
   if (data.status !== 'ok' || summary.headline === null) {
     return (
       <section className="meal-glance" aria-labelledby={titleId}>
         {head(meta)}
-        <p className="p-4 text-sm">{data.insufficientReason ?? '이 기간은 기록이 모자라 요약하지 않았어요.'}</p>
+        <p className="p-4 text-sm">{data.insufficientReason ?? MEAL_DIET_NO_SUMMARY}</p>
       </section>
     );
   }
@@ -84,7 +83,7 @@ export const MealDietGlance = ({
       </div>
       <ul className="meal-glance-rows">
         {summary.axes.map((axis) => {
-          const verdict = dietVerdictLabel(axis);
+          const verdict = mealDietVerdictLabel(axis);
           return (
             <li key={axis.key}>
               <button
@@ -101,7 +100,7 @@ export const MealDietGlance = ({
                     </span>
                   </span>
                 </span>
-                <span className="meal-glance-note">{axis.nutrientNote ?? '정보가 모자라 판정하지 않았어요.'}</span>
+                <span className="meal-glance-note">{axis.nutrientNote ?? MEAL_DIET_NO_NUTRIENT_NOTE}</span>
                 <span className="meal-glance-food">{axis.foodNote ?? '—'}</span>
                 <ChevronRight className="meal-glance-go size-4" aria-hidden />
               </button>
@@ -125,7 +124,7 @@ export const MealDietGlance = ({
         {/* 단정하지 않은 모자람 — 왜 그런지와, 무엇을 하면 분명해지는지(영양 탭의 안내와 같은 글). */}
         {summary.axes.some((axis) => axis.tentative) ? (
           <p className="meal-glance-fine">
-            <b className="text-foreground">기록상 부족</b> 안 적은 반찬·과일·우유가 있을 수 있어 단정하지 않았어요.{' '}
+            <b className="text-foreground">기록상 부족</b> {MEAL_DIET_TENTATIVE_NOTE}{' '}
             {mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}
           </p>
         ) : null}
@@ -134,10 +133,7 @@ export const MealDietGlance = ({
             <b className="text-foreground">양이 적어 함께 낮은 것</b> {summary.lowByAmount.join('·')} — 끼니가 늘면 따라와요.
           </p>
         ) : null}
-        <p className="meal-glance-fine">
-          판정은 먹은 양 대비예요 — 지금 식단 그대로 하루 필요 열량을 채우면 기준의 몇 배인지로 봐요(하루 양만 보면 기록한 끼니
-          수에 따라 달라져서요). 횟수는 그 음식이 든 끼니 수예요.
-        </p>
+        <p className="meal-glance-fine">{MEAL_DIET_JUDGE_NOTE}</p>
       </div>
     </section>
   );

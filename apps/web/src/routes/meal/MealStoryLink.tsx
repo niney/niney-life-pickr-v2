@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
-import { useMealStories } from '@repo/shared';
+import { findStoryFor, storyForFood, storyLeadFor, useMealStories } from '@repo/shared';
 import { MEAL_STORY_PATH } from './mealPaths';
-import { findStoryFor, storyDirectionFor, storyForFood } from './mealStoryMatch';
 
 /**
  * 이 영양소를 다루는 건강식단 이야기로 가는 한 줄 — '많음'이면 줄이는 이야기, '부족'·'조금 부족'이면 채우는 이야기(가장 새 것).
@@ -14,7 +13,7 @@ export const NutrientStoryLink = ({ nutrient, status }: { nutrient: string; stat
   if (!story) return null;
   return (
     <Link to={MEAL_STORY_PATH.story(story.slug)} className="inline-block text-xs font-bold underline underline-offset-4">
-      {storyDirectionFor(status) === 'reduce' ? '줄이는 법' : '채우는 법'} 보기 — {story.title}
+      {storyLeadFor(status)} — {story.title}
       {story.status === 'draft' ? ' (초안)' : ''}
     </Link>
   );

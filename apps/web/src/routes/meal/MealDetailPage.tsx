@@ -12,6 +12,8 @@ import {
   useMealEntry,
 } from '@repo/shared';
 import {
+  MEAL_DAILY_VALUE_NOTE,
+  mealDailyValuePercent,
   FOOD_CUISINE_LABEL,
   FOOD_DISH_TYPE_LABEL,
   FOOD_MAIN_INGREDIENT_LABEL,
@@ -45,9 +47,6 @@ const SOURCE_LABEL: Record<MealEntrySourceType, string> = {
   manual: '직접 기록',
   recommendation: '추천에서 기록',
 };
-
-// 식품 등의 표시기준 1일 영양성분 기준치 — 포장 식품 영양정보 표의 % 와 같은 기준.
-const DAILY_VALUE = { proteinG: 55, sodiumMg: 2000 } as const;
 
 const FALLBACK = { to: MEAL_PATH.records, label: '기록' };
 
@@ -322,9 +321,9 @@ const EntryLabel = ({ items }: { items: MealItem[] }) => {
   }
   // 열량만 아는 음식(이름 추정)이 섞이면 단백질·나트륨은 null — 칸은 '—' 로 두고 이유를 아래에 밝힌다.
   const rows = [
-    { key: 'protein', label: '단백질', amount: sum.proteinG, unit: 'g', dv: DAILY_VALUE.proteinG },
-    { key: 'sodium', label: '나트륨', amount: sum.sodiumMg, unit: 'mg', dv: DAILY_VALUE.sodiumMg },
-  ];
+    { key: 'protein', label: '단백질', amount: sum.proteinG, unit: 'g', dv: 'proteinG' },
+    { key: 'sodium', label: '나트륨', amount: sum.sodiumMg, unit: 'mg', dv: 'sodiumMg' },
+  ] as const;
   const gapNote = mealMacroGapNote(sum);
   return (
     <section className="meal-label" aria-label="영양정보">
@@ -351,7 +350,7 @@ const EntryLabel = ({ items }: { items: MealItem[] }) => {
             </span>
           </span>
           <span className="meal-label-pct">
-            {row.amount !== null ? `${Math.round((row.amount / row.dv) * 100)}%` : '—'}
+            {row.amount !== null ? `${mealDailyValuePercent(row.dv, row.amount)}%` : '—'}
           </span>
         </div>
       ))}
@@ -362,11 +361,7 @@ const EntryLabel = ({ items }: { items: MealItem[] }) => {
           </p>
         ) : null}
         {gapNote ? <p>{gapNote}</p> : null}
-        <p>
-          1일 영양성분 기준치(단백질 {DAILY_VALUE.proteinG}g · 나트륨{' '}
-          {DAILY_VALUE.sodiumMg.toLocaleString('ko-KR')}mg)는 포장 식품 영양정보 표와 같은
-          기준이에요.
-        </p>
+        <p>{MEAL_DAILY_VALUE_NOTE}</p>
       </div>
     </section>
   );

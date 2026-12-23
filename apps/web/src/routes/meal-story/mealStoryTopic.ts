@@ -29,7 +29,7 @@ export const mealStoryTopicLabel = (topic: MealStoryTopicType | null): string =>
 
 /**
  * 목록 카드의 이름 — 그 편의 머리말(원고 표지의 kicker, '국수 열량 줄이기'), 없으면 주제 이름. 주제 이름만 쓰면 한 주제에 편이
- * 여럿일 때 카드가 똑같아 보인다. 내 기록에 잇는 규칙(meal/mealStoryMatch)은 그대로 주제(topic)로 맞춘다.
+ * 여럿일 때 카드가 똑같아 보인다. 내 기록에 잇는 규칙(@repo/shared meal/storyMatch)은 그대로 주제(topic)로 맞춘다.
  */
 export const mealStoryCardLabel = (story: { kicker?: string | null; topic: MealStoryTopicType | null }): string =>
   story.kicker || mealStoryTopicLabel(story.topic);

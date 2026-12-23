@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
-import { prepareMealEntry } from './mealDraftStart';
+import { prepareMealEntry } from '@repo/shared';
 import { useMealOpen } from './mealPanel';
 import { MEAL_PATH } from './mealPaths';
 import { handOffMealPhotos, hasMealPhotoReceiver } from './mealPhotoHandoff';

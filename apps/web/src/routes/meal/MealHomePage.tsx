@@ -10,41 +10,30 @@ import type {
   MealStatsNutrientsResultType,
 } from '@repo/api-contract';
 import {
+  mealDietVerdictLabel,
+  mealTodayEnergy,
+  mealTodayTiles,
+  prepareMealEntry,
   useFrequentMealItems,
   useMealCalendar,
   useMealEntries,
+  useMealHomeStory,
   useMealNutrition,
   useMealRecommendationContext,
   useMealStats,
   useMealStatsNutrients,
-  useMealStories,
+  type MealTodayTile,
 } from '@repo/shared';
 import {
   MEAL_SLOT_LABEL,
-  daysBetween,
   guessMealSlot,
-  mealNutrientDisplayStatus,
-  mealNutrientStatusText,
-  mealItemLabels,
-  summarizeMealNutrition,
   toLocalDateKey,
-  type MealNutrientDisplayKey,
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
-import { DIET_VERDICT_TONE, dietVerdictLabel, focusStory } from './mealDiet';
+import { DIET_VERDICT_TONE } from './mealDiet';
 import { MealLink } from './MealLink';
-import { prepareMealEntry } from './mealDraftStart';
-import {
-  comparableNutrientChange,
-  countedDailyValues,
-  isComparablePeriod,
-  nutrientChangeText,
-  periodAndPrevious,
-  periodValueOf,
-} from './mealNutrientChange';
 import { useMealOpen } from './mealPanel';
 import { MEAL_PATH, MEAL_STORY_PATH } from './mealPaths';
-import { findStoryFor } from './mealStoryMatch';
 import { MealMissedDaysLink, MealSkipNudge } from './MealSkip';
 
 // 식단 홈(2026-11-08 리뉴얼) — 간단명료한 대시보드. 오늘(끼니 4칸 + 열량), 다음 끼니 추천, 영양정보 라벨(최근 30일 식단의
@@ -55,7 +44,6 @@ const DAY_MS = 86_400_000;
 // 영양정보 라벨·한 줄 결론의 기간 — 통계의 기본 기간(1달)과 같아 같은 조회를 나눠 쓴다.
 const DIET_DAYS = 30;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
-const TODAY_SLOTS: MealSlotType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 
 const parts = (key: string): [number, number, number] => {
   const [y = 1970, m = 1, d = 1] = key.split('-').map(Number);
@@ -74,9 +62,6 @@ const dayTitle = (key: string): string => {
   return `${m}월 ${d}일 ${weekdayOf(key)}요일`;
 };
 const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
-// 야식은 간식 칸에 함께 둔다(오늘 칸은 넷).
-const entriesOf = (entries: readonly MealEntryType[], slot: MealSlotType): MealEntryType[] =>
-  entries.filter((e) => e.slot === slot || (slot === 'snack' && e.slot === 'late_night'));
 
 export const MealHomePage = () => {
   const open = useMealOpen();
@@ -95,7 +80,6 @@ export const MealHomePage = () => {
   const frequent = useFrequentMealItems(slotNow);
 
   const dayEntries = entries.data?.items ?? [];
-  const total = summarizeMealNutrition(dayEntries.flatMap((e) => e.items));
   const requirement = nutrition.data?.energy.requirement ?? null;
   const byDate = new Map(
     [...(calStart.data?.days ?? []), ...(calEnd.data?.days ?? [])].map((d) => [d.date, d]),
@@ -135,7 +119,6 @@ export const MealHomePage = () => {
       <div className="meal-dash">
         <Today
           entries={dayEntries}
-          kcal={total.kcal}
           requirement={requirement}
           onStart={(slot) => start({ slot })}
         />
@@ -229,19 +212,16 @@ const StartGuide = ({
 
 // ── 오늘 ──────────────────────────────────────────────────────────────────────
 const SlotTile = ({
-  slot,
-  entries,
+  tile,
   siblings,
   onStart,
 }: {
-  slot: MealSlotType;
-  entries: MealEntryType[];
+  tile: MealTodayTile;
   siblings: string[];
   onStart: (slot: MealSlotType) => void;
 }) => {
-  const items = entries.flatMap((e) => e.items);
-  const first = entries[0];
-  if (!first || items.length === 0) {
+  const { slot, entry, foods, kcal } = tile;
+  if (!entry) {
     return (
       <button type="button" onClick={() => onStart(slot)} className="meal-slot meal-slot-empty">
         <span className="meal-slot-label">{MEAL_SLOT_LABEL[slot]}</span>
@@ -252,48 +232,35 @@ const SlotTile = ({
       </button>
     );
   }
-  const sum = summarizeMealNutrition(items);
-  // 끼니마다 따로 부른다 — 세트를 풀어 넣은 줄은 그 끼니 안에서만 구성요소 이름을 쓴다.
-  const names = entries.flatMap((e) => mealItemLabels(e.items));
   return (
     <MealLink
-      to={MEAL_PATH.entry(first.id)}
+      to={MEAL_PATH.entry(entry.id)}
       siblings={siblings}
       swap
-      entryId={first.id}
+      entryId={entry.id}
       className="meal-slot"
     >
       <span className="meal-slot-label">{MEAL_SLOT_LABEL[slot]}</span>
-      <span className="meal-slot-foods">
-        {names.slice(0, 3).join(', ')}
-        {names.length > 3 ? ` 외 ${names.length - 3}` : ''}
-      </span>
-      <span className="meal-display meal-slot-kcal">
-        {sum.kcal !== null ? `${fmt(sum.kcal)}kcal` : '열량 모름'}
-      </span>
+      <span className="meal-slot-foods">{foods}</span>
+      <span className="meal-display meal-slot-kcal">{kcal !== null ? `${fmt(kcal)}kcal` : '열량 모름'}</span>
     </MealLink>
   );
 };
 
 const Today = ({
   entries,
-  kcal,
   requirement,
   onStart,
 }: {
   entries: MealEntryType[];
-  kcal: number | null;
   requirement: number | null;
   onStart: (slot: MealSlotType) => void;
 }) => {
-  const pct = kcal !== null && requirement ? Math.round((kcal / requirement) * 100) : null;
-  const meals = TODAY_SLOTS.filter((s) => entriesOf(entries, s).length > 0).length;
+  const tiles = mealTodayTiles(entries);
+  const { kcal, percent: pct } = mealTodayEnergy(entries, requirement);
+  const meals = tiles.filter((t) => t.entry !== null).length;
   // 상세 패널의 ↑↓ — 칸 순서(아침 → 간식)대로 각 칸의 첫 기록.
-  const siblings = TODAY_SLOTS.flatMap((s) =>
-    entriesOf(entries, s)
-      .slice(0, 1)
-      .map((e) => e.id),
-  );
+  const siblings = tiles.flatMap((t) => (t.entry ? [t.entry.id] : []));
   return (
     <section className="meal-sec meal-area-today" aria-labelledby="meal-today">
       <div className="meal-sec-head">
@@ -303,14 +270,8 @@ const Today = ({
         <span className="text-sm font-semibold text-muted-foreground">{meals}끼 기록</span>
       </div>
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-        {TODAY_SLOTS.map((slot) => (
-          <SlotTile
-            key={slot}
-            slot={slot}
-            entries={entriesOf(entries, slot)}
-            siblings={siblings}
-            onStart={onStart}
-          />
+        {tiles.map((tile) => (
+          <SlotTile key={tile.slot} tile={tile} siblings={siblings} onStart={onStart} />
         ))}
       </div>
       <div className="mt-6">
@@ -391,17 +352,6 @@ const Recommendation = ({ latest }: { latest: MealRecommendationType | null }) =
 // 바꿨다 — 하루 한두 끼를 적는 사람은 하루 양 기준으로 거의 모든 줄이 '부족'이고 나트륨만 '충분'이라, 표가 식단이 아니라
 // 기록한 양을 말했다. 판정은 서버가 먹은 양 대비로 낸다(계약 MealDietSummary). 통계의 기본 기간(1달)과 같은 조회라
 // 통계로 넘어가면 그대로 이어진다. 영양소마다의 하루 양·영양제 조언은 영양 탭(최근 14일)이 맡는다.
-// (아래 FLAG_ORDER 는 건강식단 한 줄이 최근 14일 판정에서 이야기를 고를 때 쓴다 — 많음, 부족, 조금 부족 순.)
-const FLAG_ORDER: Record<MealNutrientDisplayKey, number> = {
-  high: 0,
-  low: 1,
-  lowTentative: 1,
-  borderline: 2,
-  recordGap: 3,
-  ok: 9,
-  unknown: 9,
-};
-
 const DietLabel = ({ diet, loading }: { diet: MealStatsNutrientsResultType | null; loading: boolean }) => {
   const kcal = diet?.rows.find((r) => r.key === 'kcal')?.intakePerDay ?? null;
   return (
@@ -446,7 +396,7 @@ const DietRows = ({ diet }: { diet: MealStatsNutrientsResultType }) => {
           <span className="meal-label-name">{axis.label}</span>
           <span className="whitespace-nowrap">
             <span className="meal-label-pct">{axis.ratio !== null ? `${Math.round(axis.ratio * 100)}%` : '—'}</span>
-            <span className={cn('meal-label-flag', DIET_VERDICT_TONE[axis.verdict])}>{dietVerdictLabel(axis)}</span>
+            <span className={cn('meal-label-flag', DIET_VERDICT_TONE[axis.verdict])}>{mealDietVerdictLabel(axis)}</span>
           </span>
         </div>
       ))}
@@ -524,18 +474,9 @@ const Week = ({
   );
 };
 
-// 건강식단 한 줄 — 늘 있는 자리(2026-11-10: 건강식단을 별도 메뉴가 아니라 식단 안에 둔다). 내 식단에 맞는 이야기를 먼저,
-// 없으면 가장 새 이야기. 맞는 이야기의 차례: ① 최근 30일 한눈에의 '먼저 하나만'(가장 크게 어긋난 축 — 2026-11-27. 하루 양은
-// 기준 안인데 먹은 양에 비해 짠 식단은 줄의 판정이 '기준 안'이라 나트륨 이야기가 한 번도 안 이어졌다) ② 최근 14일 영양소 줄의
-// 판정('나트륨 많음' → 나트륨 줄이기 — 많음·부족·조금 부족 순). 판정이 '양이 적어서'면 잇지 않는다(먹은 것의 구성 탓이 아니다).
-// 모든 이야기는 '모두 보기'(식단 안 목록)로 — 맞는 이야기가 여럿이면(식이섬유도 칼슘도 부족) 이 줄에는 첫째만 보이니 그 단추가
-// '맞는 이야기 N편 더'가 된다(2026-11-11).
-// 초안은 관리자에게만 온다 — 받은 대로 보이고 '초안'이라고 표시한다(메뉴 항목이 없어 초안도 여기로 들어간다).
-// 내 판정에 맞는 이야기를 이을 때는 그 영양소가 직전 2주보다 얼마나 달라졌는지도 한 줄(2026-11-11 — 이야기의 레시피로 기록한
-// 뒤의 변화가 들어오는 문에서 보인다. 날마다의 출렁임보다 크게 달라졌고 두 기간의 기록량(하루 평균 열량)이 비슷할 때만 — 우연이나
-// 덜 적은 것을 좋아진 것으로 읽지 않게, mealNutrientChange). 직전 2주 조회는 이을 이야기가 있을 때만 부른다.
-const NEW_STORY_DAYS = 30;
-const STORY_DAYS = 14;
+// 건강식단 한 줄 — 늘 있는 자리(2026-11-10: 건강식단을 별도 메뉴가 아니라 식단 안에 둔다). 어떤 이야기를 왜 보이는지, 직전 2주보다
+// 달라진 한 줄은 앱과 같은 규칙이다(@repo/shared useMealHomeStory). 모든 이야기는 '모두 보기'(식단 안 목록)로 — 맞는 이야기가
+// 여럿이면(식이섬유도 칼슘도 부족) 이 줄에는 첫째만 보이니 그 단추가 '맞는 이야기 N편 더'가 된다(2026-11-11).
 const HomeStory = ({
   analysis,
   diet,
@@ -546,55 +487,9 @@ const HomeStory = ({
   diet: MealStatsNutrientsResultType | null;
   today: string;
 }) => {
-  const stories = useMealStories();
-  const items = stories.data?.items ?? [];
-  const newest = items[0];
-  const rows =
-    analysis && analysis.status !== 'insufficient'
-      ? analysis.nutrients
-          .map((n) => ({ n, d: mealNutrientDisplayStatus(n) }))
-          .sort((a, b) => FLAG_ORDER[a.d] - FLAG_ORDER[b.d])
-      : [];
-  // 내 식단에 맞는 이야기들 — 차례대로, 같은 이야기는 한 번. 첫째를 이 줄에 보이고 나머지는 몇 편인지만 알린다.
-  // nutrient 는 직전 2주와 견줄 최근 14일 값(없으면 견주지 않는다).
-  const matches: { story: (typeof items)[number]; label: string; nutrient: (typeof rows)[number]['n'] | null }[] = [];
-  const focus = diet?.status === 'ok' ? diet.summary.focus : null;
-  const focusAxis = focus ? diet?.summary.axes.find((a) => a.key === focus.axis) : undefined;
-  const focused = focusStory(items, focus);
-  if (focused && focusAxis) {
-    matches.push({
-      story: focused,
-      label: `${focusAxis.label} ${dietVerdictLabel(focusAxis)}`,
-      nutrient: rows.find((r) => r.n.key === focused.topic?.nutrient)?.n ?? null,
-    });
-  }
-  for (const { n, d } of rows) {
-    const story = findStoryFor(items, n.key, d);
-    if (story && !matches.some((m) => m.story.slug === story.slug)) {
-      matches.push({ story, label: `${n.label} ${mealNutrientStatusText(d, n.reference.kind)}`, nutrient: n });
-    }
-  }
-  const matched = matches[0] ?? null;
-  const more = Math.max(0, matches.length - 1);
-  const range = periodAndPrevious(STORY_DAYS);
-  const compared = matched?.nutrient ?? null;
-  const previous = useMealStatsNutrients(range.previous.from, range.previous.to, compared !== null);
-  if (!newest) return null;
-  // 두 기간 모두 견줄 만할 때만(평균에 든 날이 모자라면 말하지 않는다). 점검에는 날마다의 값이 없어 최근 30일 식단에서 이 2주를 꺼낸다.
-  const before = compared && isComparablePeriod(previous.data) ? previous.data : null;
-  const change =
-    compared && before && diet && isComparablePeriod(analysis)
-      ? comparableNutrientChange(
-          { ...compared, days: countedDailyValues(diet, compared.key, range.now.from) },
-          periodValueOf(before, compared.key),
-          { now: analysis?.energy.intakePerDay, before: periodValueOf(before, 'kcal')?.intakePerDay },
-        )
-      : null;
-  const story = matched?.story ?? newest;
-  const age = daysBetween(story.publishedAt, today);
-  // 머리말 — '건강식단'(이 줄이 건강식단으로 들어가는 문이라 굵게) 뒤에 왜 이 이야기인지.
-  const why = matched ? ` · ${matched.label}` : age !== null && age <= NEW_STORY_DAYS ? ' 새 이야기' : '';
-  const tail = story.status === 'draft' ? `${why} · 초안` : why;
+  const home = useMealHomeStory({ analysis, diet, today });
+  if (!home) return null;
+  const { story, tail, more, change } = home;
   return (
     <section className="meal-story-card" aria-label="건강식단">
       <Link to={MEAL_STORY_PATH.story(story.slug)} className="meal-story-card-main">
@@ -606,7 +501,7 @@ const HomeStory = ({
         <span className="meal-story-card-go" aria-hidden>
           보기 →
         </span>
-        {change ? <span className="meal-story-card-change">{nutrientChangeText(change, '직전 2주')}</span> : null}
+        {change ? <span className="meal-story-card-change">{change}</span> : null}
       </Link>
       {/* 맞는 이야기가 더 있으면 그 수를 — 목록은 내 판정에 맞는 이야기를 앞에 둔다. */}
       <Link to={MEAL_STORY_PATH.list} className="meal-story-card-all">

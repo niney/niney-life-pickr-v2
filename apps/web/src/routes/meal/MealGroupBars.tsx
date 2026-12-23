@@ -1,7 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MealGroupNutritionType, MealMacroCompositionType } from '@repo/api-contract';
+import {
+  MEAL_MACRO_PARTS,
+  mealBarRows,
+  mealGroupBasisText,
+  mealGroupCountText,
+  mealGroupLinks,
+  mealGroupMacroRows,
+  mealShareText,
+  type MealBarMetric,
+} from '@repo/shared';
 import { MEAL_NUTRIENT_STATUS_LABEL, type MealNutrientDisplayKey } from '@repo/utils';
-import type { MealBarMetric } from './mealBarMetrics';
 import { MEAL_NUTRIENT_TONE } from './mealNutrientTone';
 
 // 통계 분포 막대 + 묶음 영양 카드(2026-11-08) — 막대 기준을 끼니 수 / 열량 / 나트륨 중에서 고르고, 막대에 올리거나(마우스·키보드
@@ -9,30 +18,7 @@ import { MEAL_NUTRIENT_TONE } from './mealNutrientTone';
 // 넓은 화면은 옆 칸 위에 겹쳐 띄워(다음 막대를 가리지 않게) 막대를 따라 훑을 수 있고, 휴대폰은 누르면 그 줄 아래로 펼친다.
 // 올려 둔 카드는 카드 위로 옮겨 가도 남고(옆으로 건너는 틈은 카드의 투명한 여백이 메운다), Esc 로 닫는다. 누르면 고정된다.
 
-const MACRO_ROWS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: 'kcal', label: '열량' },
-  { key: 'carb', label: '탄수화물' },
-  { key: 'protein', label: '단백질' },
-  { key: 'fat', label: '지방' },
-  { key: 'sodium', label: '나트륨' },
-];
-// 열량 몫보다 이만큼 크면 '이 묶음이 치우친 영양소'로 굵게(서버의 많이 채운 비타민·무기질과 같은 문턱).
-const OVER_KCAL = 1.2;
-const OVER_MIN_SHARE = 0.1;
-// 모자란 영양소를 이 묶음이 이만큼은 채워야 점검과 잇는 문장을 쓴다.
-const LINK_MIN_SHARE = 0.2;
-const MAX_LINKS = 2;
-const MAX_BARS = 8;
-
 const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
-const pct = (share: number): string => `${Math.round(share * 100)}%`;
-
-interface BarRow {
-  key: string;
-  label: string;
-  value: number;
-  text: string;
-}
 
 const isKeyboardFocus = (el: Element): boolean => {
   try {
@@ -93,22 +79,11 @@ export const MealGroupBars = ({
   }, [open]);
 
   const byKey = new Map((groups ?? []).map((g) => [g.key, g]));
-  const rows: BarRow[] =
-    metric === 'count'
-      ? counts.map((r) => ({
-          key: r.key,
-          label: labels[r.key] ?? r.label,
-          value: r.count,
-          text: `${r.count}`,
-        }))
-      : (groups ?? [])
-          .map((g) => {
-            const share = g.nutrients.find((n) => n.key === metric)?.share ?? 0;
-            return { key: g.key, label: g.label, value: share, text: pct(share) };
-          })
-          .filter((r) => r.value > 0)
-          .sort((a, b) => b.value - a.value);
-  const max = Math.max(...rows.map((r) => r.value), metric === 'count' ? 1 : 0.001);
+  const { rows, max } = mealBarRows(
+    metric,
+    counts.map((r) => ({ ...r, label: labels[r.key] ?? r.label })),
+    groups,
+  );
   const waiting = metric !== 'count' && groups === undefined;
 
   return (
@@ -124,7 +99,7 @@ export const MealGroupBars = ({
         <p className="text-sm text-muted-foreground">표시할 자료가 없어요.</p>
       ) : (
         <ul className="space-y-1">
-          {rows.slice(0, MAX_BARS).map((r) => {
+          {rows.map((r) => {
             const isOpen = open === r.key;
             const cardId = `${idPrefix}-${r.key}`;
             return (
@@ -201,28 +176,13 @@ const GroupCard = ({
     );
   }
   const kcal = group.nutrients.find((n) => n.key === 'kcal');
-  // 이 기간 판정(통계의 영양 표와 같은 — 영양 탭 점검을 이 기간에 돌린 값)과 잇기 — 줄 옆에 '많음'을 붙이면 '이 묶음의 나트륨이 많다'로 읽혀(튀김 6% 옆 '많음'), 이 묶음이
-  // 크게 채운 경우만 문장으로 밝힌다. 많은 영양소는 열량 몫보다 크게 채웠을 때, 모자란 영양소는 20% 이상 채웠을 때.
-  const links = [...group.nutrients, ...group.highlights]
-    .filter((n) => n.key !== 'kcal')
-    .flatMap((n) => {
-      const d = flags.get(n.key);
-      if (!d) return [];
-      const over =
-        kcal !== undefined && n.share >= OVER_MIN_SHARE && n.share >= kcal.share * OVER_KCAL;
-      if (d === 'high' ? !over : n.share < LINK_MIN_SHARE) return [];
-      return [{ key: n.key, label: n.label, share: n.share, d }];
-    })
-    // 줄일 것(많음)이 먼저 — 모자란 것을 채운 묶음보다 행동으로 바로 이어진다. 같은 쪽이면 몫이 큰 순.
-    .sort((a, b) => Number(b.d === 'high') - Number(a.d === 'high') || b.share - a.share)
-    .slice(0, MAX_LINKS);
+  // 이 기간 판정(통계의 영양 표와 같은 — 영양 탭 점검을 이 기간에 돌린 값)과 잇는 문장.
+  const links = mealGroupLinks(group, flags);
   return (
     <div id={id} role="region" aria-label={`${group.label} 영양`} className="meal-group-card">
       <div className="meal-group-head">
         <p className="meal-group-title">{group.label}</p>
-        <p className="meal-group-count">
-          주식 {group.mainCount}번{group.sideCount > 0 ? ` · 반찬 ${group.sideCount}번` : ''}
-        </p>
+        <p className="meal-group-count">{mealGroupCountText(group)}</p>
       </div>
       <p className="meal-group-kcal">
         {kcal ? (
@@ -237,28 +197,19 @@ const GroupCard = ({
       <Composition group={group.composition ?? null} average={average} />
       <p className="meal-group-colhead">이 기간 내가 먹은 것 중 이 묶음 몫</p>
       <ul>
-        {MACRO_ROWS.map(({ key, label }) => {
-          const n = group.nutrients.find((x) => x.key === key);
-          const over =
-            n !== undefined &&
-            kcal !== undefined &&
-            key !== 'kcal' &&
-            n.share >= OVER_MIN_SHARE &&
-            n.share >= kcal.share * OVER_KCAL;
-          return (
-            <li key={key} className="meal-group-row" data-over={over ? 'true' : undefined}>
-              <span className="meal-group-name">{label}</span>
-              {n ? (
-                <span className="meal-meter" aria-hidden>
-                  <span style={{ width: `${Math.min(100, n.share * 100)}%` }} />
-                </span>
-              ) : (
-                <span aria-hidden />
-              )}
-              <span className="meal-group-pct">{n ? pct(n.share) : '모름'}</span>
-            </li>
-          );
-        })}
+        {mealGroupMacroRows(group).map(({ key, label, share, over }) => (
+          <li key={key} className="meal-group-row" data-over={over ? 'true' : undefined}>
+            <span className="meal-group-name">{label}</span>
+            {share !== null ? (
+              <span className="meal-meter" aria-hidden>
+                <span style={{ width: `${Math.min(100, share * 100)}%` }} />
+              </span>
+            ) : (
+              <span aria-hidden />
+            )}
+            <span className="meal-group-pct">{share !== null ? mealShareText(share) : '모름'}</span>
+          </li>
+        ))}
       </ul>
       {group.highlights.length > 0 ? (
         <p className="meal-group-note">
@@ -266,7 +217,7 @@ const GroupCard = ({
           {group.highlights.map((h, i) => (
             <span key={h.key}>
               {i > 0 ? ' · ' : ''}
-              {h.label} {pct(h.share)}
+              {h.label} {mealShareText(h.share)}
             </span>
           ))}
         </p>
@@ -278,16 +229,13 @@ const GroupCard = ({
       ) : null}
       {links.map((l) => (
         <p key={l.key} className="meal-group-note">
-          <b className={MEAL_NUTRIENT_TONE[l.d]}>
-            {l.label} {MEAL_NUTRIENT_STATUS_LABEL[l.d]}
+          <b className={MEAL_NUTRIENT_TONE[l.status]}>
+            {l.label} {MEAL_NUTRIENT_STATUS_LABEL[l.status]}
           </b>
-          (이 기간) — 이 묶음이 {pct(l.share)}를 채웠어요.
+          (이 기간) — 이 묶음이 {mealShareText(l.share)}를 채웠어요.
         </p>
       ))}
-      <p className="meal-group-fine">
-        기록 {group.mainCount + group.sideCount}개 중 열량 {group.knownCount}개 · 탄수화물·지방{' '}
-        {group.macroKnownCount}개 반영 · 표준 영양값으로 어림
-      </p>
+      <p className="meal-group-fine">{mealGroupBasisText(group)}</p>
     </div>
   );
 };
@@ -295,12 +243,6 @@ const GroupCard = ({
 // 열량 구성 — 이 묶음의 열량이 탄수화물·단백질·지방에서 얼마나 왔나(1g = 4·4·9kcal)를 내 평균과 위아래로 견준다.
 // 세 조각이 한 막대에 붙어 있어 색으로 가른다 — 파랑·자홍·보라(충분·부족·많음의 초록·갈색·빨강과 겹치지 않게, 이 순서로
 // 색각 이상·일반 시각 검사를 통과했다 — 파랑과 보라를 붙이면 구분이 안 된다). 색만으로 읽지 않게 범례와 '탄·단·지' 숫자를 함께 둔다.
-const MACRO_PARTS = [
-  { key: 'carb', label: '탄수화물', short: '탄' },
-  { key: 'protein', label: '단백질', short: '단' },
-  { key: 'fat', label: '지방', short: '지' },
-] as const;
-
 const Composition = ({
   group,
   average,
@@ -312,7 +254,7 @@ const Composition = ({
     <div className="meal-comp-head">
       <span className="meal-comp-title">열량 구성{group ? ` · 기록 ${group.count}개` : ''}</span>
       <span className="meal-comp-keys" aria-hidden>
-        {MACRO_PARTS.map((p) => (
+        {MEAL_MACRO_PARTS.map((p) => (
           <span key={p.key} className="meal-comp-key" data-part={p.key}>
             {p.label}
           </span>
@@ -334,12 +276,12 @@ const CompositionRow = ({ label, c }: { label: string; c: MealMacroCompositionTy
   <div className="meal-comp-row">
     <span className="meal-comp-label">{label}</span>
     <span className="meal-comp-bar" aria-hidden>
-      {MACRO_PARTS.map((p) =>
+      {MEAL_MACRO_PARTS.map((p) =>
         c[p.key] > 0 ? <span key={p.key} data-part={p.key} style={{ flexGrow: c[p.key] }} /> : null,
       )}
     </span>
     <span className="meal-comp-nums">
-      {MACRO_PARTS.map((p) => `${p.short} ${pct(c[p.key])}`).join(' · ')}
+      {MEAL_MACRO_PARTS.map((p) => `${p.short} ${mealShareText(c[p.key])}`).join(' · ')}
     </span>
   </div>
 );

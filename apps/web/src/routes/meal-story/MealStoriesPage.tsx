@@ -1,9 +1,8 @@
 import { Loader2 } from 'lucide-react';
 import type { MealStoryListItemType } from '@repo/api-contract';
-import { useMealNutrition, useMealStories } from '@repo/shared';
+import { storyDirectionFor, useMealNutrition, useMealStories } from '@repo/shared';
 import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus } from '@repo/utils';
 import { MealPageHeader } from '../meal/MealPageHeader';
-import { storyDirectionFor } from '../meal/mealStoryMatch';
 import { MealStoryCards } from './MealStoryCards';
 import { MEAL_STORY_INTRO } from './mealStoryTopic';
 import './mealStory.css';

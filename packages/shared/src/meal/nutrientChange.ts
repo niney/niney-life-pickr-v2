@@ -1,6 +1,7 @@
 import {
   MEAL_NUTRIENT_MIN_COVERAGE,
   type MealNutrientStatusType,
+  type MealStatsNutrientKeyType,
   type MealStatsNutrientsResultType,
 } from '@repo/api-contract';
 import {
@@ -11,7 +12,7 @@ import {
   type MealNutrientDisplayKey,
 } from '@repo/utils';
 
-// 직전 같은 길이 기간과 견주기(2026-11-09 통계 → 2026-11-11 건강식단 이야기·홈 줄도 같이 쓴다) — 하루 평균이 10% 넘게, 그리고
+// 직전 같은 길이 기간과 견주기(2026-11-09 통계 → 2026-11-11 건강식단 이야기·홈 줄 → 2026-12-23 앱 한눈에도 같이 쓴다) — 하루 평균이 10% 넘게, 그리고
 // 날마다의 들쭉날쭉함보다 크게 달라진 영양소에만 한 줄을 붙인다.
 //
 // 10% 만 보던 때는 거의 모든 영양소가 늘 '달라졌어요'였다(2026-12-22 실제 계정): 하루 한두 끼의 기록은 날마다 크게 출렁여, 두 기간의
@@ -162,4 +163,61 @@ export const periodAndPrevious = (days: number, today: Date = new Date()): { now
     return toLocalDateKey(d);
   };
   return { now: { from: key(days - 1), to: key(0) }, previous: { from: key(2 * days - 1), to: key(days) } };
+};
+
+// ── 통계의 두 기간 ──────────────────────────────────────────────────────────
+
+/** 1주는 견주지 않는다 — 열 끼 안팎의 평균은 날마다의 출렁임이 차이보다 크다(2026-12-22). */
+export const comparesPreviousPeriod = (days: number): boolean => days > 7;
+
+export interface MealPeriodComparison {
+  /** 뚜렷하게 달라진 영양소의 한 줄 — 견주지 못했으면 비어 있다. */
+  changes: ReadonlyMap<MealStatsNutrientKeyType, string>;
+  /** 무엇과 견줬는지, 못 견줬으면 왜인지. 이번 기간부터 견줄 만하지 않으면 null(그 말은 다른 안내가 한다). */
+  note: string | null;
+}
+
+// 받침이 있으면 '은', 없으면 '는' — '1달은', '1주는'.
+const topicParticle = (word: string): string => {
+  const c = word.charCodeAt(word.length - 1);
+  return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0 ? '은' : '는';
+};
+
+const kcalText = (v: number | null): string => (v === null ? '모름' : `${Math.round(v).toLocaleString('ko-KR')}kcal`);
+
+/**
+ * 고른 기간과 직전 같은 길이 기간 — 영양소 줄마다의 변화와, 무엇과 견줬는지 한 줄. 열량 줄은 달라진 대로 말하고, 영양소 줄은
+ * 두 기간의 기록량(하루 열량)이 비슷할 때만 말한다: 하루 열량이 많이 다르면 영양소마다의 차이는 '적은 양'의 차이라 열량 줄만
+ * 견주고 그 까닭을 알린다(2026-11-11 — 전에는 모든 영양소가 함께 '줄었어요'로 나왔다).
+ */
+export const mealPeriodComparison = (
+  data: MealStatsNutrientsResultType,
+  previous: MealStatsNutrientsResultType | null | undefined,
+  /** 고른 기간의 이름(1달·3달). */
+  rangeLabel: string,
+): MealPeriodComparison => {
+  const changes = new Map<MealStatsNutrientKeyType, string>();
+  if (!isComparablePeriod(data) || !previous || previous.days !== data.days) return { changes, note: null };
+  const prevLabel = `직전 ${rangeLabel}`;
+  if (!isComparablePeriod(previous)) {
+    const why = previous.analyzedDays > 0 ? `${previous.analyzedDays}일뿐이라` : '없어';
+    return { changes, note: `${prevLabel}${topicParticle(rangeLabel)} 평균에 든 날이 ${why} 견주지 않았어요.` };
+  }
+  const energy = {
+    now: periodValueOf(data, 'kcal')?.intakePerDay ?? null,
+    before: periodValueOf(previous, 'kcal')?.intakePerDay ?? null,
+  };
+  for (const { key } of data.rows) {
+    const [now, before] = [periodValueOf(data, key), periodValueOf(previous, key)];
+    const change = key === 'kcal' ? nutrientChange(now, before) : comparableNutrientChange(now, before, energy);
+    if (change) changes.set(key, nutrientChangeText(change, prevLabel));
+  }
+  if (!comparableRecording(energy.now, energy.before)) {
+    return {
+      changes,
+      note: `${prevLabel}${topicParticle(rangeLabel)} 기록한 양이 달라(하루 열량 ${kcalText(energy.before)} → ${kcalText(energy.now)}) 열량 말고는 견주지 않았어요.`,
+    };
+  }
+  const found = changes.size > 0 ? '날마다의 들쭉날쭉함보다 크게 달라진 영양소만 줄 아래에 적었어요.' : '뚜렷하게 달라진 영양소는 없어요.';
+  return { changes, note: `${prevLabel}(평균에 든 날 ${previous.analyzedDays}일)과 견줘 ${found}` };
 };

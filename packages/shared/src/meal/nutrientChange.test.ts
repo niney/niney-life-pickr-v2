@@ -5,14 +5,17 @@ import {
   comparableNutrientChange,
   comparableRecording,
   countedDailyValues,
+  comparesPreviousPeriod,
   isComparablePeriod,
+  mealPeriodComparison,
   nutrientChange,
   nutrientChangeShort,
   nutrientChangeText,
   periodAndPrevious,
   periodValueOf,
   type NutrientPeriodValue,
-} from './mealNutrientChange';
+} from './nutrientChange.js';
+import { statsResult, statsRow } from './stats.fixture.js';
 
 // 직전 같은 길이 기간과 견주기 — 통계 탭·건강식단 이야기의 내 값·홈의 건강식단 줄이 같은 문턱과 같은 문구를 쓴다.
 
@@ -166,5 +169,54 @@ describe('periodAndPrevious', () => {
       now: { from: '2025-12-28', to: '2026-01-03' },
       previous: { from: '2025-12-21', to: '2025-12-27' },
     });
+  });
+});
+
+describe('mealPeriodComparison', () => {
+  const DAYS = 14;
+  const at = (i: number) => `2026-12-${String(i + 1).padStart(2, '0')}`;
+  const period = (kcal: number, sodium: number, counted = DAYS) =>
+    statsResult({
+      days: DAYS,
+      analyzedDays: counted,
+      dates: Array.from({ length: DAYS }, (_, i) => at(i)),
+      counted: Array.from({ length: DAYS }, (_, i) => i < counted),
+      rows: [
+        statsRow({ key: 'kcal', label: '열량', unit: 'kcal', group: 'core', intakePerDay: kcal, daily: steady(kcal) }),
+        statsRow({ key: 'sodium', label: '나트륨', intakePerDay: sodium, status: 'high', daily: steady(sodium) }),
+      ],
+    });
+
+  it('기록량이 비슷하면 달라진 영양소만 줄에 적고, 무엇과 견줬는지 알린다', () => {
+    const { changes, note } = mealPeriodComparison(period(2000, 3600), period(2000, 2800), '1달');
+    expect([...changes]).toEqual([['sodium', '직전 1달보다 하루 800mg(29%) 늘었어요']]);
+    expect(note).toBe('직전 1달(평균에 든 날 14일)과 견줘 날마다의 들쭉날쭉함보다 크게 달라진 영양소만 줄 아래에 적었어요.');
+    expect(mealPeriodComparison(period(2000, 2810), period(2000, 2800), '3달').note).toBe(
+      '직전 3달(평균에 든 날 14일)과 견줘 뚜렷하게 달라진 영양소는 없어요.',
+    );
+  });
+
+  it('기록한 양이 다르면 열량 줄만 견주고 까닭을 알린다', () => {
+    const { changes, note } = mealPeriodComparison(period(1000, 1400), period(2000, 2800), '1달');
+    expect([...changes.keys()]).toEqual(['kcal']);
+    expect(note).toBe('직전 1달은 기록한 양이 달라(하루 열량 2,000kcal → 1,000kcal) 열량 말고는 견주지 않았어요.');
+  });
+
+  it('직전 기간의 기록이 모자라면 그 사실만, 이번 기간이 모자라거나 직전을 안 받았으면 아무 말도 하지 않는다', () => {
+    expect(mealPeriodComparison(period(2000, 3600), period(2000, 2800, 2), '1달')).toEqual({
+      changes: new Map(),
+      note: '직전 1달은 평균에 든 날이 2일뿐이라 견주지 않았어요.',
+    });
+    expect(mealPeriodComparison(period(2000, 3600), period(2000, 2800, 0), '2주').note).toBe(
+      '직전 2주는 평균에 든 날이 없어 견주지 않았어요.',
+    );
+    expect(mealPeriodComparison(period(2000, 3600, 2), period(2000, 2800), '1달').note).toBeNull();
+    expect(mealPeriodComparison(period(2000, 3600), undefined, '1달').note).toBeNull();
+    // 기간을 바꾸는 사이 남은 앞 기간 값 — 길이가 다르면 견주지 않는다.
+    expect(mealPeriodComparison(period(2000, 3600), { ...period(2000, 2800), days: 30 }, '1달').note).toBeNull();
+  });
+
+  it('1주는 견주지 않는다', () => {
+    expect([7, 30, 90].map(comparesPreviousPeriod)).toEqual([false, true, true]);
   });
 });
