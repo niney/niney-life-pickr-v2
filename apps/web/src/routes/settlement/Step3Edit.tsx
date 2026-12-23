@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { SETTLEMENT_CATEGORY_OPTION_LABEL, type ReceiptItemCategoryType } from '@repo/api-contract';
 import {
+  settlementItemFromMenu,
+  settlementMenuOptions,
   useRestaurantPublic,
   useSettlementDraftStore,
   type DraftItem,
@@ -218,7 +220,7 @@ const RoundEditor = ({
   // 식당 리뷰 전체를 읽어 만드는 무거운 응답인데, 영수증으로 채운 차수는 메뉴
   // 모달을 한 번도 안 여는 일이 많다. 닫았다 다시 열면 캐시에서 바로 나온다.
   const detail = useRestaurantPublic(pickerOpen ? round.placeId : null);
-  const menus = detail.data?.menus ?? [];
+  const menus = useMemo(() => settlementMenuOptions(detail.data), [detail.data]);
 
   const subtotal = useMemo(
     () => round.items.reduce((sum, it) => sum + (it.amount || 0), 0),
@@ -323,15 +325,7 @@ const RoundEditor = ({
         loading={detail.isLoading}
         onClose={() => setPickerOpen(false)}
         onPick={(menu) => {
-          const price = parsePrice(menu.price);
-          addRoundItem(round.clientId, {
-            name: menu.name,
-            unitPrice: price,
-            quantity: 1,
-            amount: price ?? 0,
-            category: 'UNCATEGORIZED',
-            matchedMenuName: menu.name,
-          });
+          addRoundItem(round.clientId, settlementItemFromMenu(menu));
           setPickerOpen(false);
         }}
       />
@@ -497,13 +491,4 @@ const ReceiptPreviewImage = ({ url }: { url: string }) => {
       )}
     </>
   );
-};
-
-// '15,000원', '15000', null → 숫자 또는 null.
-const parsePrice = (raw: string | null): number | null => {
-  if (raw == null) return null;
-  const cleaned = raw.replace(/[^0-9]/g, '');
-  if (cleaned.length === 0) return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : null;
 };

@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import { SETTLEMENT_CATEGORY_OPTION_LABEL, type ReceiptItemCategoryType } from '@repo/api-contract';
 import {
+  settlementItemFromMenu,
+  settlementMenuOptions,
   useRestaurantPublic,
   useSettlementDraftStore,
   useTheme,
@@ -19,7 +21,7 @@ import {
 } from '@repo/shared';
 import { Lightbox } from '~/components/Lightbox';
 import { useReceiptPreviewUrl } from '~/hooks/useReceiptPreviewUrl';
-import { MenuPickerSheet, parseMenuPrice } from './MenuPickerSheet';
+import { MenuPickerSheet } from './MenuPickerSheet';
 import { RoundDiscountEditor } from './RoundDiscountEditor';
 
 interface Props {
@@ -246,7 +248,7 @@ const RoundEditor = ({ round, showInvalid, theme }: RoundEditorProps) => {
   // 달라도 활성 차수 detail 만 매번 fetch — react-query 캐시가 같은 식당 진입
   // 시 reuse 한다.
   const detail = useRestaurantPublic(round.placeId);
-  const menus = detail.data?.menus ?? [];
+  const menus = useMemo(() => settlementMenuOptions(detail.data), [detail.data]);
   const [menuPickerOpen, setMenuPickerOpen] = useState(false);
 
   // 항목 메뉴명 input ref Map — Enter 로 새 항목 추가 후 그 행 focus 이동.
@@ -406,18 +408,9 @@ const RoundEditor = ({ round, showInvalid, theme }: RoundEditorProps) => {
       <MenuPickerSheet
         open={menuPickerOpen}
         menus={menus}
+        loading={detail.isLoading}
         onClose={() => setMenuPickerOpen(false)}
-        onPick={(menu) => {
-          const price = parseMenuPrice(menu.price);
-          addRoundItem(round.clientId, {
-            name: menu.name,
-            unitPrice: price,
-            quantity: 1,
-            amount: price ?? 0,
-            category: 'UNCATEGORIZED',
-            matchedMenuName: menu.name,
-          });
-        }}
+        onPick={(menu) => addRoundItem(round.clientId, settlementItemFromMenu(menu))}
       />
 
       <View

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatMenuPrice,
+  parseMenuPrice,
   formatTimeOfDay,
   isCountedMealDay,
   mealItemLabels,
@@ -117,5 +118,15 @@ describe('mealItemLabels', () => {
 
   it('가격은 천 단위 쉼표와 원', () => {
     expect(formatMenuPrice(9000)).toBe('9,000원');
+  });
+
+  it('가격 표기는 숫자·쉼표·원만 값으로 보고, 변동·무료·범위는 비운다', () => {
+    expect(parseMenuPrice('9000')).toBe(9000);
+    expect(parseMenuPrice('23,000원')).toBe(23000);
+    expect(parseMenuPrice('가격 변동')).toBeNull();
+    expect(parseMenuPrice('무료')).toBeNull();
+    expect(parseMenuPrice('16,000~31,000원')).toBeNull();
+    expect(parseMenuPrice('67000~129000')).toBeNull();
+    expect(parseMenuPrice(null)).toBeNull();
   });
 });

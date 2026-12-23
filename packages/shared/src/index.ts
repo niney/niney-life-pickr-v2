@@ -63,6 +63,7 @@ export * from './stores/guestKeyStore.js';
 export * from './stores/tarotHistoryStore.js';
 export * from './stores/sajuProfileStore.js';
 export * from './settlement/groupSuggestion.js';
+export * from './settlement/menuOptions.js';
 export * from './settlement/participation.js';
 export * from './meal/recommendationHistory.js';
 export * from './meal/foodSearch.js';

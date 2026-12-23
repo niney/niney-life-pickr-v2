@@ -108,6 +108,16 @@ export const mealItemLabels = (items: readonly { name: string; menuName?: string
 /** 식당 메뉴 가격 표기 — 9000 → "9,000원". */
 export const formatMenuPrice = (price: number): string => `${price.toLocaleString('ko-KR')}원`;
 
+/**
+ * 식당이 적은 가격 표기 → 원. "9,000원"·"9000"만 값으로 보고 "가격 변동"·"무료"·범위("16,000~31,000원")는 null.
+ * 숫자만 긁어모으면 범위가 1600031000 이 된다(정산에서 실제로 그랬다).
+ */
+export const parseMenuPrice = (raw: string | null | undefined): number | null => {
+  if (!raw) return null;
+  const digits = raw.replace(/[,\s]/g, '').replace(/원$/, '');
+  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
+};
+
 export const MEAL_ITEM_SOURCES = ['recognized', 'manual', 'catalog', 'recommendation'] as const;
 export type MealItemSource = (typeof MEAL_ITEM_SOURCES)[number];
 

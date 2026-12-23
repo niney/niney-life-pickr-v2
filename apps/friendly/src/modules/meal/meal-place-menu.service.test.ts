@@ -5,7 +5,7 @@ import { DEFAULT_LEXICON, MenuNutritionEngine, buildCatalogIndex, catalogRow } f
 import { MenuServingResolver } from '../food/brand-food.js';
 import { compositionKey, type MenuComposition } from '../food/menu-composition.js';
 import type { MenuLine } from '../food/menu-composition.service.js';
-import { MealPlaceMenuService, parseMenuPrice, type MealPlaceMenuSource } from './meal-place-menu.service.js';
+import { MealPlaceMenuService, type MealPlaceMenuSource } from './meal-place-menu.service.js';
 
 // 식당 메뉴에서 넣기 — 그 집 메뉴명을 기록에 넣을 음식(표준명·분류·1인분 열량)으로 바꾸는 규칙. DB 없이 인메모리
 // 카탈로그로 고정한다: 같은 음식으로 볼 수 있는 매칭만 이름이 되고, 세트는 모두 이어질 때만 풀린다.
@@ -62,17 +62,6 @@ const makeService = (
 
 const menusOf = async (menus: MealPlaceMenuSource['menus'], opts?: { inactive?: string[] }) =>
   (await makeService({ name: '숯토리', menus }, opts).forPlace('place-1'))!.menus;
-
-describe('parseMenuPrice', () => {
-  it('숫자·쉼표·원만 값으로 보고, 변동·무료·범위는 비운다', () => {
-    expect(parseMenuPrice('9000')).toBe(9000);
-    expect(parseMenuPrice('23,000원')).toBe(23000);
-    expect(parseMenuPrice('가격 변동')).toBeNull();
-    expect(parseMenuPrice('무료')).toBeNull();
-    expect(parseMenuPrice('16,000~31,000원')).toBeNull();
-    expect(parseMenuPrice(null)).toBeNull();
-  });
-});
 
 describe('MealPlaceMenuService.forPlace', () => {
   it('식당이 없으면 null, 메뉴가 없으면 빈 목록', async () => {

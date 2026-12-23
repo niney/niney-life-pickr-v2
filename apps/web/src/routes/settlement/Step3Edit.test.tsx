@@ -95,6 +95,57 @@ describe('Step3Edit', () => {
     expect(detailCalls).toBe(1);
   });
 
+  it('메뉴판 사진에서 찾은 메뉴도 고를 수 있고, 술은 분류까지 붙는다', async () => {
+    useSettlementDraftStore.setState({ participants: [], rounds: [manualRound()] });
+    server.use(
+      http.get(DETAIL_URL, () =>
+        HttpResponse.json({
+          placeId: TEST_PLACE_ID,
+          name: '초밥천국',
+          menus: [{ name: '화덕족발', price: '39,000~49,000원' }],
+          menuBoard: {
+            images: [],
+            addedMenus: [
+              { name: '산낙지', price: '시가', description: null, uploadedOn: '2026-10-19' },
+              { name: '참이슬', price: '5000', description: null, uploadedOn: '2026-10-19' },
+            ],
+            newerPrices: [],
+          },
+          reviewsFirstPage: [],
+          reviewCounts: { all: 0, positive: 0, negative: 0 },
+        }),
+      ),
+    );
+    renderStep();
+    const pick = async (name: RegExp) => {
+      fireEvent.click(screen.getByRole('button', { name: '메뉴에서 추가' }));
+      fireEvent.click(await screen.findByRole('button', { name }));
+    };
+
+    fireEvent.click(screen.getByRole('button', { name: '메뉴에서 추가' }));
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '화덕족발금액은 직접 입력39,000~49,000원',
+      expect.stringContaining('메뉴판 사진에서 찾은 메뉴'),
+      '참이슬2026.10 사진5,000원',
+      '산낙지2026.10 사진 · 금액은 직접 입력시가',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+
+    await pick(/참이슬/);
+    // 범위 가격은 숫자를 이어 붙이지 않고 비워 둔다(예전엔 3,900,049,000원이 들어갔다).
+    await pick(/화덕족발/);
+    expect(
+      useSettlementDraftStore
+        .getState()
+        .rounds[0]!.items.slice(1)
+        .map((it) => [it.name, it.unitPrice, it.amount, it.category]),
+    ).toEqual([
+      ['참이슬', 5_000, 5_000, 'ALCOHOL'],
+      ['화덕족발', null, 0, 'UNCATEGORIZED'],
+    ]);
+  });
+
   it('영수증 미리보기는 받아오는 동안에도 이미지 높이만큼 자리를 잡아 둔다', async () => {
     useSettlementDraftStore.setState({
       participants: [],

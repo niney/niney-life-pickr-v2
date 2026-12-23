@@ -72,7 +72,7 @@ export const DRINK_KINDS: DrinkKindDef[] = [
       '켈리',
       '클라우드',
       '하이트',
-      '라거',
+      { kw: '라거', noHangul: 'after' }, // 아스파라거스
       '필스너',
       '하이네켄',
       '아사히',
@@ -145,6 +145,7 @@ export const DRINK_KINDS: DrinkKindDef[] = [
     category: 'NON_ALCOHOL',
     keywords: [
       { kw: '콜라', noHangul: 'after' }, // "제로콜라" ✅ / "콜라겐족발" ❌
+      '코카콜라', // "코카콜라제로"
       '펩시',
     ],
   },

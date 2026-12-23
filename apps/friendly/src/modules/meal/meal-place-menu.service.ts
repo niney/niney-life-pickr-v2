@@ -12,7 +12,7 @@ import {
   type MealPlaceMenusResultType,
   type MealPortionType,
 } from '@repo/api-contract';
-import { mealPortionFactor } from '@repo/utils';
+import { mealPortionFactor, parseMenuPrice } from '@repo/utils';
 import { AsyncGate } from '../../lib/async-gate.js';
 import { normalizeTerm } from '../../lib/text.js';
 import type { FoodMatch, FoodService } from '../food/food.service.js';
@@ -122,13 +122,6 @@ export interface MealPlaceMenuServiceDeps {
   logger?: FastifyBaseLogger;
   gate?: AsyncGate;
 }
-
-/** 식당이 적은 가격 표기 → 원. "9,000원"·"9000"만 값으로 보고 "가격 변동"·"무료"·범위("16,000~31,000원")는 null. */
-export const parseMenuPrice = (raw: string | null | undefined): number | null => {
-  if (!raw) return null;
-  const digits = raw.replace(/[,\s]/g, '').replace(/원$/, '');
-  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
-};
 
 /** 카탈로그로 못 이은 메뉴의 기록 이름 — 태그·중량·인분 표식을 뗀 이름. 다 떼어져 비면 원래 표기. */
 const plainName = (menuName: string): string => {

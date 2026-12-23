@@ -144,8 +144,9 @@ export type NaverMenuBoardImageType = z.infer<typeof NaverMenuBoardImage>;
 
 // 메뉴판 사진에서 읽은 메뉴(여러 장을 합쳐 같은 이름은 한 번 — 최근 사진 우선)를 등록 메뉴와 짝지은 결과.
 // 사진을 다시 읽지 않아도 등록 메뉴가 바뀌면 저장 때 다시 계산된다. 등록 메뉴에 없는 것(origin 'menu-board')은 공개 상세
-// (menuBoard.addedMenus)와 식단의 식당 메뉴(MealPlaceMenu.fromMenuBoard)에 나간다 — 칼로리·정산엔 아직 안 쓴다. 외국어 번역판과
-// 다른 사진에 한 번 더 적힌 메뉴는 여기 담지 않는다(원문은 menuBoardImages[].read 에 있다).
+// (menuBoard.addedMenus — 정산의 '메뉴에서 추가'도 이것을 쓴다)와 식단의 식당 메뉴(MealPlaceMenu.fromMenuBoard)에 나간다.
+// 칼로리와 영수증 추출의 메뉴 이름 힌트엔 아직 안 쓴다. 외국어 번역판과 다른 사진에 한 번 더 적힌 메뉴는 여기 담지
+// 않는다(원문은 menuBoardImages[].read 에 있다).
 export const MenuBoardMenuOrigin = z.enum([
   'menu-board', // 등록 메뉴에 없고 메뉴판 사진에만 있는 메뉴 — 이미지로 등록된 메뉴
   'registered', // 등록 메뉴와 같은 메뉴 — 사진은 확인·가격 비교용
