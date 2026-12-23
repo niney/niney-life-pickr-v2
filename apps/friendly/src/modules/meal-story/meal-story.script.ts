@@ -6,6 +6,7 @@ import {
   MEAL_STORY_SLUG_PATTERN,
   MealStatsNutrientKey,
   MealStoryAction,
+  MealStoryCreature,
   MealStoryDishKind,
   MealStoryIcon,
   MealStoryLook,
@@ -231,6 +232,53 @@ export const MealStoryScriptScene = z.discriminatedUnion('type', [
       note: text(90).optional(),
     })
     .strict(),
+  // 깊이 내려가기 — 음식 여섯~스물넷을 값만큼 깊은 곳에 놓는다('한 그릇에 든 나트륨만큼 깊은 바다'). 원고는 음식마다 값을 가리키고
+  // 생물의 모습(creature)을 고르기만 한다: 놓는 차례(얕은 것부터)·기준 대비 %·처음 넘는 곳·바꿔 보기의 차이는 서버가 낸다(resolve).
+  // 영상이 아니라 스크롤해 내려가는 화면이고, 바다(look sea)만 그린다.
+  z
+    .object({
+      type: z.literal('dive'),
+      title: text(32),
+      // 무엇을 놓았는지('식당·집 음식 한 그릇').
+      basis: text(24),
+      // 음식 하나를 세는 말('한 그릇') — '여기부터는 한 그릇만으로 하루 기준을 넘어요'.
+      each: text(6),
+      // 넘지 않으려는 기준 — 바다에 선을 긋고 그 아래는 물빛이 어두워진다. 값은 섭취기준(kdri)이나 출처 있는 고정값.
+      limit: z.object({ label: text(8), value: MealStoryValueRef }).strict(),
+      items: z
+        .array(
+          z
+            .object({
+              // 구간 이름·바꿔 보기가 부르는 이름.
+              id: Id,
+              label: text(10),
+              // 옆 글('식당 한 그릇') — 양은 서버가 가리킴에서 붙인다.
+              sub: text(10).optional(),
+              creature: MealStoryCreature,
+              value: MealStoryValueRef,
+            })
+            .strict(),
+        )
+        .min(6)
+        .max(24),
+      // 구간 이름 — 어느 음식의 바로 위에 놓을지로 적는다(깊이를 숫자로 적지 않는다). 앞 음식과의 사이가 넓은 곳에.
+      zones: z
+        .array(z.object({ before: Id, label: text(12), text: text(40).optional() }).strict())
+        .max(4)
+        .optional(),
+      // 바꿔 보기 — 깊은 것 대신 얕은 것. 같은 조사(식당끼리)·비슷한 종류끼리 짝짓는다.
+      swaps: z
+        .array(z.object({ from: Id, to: Id }).strict())
+        .max(4)
+        .optional(),
+      // 보는 사람의 하루 평균을 같은 바다에 띄운다(로그인했을 때만).
+      my: MealStatsNutrientKey.optional(),
+      // 표준데이터에서 한 그릇 무게까지 조사한 식당 음식(외식(분석함량)) 모두 가운데 한 그릇이 기준을 넘는 것의 수 — build:meal-stories 가 세어 foods.json 에
+      // 적는다(원고에 숫자를 적지 않는다). 음식이 모두 한 그릇(dish) 값일 때만.
+      census: z.literal('eatout').optional(),
+      note: text(90).optional(),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('list'),
@@ -377,9 +425,9 @@ export const MealStoryScript = z
     title: text(32),
     summary: text(90),
     topic: MealStoryTopic.strict().optional(),
-    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)·table(밥상)·pixel(도트 블록)은 레시피 장면을
-    // 못 그리고, 따라가기는 route 만, 한 상은 table 만, 칸 채우기는 pixel 만 그린다(점검이 막는다 — meal-story.defs 의
-    // MEAL_STORY_LOOK_SCENES).
+    // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)·table(밥상)·pixel(도트 블록)·sea(바다 — 영상이
+    // 아니라 스크롤해 내려가는 화면)는 레시피 장면을 못 그리고, 따라가기는 route 만, 한 상은 table 만, 칸 채우기는 pixel 만, 깊이
+    // 내려가기는 sea 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES).
     look: MealStoryLook.optional(),
     publishedAt: DateString,
     reviewedAt: DateString.nullable(),
@@ -424,6 +472,17 @@ export const MealStoryFoodsFile = z
         })
         .strict(),
     ),
+    // 깊이 내려가기의 census — 표준데이터에서 한 그릇 무게까지 조사한 식당 음식 total 가지 가운데 한 그릇의 nutrient 가 limit 을 넘는 것 over 가지.
+    census: z
+      .object({
+        scope: z.literal('eatout'),
+        nutrient: MealStoryNutrient,
+        limit: z.number().positive(),
+        total: z.number().int().positive(),
+        over: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type MealStoryFoodsFileType = z.infer<typeof MealStoryFoodsFile>;

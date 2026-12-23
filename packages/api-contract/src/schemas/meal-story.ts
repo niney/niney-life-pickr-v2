@@ -126,6 +126,35 @@ export type MealStoryIconType = z.infer<typeof MealStoryIcon>;
 export const MealStoryDishKind = z.enum(['rice', 'soup', 'stew', 'kimchi', 'greens', 'egg', 'meat', 'fish', 'tofu', 'side']);
 export type MealStoryDishKindType = z.infer<typeof MealStoryDishKind>;
 
+/**
+ * 깊이 내려가기 장면의 음식이 바다에서 보이는 모습(2026-12-23) — 면은 해파리(엎은 그릇이 갓, 면발이 촉수), 뚝배기는 거북이,
+ * 김밥·만두·생선구이는 물고기, 피자는 가오리, 밥은 조개, 샐러드·비빔밥은 말미잘. 새 이름은 웹 motion/sea 의 그림과 함께 늘린다.
+ */
+export const MealStoryCreature = z.enum([
+  'rice',
+  'salad',
+  'grilledfish',
+  'steamedegg',
+  'gimbap',
+  'dumpling',
+  'pizza',
+  'bibimbap',
+  'perillanoodle',
+  'galbitang',
+  'sundaeguk',
+  'ramen',
+  'pho',
+  'kimchijjigae',
+  'jajangmyeon',
+  'kimchiramen',
+  'jjamppong',
+  'kimchiudon',
+  'haejangguk',
+  'naengmyeon',
+  'udon',
+]);
+export type MealStoryCreatureType = z.infer<typeof MealStoryCreature>;
+
 export const MealStoryStatus = z.enum(['draft', 'published']);
 export type MealStoryStatusType = z.infer<typeof MealStoryStatus>;
 
@@ -350,6 +379,42 @@ export const MealStoryScene = z.discriminatedUnion('type', [
     multiple: z.number().int().nullable(),
     note: z.string().nullable(),
   }),
+  // 깊이 내려가기(2026-12-23) — 음식 여럿(6~24)을 값만큼 깊은 곳에 놓는다. 다른 장면은 재생해서 보지만 이것은 보는 사람이
+  // 스크롤해 내려간다: 내려간 만큼이 곧 값이다(직선 눈금). 바다 그림체(look sea)만 그리고, 글로 보기는 얕은 것부터 줄로 적는다.
+  z.object({
+    type: z.literal('dive'),
+    title: z.string(),
+    // 무엇을 놓았는지('식당·집 음식 한 그릇').
+    basis: z.string(),
+    // 음식 하나를 세는 말('한 그릇') — '여기부터는 한 그릇만으로 하루 기준을 넘어요'.
+    each: z.string(),
+    limit: z.object({ label: z.string(), figure: MealStoryFigure }),
+    // 얕은 것(작은 값)부터 — 서버가 값 순으로 놓는다. 값을 모르거나 단위가 기준과 다른 음식은 빠진다(점검이 알린다).
+    items: z.array(
+      z.object({
+        label: z.string(),
+        // 옆 글('식당 한 그릇 · 900g'). 없으면 null.
+        sub: z.string().nullable(),
+        creature: MealStoryCreature,
+        figure: MealStoryFigure,
+        // 기준의 몇 %(반올림 — 아주 작은 값은 0). 기준을 모르면 null.
+        percent: z.number().int().nullable(),
+        // 이것 하나로 기준을 넘는다.
+        over: z.boolean(),
+      }),
+    ),
+    // 구간 이름 — before(음식의 차례)의 바로 위, 앞 음식과의 사이에 놓인다.
+    zones: z.array(z.object({ before: z.number().int(), label: z.string(), text: z.string().nullable() })),
+    // 이것 하나로 기준을 넘는 첫 음식의 차례. 없으면 null.
+    crossAt: z.number().int().nullable(),
+    // 바꿔 보기 — 깊은 것(from) 대신 얕은 것(to), diff 는 그만큼 얕아지는 값(기준과 같은 단위), percent 는 기준의 몇 %인지.
+    swaps: z.array(z.object({ from: z.number().int(), to: z.number().int(), diff: z.number(), percent: z.number().int().nullable() })),
+    // 보는 사람의 하루 평균을 같은 바다에 띄울 때의 통계 영양소 키(값은 화면이 통계에서 채운다). 없으면 null.
+    my: MealStatsNutrientKey.nullable(),
+    // 표준데이터의 분석한 식당 음식 가운데 한 그릇 무게까지 있는 것 모두(total)와 그 한 그릇이 기준을 넘는 것(over)의 수. 세지 않았으면 null.
+    census: z.object({ total: z.number().int(), over: z.number().int() }).nullable(),
+    note: z.string().nullable(),
+  }),
   z.object({
     type: z.literal('list'),
     title: z.string(),
@@ -399,10 +464,11 @@ export const MealStorySourceRef = z.object({
  * 고르는 편), route = 노선도(2026-11-26 — 밝은 바탕의 노선·역명판, 끼니를 따라가며 더하는 편), table = 밥상(2026-11-29 —
  * 위에서 내려다본 한 상, 그릇 크기가 곧 양. 한 상의 몫을 나누는 편), pixel = 도트 블록(2026-11-30 — 짙은 바탕에 네모 블록이
  * 떨어져 판의 칸을 채운다. 기준을 칸으로 세는 편). 영상으로 보기만 달라지고 글로 보기·목록은 같다.
- * chalk·route·table·pixel 은 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만, 한 상(spread)은
- * table 만, 칸 채우기(board)는 pixel 만 그린다.
+ * sea = 바다(2026-12-23) — 영상이 아니다: 스크롤한 만큼 깊이 내려가는 화면이고 음식이 바다 생물로 제 깊이에 산다.
+ * chalk·route·table·pixel·sea 는 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만, 한 상(spread)은
+ * table 만, 칸 채우기(board)는 pixel 만, 깊이 내려가기(dive)는 sea 만 그린다.
  */
-export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel']);
+export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel', 'sea']);
 export type MealStoryLookType = z.infer<typeof MealStoryLook>;
 
 export const MealStory = z.object({
@@ -445,6 +511,8 @@ export const MealStoryListItem = z.object({
   publishedAt: DateString,
   coverUrl: z.string().nullable(),
   sceneCount: z.number().int(),
+  // 그림체 — 바다(sea)는 장면을 넘기지 않고 내려가 보는 이야기라 카드가 장면 수 대신 그렇게 적는다.
+  look: MealStoryLook,
   // 이 스토리 레시피를 맞춘 카탈로그 음식 id — 누군가 [이 레시피로 기록]을 누른 적이 있을 때만 있다(없으면 null).
   // 식단 기록 상세가 항목의 foodId 와 맞춰 '이 레시피 이야기 보기'를 잇는다.
   recipeFoodId: z.string().nullable(),

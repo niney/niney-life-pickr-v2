@@ -4,7 +4,7 @@ import { parseCsv } from '../../lib/csv.js';
 import { numOrNull } from '../../lib/narrow.js';
 import { looseNutrientHeader } from '../food/food-nutrients.js';
 import { decodeLifeCsv } from '../life-map/life-map-master.service.js';
-import { MEAL_STORY_NUTRIENTS } from './meal-story.defs.js';
+import { MEAL_STORY_NUTRIENTS, kdriFigure, roundForUnit } from './meal-story.defs.js';
 import type {
   MealStoryFoodsFileType,
   MealStoryPer100CountsType,
@@ -226,6 +226,42 @@ export const dishProblem = (row: FoodRow): string | null => {
   return null;
 };
 
+/**
+ * 깊이 내려가기의 census — 분석한 식당 음식(외식) 가운데 한 그릇 무게까지 있는 것을 모두 세고, 그 한 그릇이 기준을 넘는 것을 센다(100g 값만 있는
+ * 행은 한 그릇에 얼마인지 몰라 세지 못한다 — 2026-12 기준 648행 중 198행). 한 그릇 값은 원고의 한 그릇 가리킴과
+ * 같은 셈(100g당 값 × 한 그릇 무게, 단위대로 반올림)이고, 그 영양소 값이 없는 행은 세지 않는다. 세지 못하면 까닭을 problems 에.
+ */
+const diveCensus = (script: MealStoryScriptType, rows: FoodRow[] | undefined, problems: string[]): MealStoryFoodsFileType['census'] => {
+  const dive = script.scenes.find((s) => s.type === 'dive' && s.census !== undefined);
+  if (dive?.type !== 'dive') return undefined;
+  const nutrients = new Set(dive.items.map((it) => ('dish' in it.value ? it.value.nutrient : null)));
+  const [nutrient] = nutrients;
+  const ref = dive.limit.value;
+  const limit = 'kdri' in ref ? kdriFigure(ref.kdri, ref.sex).value : 'value' in ref ? ref.value : null;
+  if (nutrients.size !== 1 || !nutrient || limit === null) {
+    problems.push('census: 음식이 모두 같은 영양소의 한 그릇(dish) 값이고 기준이 섭취기준·고정값일 때만 센다');
+    return undefined;
+  }
+  if (!rows) {
+    problems.push(`census: ${MEAL_STORY_FOOD_FILES.dish} 이 없다(data/open/food/)`);
+    return undefined;
+  }
+  let total = 0;
+  let over = 0;
+  for (const r of rows) {
+    if (dishProblem(r) !== null || !(r.origin ?? '').includes('외식')) continue;
+    const v = r.per100[nutrient];
+    if (v === null || v === undefined) continue;
+    total += 1;
+    if (roundForUnit((v * r.servingG!) / 100, MEAL_STORY_NUTRIENTS[nutrient].unit) > limit) over += 1;
+  }
+  if (total === 0) {
+    problems.push('census: 한 그릇 무게까지 있는 분석한 식당 음식이 하나도 없다');
+    return undefined;
+  }
+  return { scope: 'eatout', nutrient, limit, total, over };
+};
+
 /** 원고의 foods(manual 제외)를 표준데이터로 푼다. 풀지 못한 것은 problems 에. */
 export const buildMealStoryFoods = (
   script: MealStoryScriptType,
@@ -349,5 +385,6 @@ export const buildMealStoryFoods = (
       };
     }
   }
-  return { file: { generatedBy: 'build:meal-stories', foods }, problems };
+  const census = diveCensus(script, tables.dish, problems);
+  return { file: { generatedBy: 'build:meal-stories', foods, ...(census ? { census } : {}) }, problems };
 };

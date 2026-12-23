@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { MealStory, MealStoryListItem } from '@repo/api-contract';
 import { checkMealStory } from './meal-story.check.js';
 import { MEAL_STORY_PER100_KEYS } from './meal-story.foods.js';
 import { MealStoryFoodsFile } from './meal-story.script.js';
@@ -33,6 +34,9 @@ describe('건강식단 스토리 원고', () => {
       : null;
     const result = checkMealStory(loaded, { foodsFile });
     expect(result.errors).toEqual([]);
+    // 서버가 내보내는 모양 — 응답도 계약으로 검사하니, 어긋나면 그 편을 여는 순간 500 이다.
+    expect(MealStory.safeParse(loaded.story).error).toBeUndefined();
+    expect(MealStoryListItem.safeParse(loaded.listItem).error).toBeUndefined();
   });
 
   it.each(slugs)('%s — foods.json 을 지금 빌더로 만들었다(표준데이터로 푼 식품은 값 이름이 모두 있다)', (slug) => {

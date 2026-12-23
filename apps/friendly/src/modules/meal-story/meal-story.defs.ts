@@ -48,6 +48,9 @@ export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly
   table: ['cover', 'stat', 'spread', 'list', 'outro'],
   // 도트 블록 — 칸 채우기(board)는 이 그림체만 그린다(웹 motion/pixel/pixelLayout.ts 의 pixelDraws 와 같은 목록).
   pixel: ['cover', 'stat', 'board', 'list', 'outro'],
+  // 바다 — 영상이 아니라 스크롤해 내려가는 화면(웹 MealStorySea). 표지는 수면, 목록·마무리는 바닥에 놓이고 깊이 내려가기(dive)는
+  // 이 그림체만 그린다. 큰 숫자 장면이 없다: 기준은 바다의 선, 내 평균은 잠수함이다.
+  sea: ['cover', 'dive', 'list', 'outro'],
 };
 
 // 그림 표지의 그림을 바꾸면(tools/meal-motion 의 Poster) 이 숫자를 올린다 — 모든 편의 그림 표지를 다시 만들게 된다.
@@ -73,6 +76,9 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   // 도트 블록의 그림 표지는 첫 칸 채우기 장면의 블록(항목마다의 칸 수)을 쌓아 그린다.
   const board = story.scenes.find((s) => s.type === 'board');
   if (board?.type === 'board') drawn.push([board.cells, board.items.map((it) => it.cells)]);
+  // 바다의 그림 표지는 깊이 내려가기 장면의 음식 몇을 제 깊이(기준 대비 %)에, 기준선을 그 값과 함께 그린다.
+  const dive = story.scenes.find((s) => s.type === 'dive');
+  if (dive?.type === 'dive') drawn.push([dive.limit.label, dive.limit.figure.value, dive.items.map((it) => [it.creature, it.percent])]);
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 

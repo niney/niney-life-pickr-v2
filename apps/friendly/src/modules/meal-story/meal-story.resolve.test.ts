@@ -860,6 +860,223 @@ describe('칸 채우기(board)', () => {
   });
 });
 
+describe('깊이 내려가기(dive)', () => {
+  type DiveScript = Extract<MealStoryScriptType['scenes'][number], { type: 'dive' }>;
+  const sodium = (food: string, grams: number) => ({ food, nutrient: 'sodiumMg', grams }) as const;
+  // 원고의 차례는 깊이와 무관하다 — 일부러 섞어 적는다(기준 1,000mg).
+  const items: DiveScript['items'] = [
+    { id: 'pan', label: '큰 냄비', sub: '식당', creature: 'udon', value: sodium('sauce', 300) },
+    { id: 'plain', label: '국수', creature: 'rice', value: sodium('noodle', 50) },
+    { id: 'cup', label: '작은 컵', sub: '집', creature: 'ramen', value: sodium('sauce', 100) },
+    { id: 'dip', label: '찍어 먹기', creature: 'gimbap', value: sodium('sauce', 20) },
+    { id: 'bowl', label: '한 대접', creature: 'pho', value: sodium('sauce', 200) },
+    { id: 'half', label: '반 컵', creature: 'dumpling', value: sodium('sauce', 50) },
+  ];
+  const dive: DiveScript = {
+    type: 'dive',
+    title: '소스의 깊이',
+    basis: '소스를 넣은 만큼',
+    each: '한 그릇',
+    limit: { label: '하루 기준', value: { value: 1000, unit: 'mg', source: 'my-book' } },
+    items,
+    zones: [{ before: 'cup', label: '어스름한 바다', text: '국물이 살아요' }],
+    swaps: [{ from: 'pan', to: 'cup' }],
+    my: 'sodium',
+    note: '덧말',
+  };
+  /** 바다 그림체의 원고(레시피 없음). */
+  const sea = (scene: DiveScript = dive, over: Partial<MealStoryScriptType> = {}) =>
+    base({
+      look: 'sea',
+      topic: { nutrient: 'sodium', direction: 'reduce' },
+      recipe: undefined,
+      scenes: [{ type: 'cover', kicker: '시험', title: '시험 바다' }, scene, { type: 'outro', title: '끝', actions: ['log', 'share'] }],
+      ...over,
+    });
+  const diveOf = (script: MealStoryScriptType, file: MealStoryFoodsFileType = foods) => {
+    const { story, issues } = resolveMealStory(script, file, imageUrl);
+    return { scene: sceneOf(story.scenes, 'dive'), issues };
+  };
+
+  it('얕은 것부터 놓는다 — 차례·기준 대비 %·처음 넘는 곳은 서버가 내고, 구간·바꿔 보기의 이름을 놓인 차례로 바꾼다', () => {
+    const { scene, issues } = diveOf(sea());
+    expect(issues).toEqual([]);
+    expect(scene.items.map((it) => [it.label, it.sub, it.creature, it.figure.value, it.percent, it.over])).toEqual([
+      // 3mg 은 0.3% — 0 으로 반올림된다(화면은 '1% 미만'이라고 적는다).
+      ['국수', '50g', 'rice', 3, 0, false],
+      ['찍어 먹기', '20g', 'gimbap', 120, 12, false],
+      ['반 컵', '50g', 'dumpling', 300, 30, false],
+      ['작은 컵', '집 · 100g', 'ramen', 600, 60, false],
+      ['한 대접', '200g', 'pho', 1200, 120, true],
+      ['큰 냄비', '식당 · 300g', 'udon', 1800, 180, true],
+    ]);
+    expect(scene).toMatchObject({
+      title: '소스의 깊이',
+      basis: '소스를 넣은 만큼',
+      each: '한 그릇',
+      limit: { label: '하루 기준', figure: { value: 1000, unit: 'mg' } },
+      crossAt: 4,
+      zones: [{ before: 3, label: '어스름한 바다', text: '국물이 살아요' }],
+      swaps: [{ from: 5, to: 3, diff: 1200, percent: 120 }],
+      my: 'sodium',
+      census: null,
+      note: '덧말',
+    });
+    // 목록 항목도 그림체를 싣는다(카드가 장면 수 대신 '내려가 보는 이야기'라고 적는다).
+    expect(resolveMealStory(sea(), foods, imageUrl).listItem.look).toBe('sea');
+    expect(resolveMealStory(base(), foods, imageUrl).listItem.look).toBe('paper');
+    // 적지 않은 것은 비어 있다. 아무것도 기준을 넘지 않으면 넘는 곳도 없다.
+    const bare = diveOf(sea({ type: 'dive', title: '소스', basis: '소스', each: '한 그릇', limit: { label: '기준', value: { value: 5000, unit: 'mg', source: 'my-book' } }, items }));
+    expect(bare.scene).toMatchObject({ zones: [], swaps: [], my: null, census: null, note: null, crossAt: null });
+    // 여섯 가지는 있어야 내려가는 이야기가 된다.
+    expect(() => sea({ ...dive, items: items.slice(0, 5) })).toThrow();
+  });
+
+  it('값을 모르거나 단위가 다른 음식은 놓을 깊이가 없어 뺀다 — 섭취기준·내 기록은 음식의 값이 아니다. 잘못 적은 이름은 issues', () => {
+    const broken = diveOf(
+      sea({
+        ...dive,
+        items: [
+          ...items.slice(0, 5),
+          { id: 'herb', label: '허브', creature: 'salad', value: sodium('herb', 10) },
+          { id: 'kcal', label: '열량', creature: 'pizza', value: { food: 'noodle', nutrient: 'kcal', grams: 100 } },
+          { id: 'limit', label: '기준', creature: 'pizza', value: { kdri: 'sodium' } },
+          { id: 'cup', label: '또 작은 컵', creature: 'ramen', value: sodium('sauce', 90) },
+        ],
+        zones: [{ before: 'half', label: '없는 음식 앞' }],
+        swaps: [
+          { from: 'pan', to: 'herb' },
+          { from: 'dip', to: 'bowl' },
+        ],
+      }),
+    );
+    expect(broken.scene.items.map((it) => it.label)).toEqual(['국수', '찍어 먹기', '또 작은 컵', '작은 컵', '한 대접', '큰 냄비', '기준']);
+    expect(broken.scene).toMatchObject({ zones: [], swaps: [] });
+    expect(broken.issues).toEqual([
+      expect.stringContaining('음식 6: 허브 의 나트륨 값이 없다'),
+      expect.stringContaining('음식 7: 단위(kcal)가 기준(mg)과 다르다'),
+      expect.stringContaining('음식 8: 놓는 값은 식품·음식·레시피·고정값으로 가리킨다'),
+      expect.stringContaining("음식 9: 이름 'cup' 가 겹친다"),
+      expect.stringContaining("구간 '없는 음식 앞' 이 가리키는 음식 'half' 가 없다"),
+      expect.stringContaining("바꿔 보기 'pan → herb' 의 음식이 없다"),
+      expect.stringContaining("바꿔 보기 'dip → bowl' 는 얕아지지 않는다"),
+    ]);
+    // 내 기록은 바다의 선이 될 수 없다.
+    expect(diveOf(sea({ ...dive, limit: { label: '내 평균', value: { my: 'sodium' } } })).issues).toEqual(
+      expect.arrayContaining([expect.stringContaining('기준: 내 기록(my)은 기준으로 쓸 수 없다')]),
+    );
+  });
+
+  it('센 수(census) — 빌더가 한 그릇 무게까지 조사한 식당 음식만 세어 foods.json 에 적고, 기준이 달라졌는데 다시 만들지 않으면 issues', () => {
+    const row = (code: string, over: Partial<FoodRow> = {}): FoodRow => ({
+      code,
+      name: '우동',
+      category: '면 및 만두류',
+      basis: '100g',
+      per100: { kcal: 65, sodiumMg: 300 },
+      servingG: 1000,
+      origin: '외식(분석함량)',
+      ...over,
+    });
+    const codes = Array.from({ length: 6 }, (_, i) => `D303-16443000${i}-0001`);
+    const script = (limit: DiveScript['limit'] = { label: '하루 기준', value: { kdri: 'sodium' } }) =>
+      sea(
+        {
+          type: 'dive',
+          title: '한 그릇의 깊이',
+          basis: '식당 음식 한 그릇',
+          each: '한 그릇',
+          limit,
+          items: codes.map((_, i) => ({ id: `d${i}`, label: `음식 ${i}`, creature: 'udon', value: { dish: `d${i}`, nutrient: 'sodiumMg' } })),
+          census: 'eatout',
+        },
+        { foods: codes.map((code, i) => ({ id: `d${i}`, label: `음식 ${i}`, ref: { db: 'dish', code } })) },
+      );
+    const rows = [
+      // 원고가 쓰는 여섯 — 500 · 900 · 1,300 · 1,700 · 2,300(기준과 같으면 넘은 것이 아니다) · 2,500mg.
+      ...[50, 90, 130, 170, 230, 250].map((mg, i) => row(codes[i]!, { per100: { kcal: 60, sodiumMg: mg } })),
+      // 원고에 없는 식당 음식도 센다 — 넘는 것 하나, 아닌 것 하나.
+      row('D303-000000001-0001', { per100: { kcal: 60, sodiumMg: 400 } }),
+      row('D303-000000002-0001', { per100: { kcal: 60, sodiumMg: 10 } }),
+      // 세지 않는 것 — 집 음식·급식·간편조리세트·한 그릇 무게가 없는 것·값을 모르는 것.
+      row('D101-000000003-0001', { origin: '가정식(분석 함량)', per100: { kcal: 60, sodiumMg: 900 } }),
+      row('D703-000000004-0001', { origin: '산업체급식(재료량 기반 산출 함량)', per100: { kcal: 60, sodiumMg: 900 } }),
+      row('D303-000000005-0001', { name: '우동_간편조리세트', per100: { kcal: 60, sodiumMg: 900 } }),
+      row('D303-000000006-0001', { servingG: null, per100: { kcal: 60, sodiumMg: 900 } }),
+      row('D303-000000007-0001', { per100: { kcal: 60, sodiumMg: null } }),
+    ];
+    const built = buildMealStoryFoods(script(), { dish: rows });
+    expect(built.problems).toEqual([]);
+    expect(built.file.census).toEqual({ scope: 'eatout', nutrient: 'sodiumMg', limit: 2300, total: 8, over: 2 });
+    expect(diveOf(script(), built.file)).toMatchObject({ issues: [], scene: { census: { total: 8, over: 2 } } });
+
+    // 기준이 바뀌었는데 다시 만들지 않았거나 아예 세지 않았으면 화면에 보이지 않고 알린다.
+    const moved = script({ label: '기준', value: { value: 2000, unit: 'mg', source: 'my-book' } });
+    for (const [s, file] of [[moved, built.file], [script(), { ...built.file, census: undefined }]] as const) {
+      expect(diveOf(s, file)).toMatchObject({ issues: [expect.stringContaining('build:meal-stories 를 돌린다')], scene: { census: null } });
+    }
+    // 음식이 한 그릇(dish) 값이 아니면 셀 수 없다. 세어 달라고 하지 않은 원고에는 아무것도 적지 않는다.
+    expect(buildMealStoryFoods(sea({ ...dive, census: 'eatout' }), { dish: rows, raw: [], processed: [] }).problems).toEqual(
+      expect.arrayContaining([expect.stringContaining('census: 음식이 모두 같은 영양소의 한 그릇(dish) 값이고')]),
+    );
+    expect(buildMealStoryFoods(sea(), { dish: rows, raw: [], processed: [] }).file).not.toHaveProperty('census');
+  });
+
+  it('점검 — 바다(sea)만 그린다, 줄이기 주제에만. 이름이 겹칠 만큼 붙은 값·너무 깊은 음식·좁은 구간은 경고하고 값과 센 수를 사람 확인 목록에 찍는다', () => {
+    const check = (script: MealStoryScriptType) => checkMealStory({ ...resolveMealStory(script, foods, imageUrl), script, dir: '/x' });
+    const ok = check(sea());
+    expect(ok.errors).toEqual([]);
+    expect(ok.warnings).toEqual([]);
+    expect(ok.review).toEqual(
+      expect.arrayContaining([
+        "장면 2 '소스의 깊이': 하루 기준 1,000mg — 국수 3mg(0%) · 찍어 먹기 120mg(12%) · 반 컵 300mg(30%) · 작은 컵 600mg(60%) · 한 대접 1,200mg(120%) · 큰 냄비 1,800mg(180%) — 한 대접부터 하나로 기준을 넘는다",
+        '장면 2 바꿔 보기: 큰 냄비 대신 작은 컵 — 1,200mg 얕다(기준의 120%) · 그릇의 크기와 조사(식당·집)가 견줄 만한지 본다',
+      ]),
+    );
+    for (const look of ['paper', 'chalk', 'route', 'table', 'pixel'] as const) {
+      expect(check(sea(dive, { look })).errors).toEqual([expect.stringContaining(`장면 2(dive): 그림체 '${look}' 는 이 장면을 그리지 못한다`)]);
+    }
+    // 바다에는 큰 숫자·막대·레시피 장면이 없다.
+    expect(check(base({ look: 'sea' })).errors).toEqual(
+      expect.arrayContaining([expect.stringContaining("장면 2(stat): 그림체 'sea'"), expect.stringContaining('장면 3(bars)'), expect.stringContaining('장면 4(step)')]),
+    );
+    expect(check(sea(dive, { topic: { nutrient: 'protein', direction: 'increase' } })).errors).toEqual([expect.stringContaining('채우기(increase) 주제에는 쓰지 않는다')]);
+
+    const add = (id: string, grams: number): DiveScript['items'][number] => ({ id, label: id, creature: 'udon', value: sodium('sauce', grams) });
+    // 600mg 과 606mg — 바다에서 이름이 겹친다.
+    expect(check(sea({ ...dive, items: [...items, add('twin', 101)] })).warnings).toEqual([expect.stringContaining("음식 '작은 컵'·'twin': 값이 붙어 있어")]);
+    expect(check(sea({ ...dive, items: [...items, add('feast', 400)] })).warnings).toEqual([expect.stringContaining("음식 'feast': 기준의 2배보다 깊다")]);
+    // 1,020mg(기준의 102%) — 기준선의 글 자리다. 1,050mg 이면 그 아래에 놓인다.
+    expect(check(sea({ ...dive, items: [...items, add('edge', 170)] })).warnings).toEqual([expect.stringContaining("음식 'edge': 값이 기준에 붙어 있어")]);
+    expect(check(sea({ ...dive, items: [...items, add('past', 175)] })).warnings).toEqual([]);
+    // 구간 이름은 앞 음식과의 사이가 넓은 곳에 — 맨 위 음식 앞에는 자리가 없다.
+    expect(check(sea({ ...dive, items: [...items, add('near', 97)] })).warnings).toEqual([expect.stringContaining("구간 '어스름한 바다': 앞 음식과의 사이가 좁아")]);
+    expect(check(sea({ ...dive, zones: [{ before: 'plain', label: '맨 위' }] })).warnings).toEqual([expect.stringContaining("구간 '맨 위'")]);
+    expect(check(sea({ ...dive, zones: [...dive.zones!, { before: 'cup', label: '또 하나' }] })).warnings).toEqual([expect.stringContaining("구간 '또 하나': 같은 음식 앞에 구간이 둘")]);
+    // 바다 화면은 한 편에 하나만 그린다 — 둘이면 둘째가 안 나오고, 하나도 없으면 바다가 뜨지 않는다.
+    const twice = sea();
+    twice.scenes.splice(2, 0, { ...dive, title: '또 다른 바다' });
+    expect(check(twice).errors).toEqual([expect.stringContaining('깊이 내려가기(dive)가 2장면')]);
+    const none = sea();
+    none.scenes.splice(1, 1, { type: 'list', title: '방법', items: [{ title: '하나' }, { title: '둘' }] });
+    expect(check(none).errors).toEqual([expect.stringContaining("그림체 'sea' 에는 깊이 내려가기(dive) 장면이 있어야 한다")]);
+    // 바꾼 것도 기준을 넘거나, 아무것도 기준을 넘지 않으면 이야기가 되지 않는다.
+    expect(check(sea({ ...dive, swaps: [{ from: 'pan', to: 'bowl' }] })).warnings).toEqual([expect.stringContaining('바꾼 것도 기준을 넘는다')]);
+    expect(check(sea({ ...dive, limit: { label: '하루 기준', value: { kdri: 'sodium' } } })).warnings).toEqual(expect.arrayContaining([expect.stringContaining('기준을 넘는 음식이 없다')]));
+    // 글에 박힌 영양 값은 음식 이름·구간 글에서도 막는다.
+    expect(check(sea({ ...dive, zones: [{ before: 'cup', label: '중간', text: '여기부터 500mg 이에요' }] })).errors).toEqual([expect.stringContaining('장면 2 구간 1 글')]);
+  });
+
+  it('그림 표지의 이름 — 그리는 생물·깊이(기준 대비 %)·기준이 바뀌면 달라지고, 그림에 없는 것(덧말·구간)은 이름을 바꾸지 않는다', () => {
+    const name = (scene: DiveScript) => mealStoryPosterName(resolveMealStory(sea(scene), foods, imageUrl).story);
+    const a = name(dive);
+    expect(name({ ...dive, note: '다른 덧말', zones: [] })).toBe(a);
+    expect(name({ ...dive, items: items.map((it) => (it.id === 'cup' ? { ...it, creature: 'pho' } : it)) })).not.toBe(a);
+    expect(name({ ...dive, items: items.map((it) => (it.id === 'cup' ? { ...it, value: sodium('sauce', 110) } : it)) })).not.toBe(a);
+    expect(name({ ...dive, limit: { ...dive.limit, label: '기준' } })).not.toBe(a);
+  });
+});
+
 describe('buildMealStoryFoods', () => {
   it('묶음은 제품 중앙값(같은 제품 두 번은 한 번) — 값을 적은 제품이 묶음보다 적으면 그 수를, 최소 수보다 적으면 값을 비운다', () => {
     const row = (name: string, per100: MealStoryPer100Type, category = '면류'): FoodRow => ({

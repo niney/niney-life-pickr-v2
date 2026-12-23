@@ -521,6 +521,79 @@ export const resolveMealStory = (
           note: s.note ?? null,
         };
       }
+      case 'dive': {
+        // 깊이 내려가기 — 음식마다 값을 내고 얕은 것(작은 값)부터 놓는다. 값을 모르거나 단위가 기준과 다르면 놓을 깊이가 없어 뺀다.
+        // 구간 이름·바꿔 보기는 원고가 음식의 이름(id)으로 적고, 여기서 놓인 차례로 바꾼다.
+        if ('my' in s.limit.value) issues.push(`${where} 기준: 내 기록(my)은 기준으로 쓸 수 없다`);
+        const limit = valueFigure(s.limit.value, `${where} 기준`);
+        const limitValue = limit.my ? null : limit.value;
+        const percentOf = (value: number): number | null => (limitValue !== null && limitValue > 0 ? Math.round((value / limitValue) * 100) : null);
+        const ids = new Set<string>();
+        const placed = s.items
+          .flatMap((it, k) => {
+            const w = `${where} 음식 ${k + 1}`;
+            if (ids.has(it.id)) issues.push(`${w}: 이름 '${it.id}' 가 겹친다`);
+            ids.add(it.id);
+            if ('my' in it.value || 'kdri' in it.value) issues.push(`${w}: 놓는 값은 식품·음식·레시피·고정값으로 가리킨다(섭취기준·내 기록은 안 된다)`);
+            const f = valueFigure(it.value, w);
+            if (f.value !== null && !f.my && f.unit !== limit.unit) issues.push(`${w}: 단위(${f.unit})가 기준(${limit.unit})과 다르다`);
+            return f.value === null || f.my || f.unit !== limit.unit ? [] : [{ it, value: f.value, figure: f }];
+          })
+          // 값이 같으면 원고 차례대로(sort 는 차례를 지킨다).
+          .sort((a, b) => a.value - b.value);
+        const orderOf = new Map(placed.map((p, i) => [p.it.id, i]));
+        const items = placed.map(({ it, value, figure: f }) => ({
+          label: it.label,
+          sub: withAmount(it.sub, it.value),
+          creature: it.creature,
+          figure: f,
+          percent: percentOf(value),
+          over: limitValue !== null && value > limitValue,
+        }));
+        const crossed = items.findIndex((it) => it.over);
+        const zones = (s.zones ?? []).flatMap((z) => {
+          const before = orderOf.get(z.before);
+          if (before === undefined) issues.push(`${where}: 구간 '${z.label}' 이 가리키는 음식 '${z.before}' 가 없다`);
+          return before === undefined ? [] : [{ before, label: z.label, text: z.text ?? null }];
+        });
+        const swaps = (s.swaps ?? []).flatMap((sw) => {
+          const from = orderOf.get(sw.from);
+          const to = orderOf.get(sw.to);
+          if (from === undefined || to === undefined) {
+            issues.push(`${where}: 바꿔 보기 '${sw.from} → ${sw.to}' 의 음식이 없다`);
+            return [];
+          }
+          const diff = roundForUnit(placed[from]!.value - placed[to]!.value, limit.unit);
+          if (!(diff > 0)) {
+            issues.push(`${where}: 바꿔 보기 '${sw.from} → ${sw.to}' 는 얕아지지 않는다`);
+            return [];
+          }
+          return [{ from, to, diff, percent: percentOf(diff) }];
+        });
+        // 세어 둔 수(foods.json)가 지금 기준·영양소의 것인지 본다 — 기준이 바뀌었는데 다시 만들지 않으면 틀린 말이 된다.
+        let census: { total: number; over: number } | null = null;
+        if (s.census) {
+          const built = foodsFile?.census;
+          const first = s.items[0]?.value;
+          const nutrient = first && 'nutrient' in first ? first.nutrient : null;
+          if (built && built.scope === s.census && built.nutrient === nutrient && built.limit === limitValue) census = { total: built.total, over: built.over };
+          else issues.push(`${where}: census 가 foods.json 에 없거나 지금 기준과 다르다 — pnpm --filter friendly build:meal-stories 를 돌린다`);
+        }
+        return {
+          type: 'dive',
+          title: s.title,
+          basis: s.basis,
+          each: s.each,
+          limit: { label: s.limit.label, figure: limit },
+          items,
+          zones,
+          crossAt: crossed < 0 ? null : crossed,
+          swaps,
+          my: s.my ?? null,
+          census,
+          note: s.note ?? null,
+        };
+      }
       case 'list':
         return {
           type: 'list',
@@ -613,6 +686,7 @@ export const resolveMealStory = (
     publishedAt: story.publishedAt,
     coverUrl,
     sceneCount: scenes.length,
+    look: story.look,
     // 카탈로그 음식은 DB 에 있다 — 목록 라우트가 채운다(mealStoryFoodIds).
     recipeFoodId: null,
   };

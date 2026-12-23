@@ -101,6 +101,21 @@ const textFields = (s: LoadedMealStory): TextField[] => {
           add(`항목 ${k + 1} 옆 글`, it.sub, true);
         });
         break;
+      case 'dive':
+        add('제목', sc.title);
+        add('잣대', sc.basis);
+        add('세는 말', sc.each);
+        add('덧말', sc.note);
+        add('기준 이름', sc.limit.label, true);
+        sc.items.forEach((it, k) => {
+          add(`음식 ${k + 1} 이름`, it.label, true);
+          add(`음식 ${k + 1} 옆 글`, it.sub, true);
+        });
+        sc.zones?.forEach((z, k) => {
+          add(`구간 ${k + 1} 이름`, z.label);
+          add(`구간 ${k + 1} 글`, z.text);
+        });
+        break;
       case 'list':
         add('제목', sc.title);
         add('덧말', sc.note);
@@ -155,6 +170,11 @@ const MOTION_LIMIT = {
   /** 따라가기 정류장 카드의 이름 — 큰 글씨 한 줄(웹 motion/route/routeLayout.ts 의 JOURNEY.nameSize·카드 너비). */
   journeyNameUnits: 9,
 } as const;
+
+// 바다 화면(웹 motion/sea/seaLayout.ts)의 자리 — 기준까지의 깊이를 1 로 본 비율. 휴대폰에서 기준까지 7,130px 이라 0.015 가
+// 약 107px(이름 셋째 줄까지의 절반 + 다음 음식의 절반), 0.032 가 약 228px(구간 이름 두 줄이 앞뒤 글과 겹치지 않는 사이)다.
+// 기준선의 글은 금 아래 136px 까지라, 기준을 조금(0.031 = 221px) 넘는 음식과 겹친다. 금 바로 위(0.009 = 64px)는 이름표가 금에 걸린다.
+const DIVE_LIMIT = { minGap: 0.015, zoneGap: 0.032, limitAfter: 0.031, limitBefore: 0.009, maxDepth: 2 } as const;
 
 const textUnits = (text: string): number =>
   [...text].reduce((n, ch) => n + (ch === ' ' ? 0.3 : /[가-힣]/.test(ch) ? 1 : 0.6), 0);
@@ -275,6 +295,35 @@ export const checkMealStory = (
   scenes.forEach((sc, i) => {
     if (sc.type === 'spread' && !sc.basis.includes('예시')) warnings.push(`장면 ${i + 1} 잣대: '${sc.basis}' — 한 상은 지어낸 상차림이다. 잣대에 '예시'라고 밝힌다`);
   });
+  // 깊이 내려가기 — 기준선 아래를 어둡게 그리는 바다라 줄이기 주제에만 맞는다. 음식의 이름은 제 깊이에 놓이니 값이 붙어 있으면
+  // 겹치고, 구간 이름은 앞뒤 음식 사이가 넓어야 들어간다. 너무 깊은 음식(여러 사람 몫)은 스크롤만 길어진다. 바다 화면은 장면을 넘기지
+  // 않으니 한 편에 하나만 그린다 — 둘째는 바다에 나오지 않고, 하나도 없으면 바다가 뜨지 않는다.
+  const dives = scenes.filter((sc) => sc.type === 'dive').length;
+  if (dives > 1) errors.push(`깊이 내려가기(dive)가 ${dives}장면 — 한 편에 하나만 둔다(바다 화면에는 첫째만 나온다)`);
+  if (look === 'sea' && dives === 0) errors.push("그림체 'sea' 에는 깊이 내려가기(dive) 장면이 있어야 한다 — 없으면 바다 화면이 뜨지 않는다");
+  s.story.scenes.forEach((sc, i) => {
+    if (sc.type !== 'dive') return;
+    const w = `장면 ${i + 1}`;
+    if (s.script.topic?.direction === 'increase') errors.push(`${w}(dive): 깊이 내려가기는 넘지 않으려는 기준에 선을 긋는다 — 채우기(increase) 주제에는 쓰지 않는다`);
+    const limit = sc.limit.figure.value;
+    if (limit === null || !(limit > 0)) return;
+    const at = (k: number): number => (sc.items[k]?.figure.value ?? 0) / limit;
+    sc.items.forEach((it, k) => {
+      const prev = sc.items[k - 1];
+      if (prev && at(k) - at(k - 1) < DIVE_LIMIT.minGap) warnings.push(`${w} 음식 '${prev.label}'·'${it.label}': 값이 붙어 있어 바다에서 이름이 겹친다 — 하나를 뺀다`);
+      if (at(k) > 1 - DIVE_LIMIT.limitBefore && at(k) < 1 + DIVE_LIMIT.limitAfter) warnings.push(`${w} 음식 '${it.label}': 값이 기준에 붙어 있어 기준선의 글과 겹친다 — 다른 음식을 고른다`);
+    });
+    const deepest = sc.items[sc.items.length - 1];
+    if (deepest && at(sc.items.length - 1) > DIVE_LIMIT.maxDepth) warnings.push(`${w} 음식 '${deepest.label}': 기준의 ${DIVE_LIMIT.maxDepth}배보다 깊다 — 한 사람 몫이 맞는지 본다`);
+    if (sc.crossAt === null) warnings.push(`${w}: 기준을 넘는 음식이 없다 — 기준선을 지나는 순간이 없다`);
+    sc.zones.forEach((z, k) => {
+      if (sc.zones.some((other, j) => j < k && other.before === z.before)) warnings.push(`${w} 구간 '${z.label}': 같은 음식 앞에 구간이 둘이다 — 이름이 겹친다`);
+      if (z.before === 0 || at(z.before) - at(z.before - 1) < DIVE_LIMIT.zoneGap) warnings.push(`${w} 구간 '${z.label}': 앞 음식과의 사이가 좁아 이름이 겹친다 — 사이가 넓은 음식 앞에 놓는다`);
+    });
+    for (const sw of sc.swaps) {
+      if (sc.items[sw.to]?.over) warnings.push(`${w} 바꿔 보기 '${sc.items[sw.from]?.label} → ${sc.items[sw.to]?.label}': 바꾼 것도 기준을 넘는다`);
+    }
+  });
   if (scenes[0]?.type !== 'cover') warnings.push('첫 장면은 표지(cover)가 좋다');
   if (scenes[scenes.length - 1]?.type !== 'outro') warnings.push('마지막 장면은 마무리(outro)가 좋다');
   if (scenes.length > 13) warnings.push(`장면이 ${scenes.length}장 — 13장 안쪽을 권한다(영상 약 80초)`);
@@ -389,6 +438,18 @@ export const checkMealStory = (
     const path = sc.items.map((it) => `${it.label} +${amount(it.figure.value)} ${cells(it.cells)} → ${amount(it.total)}${it.percent === null ? '' : `(${it.percent}%)`}`).join(' · ');
     const cross = sc.crossAt === null ? '끝까지 판 안' : `${sc.items[sc.crossAt]?.label}에서 처음 넘친다`;
     review.push(`${head} — ${path} — ${cross}${sc.multiple === null ? '' : ` · 끝은 '약 ${sc.multiple}배'`}`);
+  }
+
+  // 사람 확인 목록 — 깊이 내려가기는 서버가 놓은 차례·기준 대비 %·바꿔 보기의 차이·센 수를 화면이 말로 옮긴다.
+  for (const [i, sc] of s.story.scenes.entries()) {
+    if (sc.type !== 'dive') continue;
+    const unit = sc.limit.figure.unit;
+    const amount = (v: number | null): string => (v === null ? '값 없음' : `${v.toLocaleString('ko-KR')}${unit}`);
+    const path = sc.items.map((it) => `${it.label} ${amount(it.figure.value)}${it.percent === null ? '' : `(${it.percent}%)`}`).join(' · ');
+    const cross = sc.crossAt === null ? '기준을 넘는 음식 없음' : `${sc.items[sc.crossAt]?.label}부터 하나로 기준을 넘는다`;
+    review.push(`장면 ${i + 1} '${sc.title}': ${sc.limit.label} ${amount(sc.limit.figure.value)} — ${path} — ${cross}`);
+    for (const sw of sc.swaps) review.push(`장면 ${i + 1} 바꿔 보기: ${sc.items[sw.from]?.label} 대신 ${sc.items[sw.to]?.label} — ${amount(sw.diff)} 얕다${sw.percent === null ? '' : `(기준의 ${sw.percent}%)`} · 그릇의 크기와 조사(식당·집)가 견줄 만한지 본다`);
+    if (sc.census) review.push(`장면 ${i + 1}: 한 그릇 무게까지 조사한 식당 음식 ${sc.census.total}가지 가운데 ${sc.census.over}가지가 한 그릇으로 기준을 넘는다(build:meal-stories 가 음식 표준데이터에서 셌다)`);
   }
 
   // 사람 확인 목록 — 값마다 어디서 왔는지.
