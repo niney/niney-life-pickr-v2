@@ -6,6 +6,7 @@ import type {
 } from '@repo/api-contract';
 import { ImgWithFallback } from '~/components/ImgWithFallback';
 import { Badge } from '~/components/ui/badge';
+import { useNaverPlaceHref } from '~/lib/useNaverPlaceHref';
 import { safeExternalHref } from '~/lib/utils';
 import { TablingServiceBadges } from './shared';
 
@@ -64,6 +65,7 @@ const WordCloudImage = ({ src }: { src: string }) => {
 };
 
 export const InfoTab = ({ detail }: Props) => {
+  const naverPlaceHref = useNaverPlaceHref(detail.sources.naver);
   const dc = detail.diningcode;
   const tb = detail.tabling;
   const dcWeekly = dc?.businessHoursWeekly ?? [];
@@ -124,7 +126,7 @@ export const InfoTab = ({ detail }: Props) => {
         <div className="flex flex-wrap gap-x-3 gap-y-1 pl-6 text-xs">
           {detail.sources.naver && (
             <a
-              href={safeExternalHref(detail.sources.naver.rawSourceUrl)}
+              href={naverPlaceHref}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
