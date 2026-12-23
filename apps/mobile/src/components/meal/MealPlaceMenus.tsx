@@ -1,9 +1,9 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ApiError, useMealDraftStore, useMealPlaceMenus, useTheme, type Theme } from '@repo/shared';
 import { hapticSelection } from '~/lib/haptics';
-import { MealPlaceMenuRow } from './MealPlaceMenuRow';
+import { MealMenuBoardNote, MealPlaceMenuRow } from './MealPlaceMenuRow';
 import { mealFont, mealRadius } from './mealTokens';
 
 // 그 집 메뉴에서 넣기(앱) — 기록에 등록 식당이 정해지면 '먹은 음식' 맨 위에 그 집 메뉴가 뜬다. 누르면 항목이 되고
@@ -67,6 +67,7 @@ export const MealPlaceMenus = ({
 
   const chosen = new Set(items.flatMap((item) => (item.menuName ? [item.menuName] : [])));
   const shown = list.slice(0, PREVIEW_COUNT);
+  const firstFromPhoto = shown.find((menu) => menu.fromMenuBoard);
   // 구성마다 양이 '조금'으로 들어가는 메뉴(코스)가 있는 집.
   const hasCourse = list.some((menu) => menu.foods.some((food) => food.portion === 'small'));
 
@@ -82,18 +83,20 @@ export const MealPlaceMenus = ({
           // 넣기 전에 골라야 하는 메뉴 — 시트에서 고른다. 이미 넣은 메뉴는 다시 누르면 빠진다.
           const mustChoose = !on && (menu.choices?.length ?? 0) > 0;
           return (
-            <MealPlaceMenuRow
-              key={menu.menuName}
-              menu={menu}
-              on={on}
-              mustChoose={mustChoose}
-              first={index === 0}
-              onPress={() => {
-                hapticSelection();
-                if (mustChoose) onOpenMenu(menu.menuName);
-                else toggleMenuItem(menu);
-              }}
-            />
+            <Fragment key={menu.menuName}>
+              {menu === firstFromPhoto ? <MealMenuBoardNote /> : null}
+              <MealPlaceMenuRow
+                menu={menu}
+                on={on}
+                mustChoose={mustChoose}
+                first={index === 0}
+                onPress={() => {
+                  hapticSelection();
+                  if (mustChoose) onOpenMenu(menu.menuName);
+                  else toggleMenuItem(menu);
+                }}
+              />
+            </Fragment>
           );
         })}
         {list.length > shown.length ? (

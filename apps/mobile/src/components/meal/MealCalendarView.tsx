@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMealCalendar, useMealEntries, useTheme, type Theme } from '@repo/shared';
 import {
   MEAL_SLOT_LABEL,
@@ -15,10 +16,12 @@ import { MealEntryCard } from './MealEntryCard';
 import { MealIconButton, MealSection, MealSectionTitle } from './mealUi';
 import { mealFont, mealRadius, useMealFabInsets } from './mealTokens';
 
-// 달력 — 월 그리드(끼니 점) + 날짜 선택 시 그날 기록. 라이브러리 없이 7열 그리드를 직접 그린다.
+// 달력 — 월 그리드(끼니 점·그날 열량·사진 있는 날 표시) + 날짜 선택 시 그날 기록. 라이브러리 없이 7열 그리드를 직접 그린다.
 // 오늘은 숫자를 주황 원으로, 고른 날은 회색 칸으로 표시한다. 그날 기록은 섹션 안의 줄로 보인다(카드 안 카드 X).
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
 const shiftMonth = (month: string, delta: number): string => {
   const [y, m] = month.split('-').map(Number);
@@ -60,6 +63,8 @@ export const MealCalendarView = ({ onOpenEntry }: { onOpenEntry: (id: string) =>
   }, [month]);
 
   const byDate = useMemo(() => new Map((data?.days ?? []).map((d) => [d.date, d])), [data]);
+  const selectedKcal = selected ? (byDate.get(selected)?.kcal ?? null) : null;
+  const hasKcal = (data?.days ?? []).some((d) => d.kcal !== null);
 
   return (
     <ScrollView
@@ -95,7 +100,7 @@ export const MealCalendarView = ({ onOpenEntry }: { onOpenEntry: (id: string) =>
                   <Pressable
                     key={date ?? `pad-${i}`}
                     accessibilityRole="button"
-                    accessibilityLabel={date ? `${mealDateTitle(date, today)}${info ? `, ${info.count}끼` : ''}` : undefined}
+                    accessibilityLabel={date ? `${mealDateTitle(date, today)}${info ? `, ${info.count}끼${info.kcal !== null ? `, ${fmt(info.kcal)}kcal` : ''}${info.hasPhoto ? ', 사진 있음' : ''}` : ''}` : undefined}
                     accessibilityState={{ selected: isSelected }}
                     disabled={!date}
                     onPress={() => {
@@ -131,13 +136,20 @@ export const MealCalendarView = ({ onOpenEntry }: { onOpenEntry: (id: string) =>
                             .map((s) => (
                               <View key={s} style={[styles.dot, { backgroundColor: theme.colors.primary }]} />
                             ))}
+                          {info?.hasPhoto ? (
+                            <MaterialCommunityIcons name="camera" size={8} color={theme.colors.textMuted} />
+                          ) : null}
                         </View>
+                        <Text style={styles.dayKcal} numberOfLines={1}>
+                          {info && info.kcal !== null ? fmt(info.kcal) : ' '}
+                        </Text>
                       </>
                     ) : null}
                   </Pressable>
                 );
               })}
             </View>
+            {hasKcal ? <Text style={styles.legend}>날짜 아래 숫자는 그날 열량(kcal)이에요.</Text> : null}
           </>
         )}
       </MealSection>
@@ -151,7 +163,7 @@ export const MealCalendarView = ({ onOpenEntry }: { onOpenEntry: (id: string) =>
                 ? `${byDate.get(selected)!.count}끼 · ${byDate
                     .get(selected)!
                     .slots.map((s) => MEAL_SLOT_LABEL[s])
-                    .join('·')}`
+                    .join('·')}${selectedKcal !== null ? ` · ${fmt(selectedKcal)}kcal` : ''}`
                 : '기록 없음'
             }
           />
@@ -185,7 +197,7 @@ const createStyles = (theme: Theme) =>
     // 칸 높이는 고정 — 퍼센트 폭 + aspectRatio 는 Yoga 가 그리드 높이를 칸보다 크게 잡아 아래에 빈 줄이 남았다.
     cell: {
       width: `${100 / 7}%`,
-      height: 46,
+      height: 60,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 2,
@@ -193,7 +205,9 @@ const createStyles = (theme: Theme) =>
     },
     dayCircle: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
     dayNum: { fontSize: mealFont.body, fontVariant: ['tabular-nums'] },
-    dots: { flexDirection: 'row', gap: 2, height: 5 },
+    dots: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 8 },
+    dayKcal: { fontSize: mealFont.caption - 2, lineHeight: 12, color: theme.colors.textMuted, fontVariant: ['tabular-nums'] },
     dot: { width: 4, height: 4, borderRadius: 2 },
+    legend: { fontSize: mealFont.caption, color: theme.colors.textMuted },
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border },
   });

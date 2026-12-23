@@ -8,7 +8,16 @@ import type {
   MealSlotType,
   MealTypeType,
 } from '@repo/api-contract';
-import { SegmentedControl, useAuthStore, useInfiniteMealEntries, useTheme, type Theme } from '@repo/shared';
+import {
+  SegmentedControl,
+  mealDaysBefore,
+  mealSkipsByDate,
+  useAuthStore,
+  useInfiniteMealEntries,
+  useMealSkips,
+  useTheme,
+  type Theme,
+} from '@repo/shared';
 import {
   MEAL_SLOTS,
   MEAL_SLOT_LABEL,
@@ -24,10 +33,14 @@ import {
 } from '@repo/utils';
 import { StateBlock } from '~/components/common/Cards';
 import { hapticLight, hapticSelection } from '~/lib/haptics';
+import { loadDateTimePicker } from '~/lib/nativeDateTimePicker';
 import { MealAnalysisView, type MealAnalysisFocus } from '~/components/meal/MealAnalysisView';
 import { MealCalendarView } from '~/components/meal/MealCalendarView';
+import { MealDateRangeFields, type MealDateRange } from '~/components/meal/MealDateRange';
 import { MealEntryCard } from '~/components/meal/MealEntryCard';
 import { MealRecommendView } from '~/components/meal/MealRecommendView';
+import { MealDaySkips } from '~/components/meal/MealSkip';
+import { MealTodayPanel } from '~/components/meal/MealToday';
 import {
   Chip,
   ChipRow,
@@ -52,6 +65,9 @@ import {
 //
 // 기록 목록은 검색창 + 필터 버튼만 위에 두고, 필터는 버튼을 눌러야 펼친다(접혀 있으면 걸린 조건만 칩으로 보인다).
 // 필터 패널이 첫 화면을 다 차지해 기록이 아래로 밀리던 것을 고쳤다.
+//
+// 기록 목록 맨 위에는 '오늘 먹은 것'(끼니 칸·열량·자주 먹은 음식)과 건강식단 한 줄이 있다 — 웹 식단 홈에서 앱에 필요한 것만
+// 옮긴 것이고, 홈 탭을 따로 두지 않는다(2026-12-23).
 
 type Tab = 'records' | 'analysis' | 'recommend';
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
@@ -99,6 +115,10 @@ const MEAL_ENTRY_SOURCES: ReadonlyArray<{
   { value: 'recommendation', label: '추천' },
 ];
 
+// '안 먹음' 표시를 받는 기간(서버 상한 400일 안쪽) — 가장 새 기록부터 한 번에 받는다. 불러온 만큼만 받으면 목록을 내릴 때마다
+// 새로 뜬 날짜가 표시 없이 '빠져요'로 잠깐 나왔다가 바뀐다. 더 오래된 날에는 그리지 않는다.
+const SKIP_RANGE_DAYS = 365;
+
 const dateRangeForPeriod = (
   days: PeriodDays,
   today: string,
@@ -119,22 +139,27 @@ export default function MealScreen() {
   const params = useLocalSearchParams<{
     tab?: string | string[];
     slot?: string | string[];
+    skips?: string | string[];
   }>();
   const requestedTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
   const requestedSlot = Array.isArray(params.slot) ? params.slot[0] : params.slot;
   const initialSlot = isMealSlot(requestedSlot) ? requestedSlot : undefined;
+  // 홈의 '한 번에 정리' — 분석 탭 영양소 점검의 '빠진 날 정리'를 펼친 채 연다(웹의 ?skips=open 과 같다).
+  const openSkips = (Array.isArray(params.skips) ? params.skips[0] : params.skips) === 'open';
   const initial = useMemo(() => initialFromParam(requestedTab), [requestedTab]);
   const [tab, setTab] = useState<Tab>(initial.tab);
   // 분석 탭을 열 때 내려가 있을 섹션 — 추천 카드의 '영양 보기'·옛 ?tab=nutrition 은 영양소 점검으로.
   // 위 탭 전환으로 오가면 처음(맨 위)부터.
   const [analysisFocus, setAnalysisFocus] = useState<MealAnalysisFocus | null>(
-    requestedTab === 'nutrition' ? 'nutrition' : null,
+    requestedTab !== 'nutrition' ? null : openSkips ? 'skips' : 'nutrition',
   );
   const [recordsView, setRecordsView] = useState<RecordsView>(initial.recordsView);
   const [searchText, setSearchText] = useState('');
   const [appliedQ, setAppliedQ] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [periodDays, setPeriodDays] = useState<PeriodDays>(null);
+  // 직접 정한 기간 — 있으면 위의 7·30·90일보다 먼저다.
+  const [customRange, setCustomRange] = useState<MealDateRange | null>(null);
   const [slotFilter, setSlotFilter] = useState<MealSlotType | null>(null);
   const [mealTypeFilter, setMealTypeFilter] = useState<MealTypeType | null>(null);
   const [sourceFilter, setSourceFilter] = useState<MealEntrySourceType | null>(null);
@@ -151,7 +176,10 @@ export default function MealScreen() {
   }, [initial.openSettings, loggedIn, router]);
 
   const today = toLocalDateKey(new Date());
-  const periodRange = useMemo(() => dateRangeForPeriod(periodDays, today), [periodDays, today]);
+  const periodRange = useMemo(
+    () => customRange ?? dateRangeForPeriod(periodDays, today),
+    [customRange, periodDays, today],
+  );
   const listQuery = useMemo(
     () => ({
       limit: 30,
@@ -187,13 +215,19 @@ export default function MealScreen() {
 
   // 접힌 상태에서 보여 줄 '걸린 조건' 칩 — 누르면 그 조건만 푼다.
   const activeFilters: ReadonlyArray<{ key: string; label: string; clear: () => void }> = [
-    periodDays !== null
+    customRange
       ? {
           key: 'period',
-          label: PERIOD_OPTIONS.find((o) => o.value === periodDays)?.label ?? '',
-          clear: () => setPeriodDays(null),
+          label: `${mealDateTitle(customRange.from, today, { weekday: false })} ~ ${mealDateTitle(customRange.to, today, { weekday: false })}`,
+          clear: () => setCustomRange(null),
         }
-      : null,
+      : periodDays !== null
+        ? {
+            key: 'period',
+            label: PERIOD_OPTIONS.find((o) => o.value === periodDays)?.label ?? '',
+            clear: () => setPeriodDays(null),
+          }
+        : null,
     slotFilter ? { key: 'slot', label: MEAL_SLOT_LABEL[slotFilter], clear: () => setSlotFilter(null) } : null,
     mealTypeFilter
       ? { key: 'type', label: MEAL_TYPE_LABEL[mealTypeFilter], clear: () => setMealTypeFilter(null) }
@@ -207,12 +241,21 @@ export default function MealScreen() {
       : null,
   ].filter((f): f is { key: string; label: string; clear: () => void } => f !== null);
   const hasActiveFilters = appliedQ.length > 0 || activeFilters.length > 0;
+  // 날짜 묶음 아래 '안 먹음' — 조건 없이 볼 때만(거른 목록에선 빈 끼니를 따질 수 없다).
+  const newestDate = sections[0]?.date ?? '';
+  const skipsFrom = newestDate ? mealDaysBefore(newestDate, SKIP_RANGE_DAYS) : '';
+  const skipsQuery = useMealSkips(skipsFrom, newestDate, loggedIn && !hasActiveFilters && newestDate !== '');
+  const skipsByDate = useMemo(
+    () => (skipsQuery.data ? mealSkipsByDate(skipsQuery.data.skips) : null),
+    [skipsQuery.data],
+  );
 
   const applySearch = () => setAppliedQ(searchText.trim());
   const resetFilters = () => {
     setSearchText('');
     setAppliedQ('');
     setPeriodDays(null);
+    setCustomRange(null);
     setSlotFilter(null);
     setMealTypeFilter(null);
     setSourceFilter(null);
@@ -292,13 +335,18 @@ export default function MealScreen() {
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               refreshing={list.isRefetching && !list.isFetchingNextPage}
-              onRefresh={() => void list.refetch()}
+              onRefresh={() => {
+                void list.refetch();
+                if (skipsQuery.isFetched) void skipsQuery.refetch();
+              }}
               onEndReached={() => {
                 if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
               }}
               onEndReachedThreshold={0.5}
               ListHeaderComponent={
                 <View style={styles.listHeader}>
+                  {/* 찾는 중(조건을 걸었거나 필터를 폈을 때)에는 접어 찾은 기록이 첫 화면에 보이게 한다. */}
+                  {hasActiveFilters || filtersOpen ? null : <MealTodayPanel />}
                   <View style={styles.searchRow}>
                     <View style={styles.searchField}>
                       <MaterialCommunityIcons name="magnify" size={20} color={theme.colors.textMuted} />
@@ -346,11 +394,27 @@ export default function MealScreen() {
                             <Chip
                               key={option.label}
                               label={option.label}
-                              selected={periodDays === option.value}
-                              onPress={() => setPeriodDays(option.value)}
+                              selected={!customRange && periodDays === option.value}
+                              onPress={() => {
+                                setCustomRange(null);
+                                setPeriodDays(option.value);
+                              }}
                             />
                           ))}
+                          {loadDateTimePicker() ? (
+                            <Chip
+                              label="직접"
+                              accessibilityLabel="기간 직접 정하기"
+                              selected={customRange !== null}
+                              onPress={() =>
+                                setCustomRange(
+                                  (range) => range ?? { from: mealDaysBefore(today, (periodDays ?? 30) - 1), to: today },
+                                )
+                              }
+                            />
+                          ) : null}
                         </ChipRow>
+                        {customRange ? <MealDateRangeFields value={customRange} onChange={setCustomRange} /> : null}
                       </View>
 
                       <View style={styles.filterGroup}>
@@ -506,6 +570,20 @@ export default function MealScreen() {
                   <MealEntryCard entry={item} onPress={() => router.push(`/meal/${item.id}` as never)} />
                 </View>
               )}
+              renderSectionFooter={({ section }) => {
+                // 마지막 날은 다음 페이지에 같은 날 기록이 더 있을 수 있어, 다 받기 전에는 빈 끼니를 따지지 않는다.
+                const partialDay = list.hasNextPage && section === sections[sections.length - 1];
+                if (!skipsByDate || hasActiveFilters || partialDay || section.date < skipsFrom) return null;
+                return (
+                  <MealDaySkips
+                    date={section.date}
+                    past={section.date < today}
+                    meals={section.data.length}
+                    recorded={section.data.map((entry) => entry.slot)}
+                    skips={skipsByDate.get(section.date) ?? []}
+                  />
+                );
+              }}
             />
           ) : tab === 'records' ? (
             <MealCalendarView onOpenEntry={(id) => router.push(`/meal/${id}` as never)} />

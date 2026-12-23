@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -6,8 +7,17 @@ import * as Notifications from 'expo-notifications';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { ThemeProvider, themes, useCurrentUser, useTheme } from '@repo/shared';
-import { MEAL_SLOTS } from '@repo/utils';
+import type { MealSkipType } from '@repo/api-contract';
+import {
+  ApiError,
+  ThemeProvider,
+  themes,
+  useClearMealSkip,
+  useCurrentUser,
+  useSetMealSkip,
+  useTheme,
+} from '@repo/shared';
+import { MEAL_SLOTS, MEAL_SLOT_LABEL, mealDateLabel, toLocalDateKey } from '@repo/utils';
 import { bootstrapApi } from '../src/lib/api-setup';
 import { mobileQueryClient } from '../src/lib/queryClient';
 import { setupQueryFocus } from '../src/lib/queryFocus';
@@ -16,7 +26,9 @@ import { ReviewAskBanner } from '../src/components/ReviewAskBanner';
 import { useResolvedThemeMode } from '../src/hooks/useResolvedThemeMode';
 import {
   MEAL_REMINDER_RECORD_ACTION,
+  MEAL_REMINDER_SKIP_ACTION,
   MEAL_REMINDER_SNOOZE_ACTION,
+  mealReminderSkipTarget,
   shouldPresentMealReminder,
   snoozeMealReminder,
 } from '../src/lib/mealReminders';
@@ -52,11 +64,41 @@ Notifications.setNotificationHandler({
 function NotificationNavigation() {
   const router = useRouter();
   const handledResponseId = useRef<string | null>(null);
+  const { mutateAsync: setSkip } = useSetMealSkip();
+  const { mutateAsync: clearSkip } = useClearMealSkip();
 
   useEffect(() => {
+    // 알림의 '안 먹음' — 화면을 옮기지 않고 표시만 한다. 잘못 눌렀을 때 바로 되돌릴 수 있게 알려 준다.
+    const skipMeal = async (skip: MealSkipType) => {
+      const label = `${mealDateLabel(skip.date, toLocalDateKey(new Date()))} ${MEAL_SLOT_LABEL[skip.slot]}`;
+      try {
+        await setSkip(skip);
+      } catch (error) {
+        Alert.alert(
+          `${label}을 표시하지 못했어요`,
+          error instanceof ApiError && error.statusCode === 409
+            ? '이미 기록한 끼니예요.'
+            : '인터넷 연결을 확인하고 식단 기록에서 다시 표시해 주세요.',
+        );
+        return;
+      }
+      Alert.alert(`${label}을 ‘안 먹음’으로 표시했어요`, undefined, [
+        {
+          text: '되돌리기',
+          onPress: () => {
+            clearSkip(skip).catch(() => {
+              Alert.alert('되돌리지 못했어요', '식단에서 ‘안 먹음’을 취소해 주세요.');
+            });
+          },
+        },
+        { text: '확인', style: 'cancel' },
+      ]);
+    };
+
     const open = (response: Notifications.NotificationResponse) => {
       const responseId = response.notification.request.identifier;
-      const responseKey = `${responseId}:${response.actionIdentifier}`;
+      // 매일 오는 알림은 식별자가 날마다 같다 — 온 시각까지 봐야 앱이 떠 있는 채로 다음 날 누른 것을 버리지 않는다.
+      const responseKey = `${responseId}:${response.notification.date}:${response.actionIdentifier}`;
       if (handledResponseId.current === responseKey) return;
       const request = response.notification.request;
       const data = request.content.data;
@@ -66,6 +108,14 @@ function NotificationNavigation() {
         void snoozeMealReminder(request).finally(() => {
           void Notifications.clearLastNotificationResponseAsync();
         });
+        return;
+      }
+
+      if (response.actionIdentifier === MEAL_REMINDER_SKIP_ACTION) {
+        handledResponseId.current = responseKey;
+        void Notifications.clearLastNotificationResponseAsync();
+        const skip = mealReminderSkipTarget(response.notification);
+        if (skip) void skipMeal(skip);
         return;
       }
 
@@ -91,7 +141,7 @@ function NotificationNavigation() {
       if (response) open(response);
     });
     return () => subscription.remove();
-  }, [router]);
+  }, [clearSkip, router, setSkip]);
 
   return null;
 }

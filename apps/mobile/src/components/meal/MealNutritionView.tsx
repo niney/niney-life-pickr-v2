@@ -18,19 +18,19 @@ import {
 import {
   MEAL_NUTRIENT_DATA_SOURCES,
   MEAL_NUTRIENT_REFERENCE_LABEL,
-  MEAL_NUTRIENT_STATUS_LABEL,
   MEAL_NUTRIENT_STATUS_ORDER,
-  NUTRIENT_BAR_MAX_PERCENT,
   formatNutrientAmount,
   mealExtrasProgressText,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
+  mealNutrientStatusText,
   mealDateTitle,
-  nutrientBarWidth,
   toLocalDateKey,
-  type MealNutrientDisplayKey,
 } from '@repo/utils';
 import { Note, StateBlock } from '~/components/common/Cards';
+import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
+import { MealSkipReview } from './MealSkip';
+import { MealNutrientStoryLink } from './MealStoryLink';
 import { MealButton, MealSection, MealSectionTitle } from './mealUi';
 import { mealFont, mealRadius } from './mealTokens';
 
@@ -40,18 +40,6 @@ import { mealFont, mealRadius } from './mealTokens';
 
 const MEAL_NUTRITION_PERIODS = [7, 14, 28] as const;
 export type MealNutritionPeriod = (typeof MEAL_NUTRITION_PERIODS)[number];
-
-// '양이 적어서'(recordGap)와 '기록상 부족'(lowTentative)은 점선 배지로 잠정임을 보인다(웹과 같다).
-const DASHED: ReadonlySet<MealNutrientDisplayKey> = new Set(['recordGap', 'lowTentative']);
-const STATUS_COLOR: Record<MealNutrientDisplayKey, string> = {
-  low: '#ef4444',
-  lowTentative: '#ef4444',
-  borderline: '#f59e0b',
-  recordGap: '#f59e0b',
-  ok: '#10b981',
-  high: '#f97316',
-  unknown: '#a1a1aa',
-};
 
 const amount = (v: number, unit: string) => `${formatNutrientAmount(v)}${unit}`;
 
@@ -69,9 +57,12 @@ const adviceSourceLabel = (advice: MealNutritionAdviceType): string =>
 export const MealNutritionCheck = ({
   days,
   onChangeDays,
+  openSkips = false,
 }: {
   days: MealNutritionPeriod;
   onChangeDays: (days: MealNutritionPeriod) => void;
+  /** '빠진 날 정리'를 펼친 채 연다(홈의 '한 번에 정리'). */
+  openSkips?: boolean;
 }) => {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -81,7 +72,7 @@ export const MealNutritionCheck = ({
     <MealSection>
       <MealSectionTitle
         title="영양소 점검"
-        sub="두 끼 이상 기록한 날의 하루 평균을 한국인 영양소 섭취기준(2020)과 견줘요."
+        sub="두 끼 이상 기록한 날의 하루 평균을 한국인 영양소 섭취기준(2020)과 견줘요. 한 끼만 먹은 날은 남은 끼니를 모두 ‘안 먹음’으로 표시하면 들어가요."
       />
       <SegmentedControl
         value={String(days)}
@@ -98,7 +89,7 @@ export const MealNutritionCheck = ({
           retrying={analysis.isFetching}
         />
       ) : (
-        <AnalysisBody data={analysis.data} styles={styles} />
+        <AnalysisBody data={analysis.data} openSkips={openSkips} styles={styles} />
       )}
     </MealSection>
   );
@@ -113,12 +104,35 @@ export const MealNutritionAdvice = ({ days }: { days: MealNutritionPeriod }) => 
 
 type Styles = ReturnType<typeof createStyles>;
 
-const AnalysisBody = ({ data, styles }: { data: MealNutritionAnalysisType; styles: Styles }) => {
+const AnalysisBody = ({
+  data,
+  openSkips,
+  styles,
+}: {
+  data: MealNutritionAnalysisType;
+  openSkips: boolean;
+  styles: Styles;
+}) => {
   const theme = useTheme();
   const router = useRouter();
   const [showUnknown, setShowUnknown] = useState(false);
+  // 한 끼만 적혀 평균에서 빠진 지난날. 정리하면 '기록 부족'이 '점검'으로 바뀔 수 있다 — 두 갈래 모두 둘째 자리에 둬야
+  // 이 부품이 살아남아 방금 표시한 것을 되돌릴 수 있다.
+  const review = (
+    <MealSkipReview
+      from={data.from}
+      to={data.to}
+      defaultExpanded={openSkips}
+      onRecord={(date, slot) => router.push(`/meal/new?slot=${slot}&date=${date}` as never)}
+    />
+  );
   if (data.status === 'insufficient') {
-    return <Note tone="muted">{data.insufficientReason ?? '기록이 더 쌓이면 볼 수 있어요.'}</Note>;
+    return (
+      <View style={styles.body}>
+        <Note tone="muted">{data.insufficientReason ?? '기록이 더 쌓이면 볼 수 있어요.'}</Note>
+        {review}
+      </View>
+    );
   }
   const sorted = [...data.nutrients].sort(
     (a, b) =>
@@ -135,6 +149,7 @@ const AnalysisBody = ({ data, styles }: { data: MealNutritionAnalysisType; style
           ? `\n하루 평균 ${formatNutrientAmount(data.energy.intakePerDay)}kcal (필요량 ${formatNutrientAmount(data.energy.requirement)}kcal의 ${data.energy.percent}%)`
           : ''}
       </Text>
+      {review}
       {data.notes.map((note) => (
         <Note key={note} tone="warn">
           {note}
@@ -180,31 +195,18 @@ const AnalysisBody = ({ data, styles }: { data: MealNutritionAnalysisType; style
 
 const NutrientRow = ({ n, styles }: { n: MealNutrientResultType; styles: Styles }) => {
   const shown = mealNutrientDisplayStatus(n);
-  const color = STATUS_COLOR[shown];
+  // 지킨 나트륨은 '충분'이 아니라 '기준 안' — 넘지 말아야 할 기준이라 더 먹어도 된다는 말로 읽히면 안 된다(웹과 같다).
+  const statusText = mealNutrientStatusText(shown, n.reference.kind);
   const short = n.status === 'low' || n.status === 'borderline';
   return (
-    <View style={styles.row} accessibilityLabel={`${n.label} ${MEAL_NUTRIENT_STATUS_LABEL[shown]}`}>
-      <View style={styles.rowHead}>
-        <Text style={styles.rowLabel}>{n.label}</Text>
-        <View
-          style={[
-            styles.badge,
-            DASHED.has(shown)
-              ? { borderWidth: 1, borderStyle: 'dashed', borderColor: color }
-              : { backgroundColor: `${color}22` },
-          ]}
-        >
-          <Text style={[styles.badgeText, { color }]}>{MEAL_NUTRIENT_STATUS_LABEL[shown]}</Text>
-        </View>
-        <Text style={styles.rowValue}>
-          {n.intakePerDay !== null ? amount(n.intakePerDay, n.unit) : '-'} / {amount(n.reference.amount, n.unit)}
-          {n.percent !== null ? ` (${n.percent}%)` : ''}
-        </Text>
-      </View>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${nutrientBarWidth(n.percent)}%`, backgroundColor: color }]} />
-        <View style={[styles.refLine, { left: `${(100 / NUTRIENT_BAR_MAX_PERCENT) * 100}%` }]} />
-      </View>
+    <View style={styles.row} accessibilityLabel={`${n.label} ${statusText}`}>
+      <MealNutrientLine
+        label={n.label}
+        status={shown}
+        statusLabel={statusText}
+        value={`${n.intakePerDay !== null ? amount(n.intakePerDay, n.unit) : '-'} / ${amount(n.reference.amount, n.unit)}${n.percent !== null ? ` (${n.percent}%)` : ''}`}
+      />
+      <MealNutrientMeter percent={n.percent} status={shown} />
       <Text style={styles.small}>
         {MEAL_NUTRIENT_REFERENCE_LABEL[n.reference.kind]} 기준
         {n.note ? ` · ${n.note}` : ''}
@@ -216,6 +218,7 @@ const NutrientRow = ({ n, styles }: { n: MealNutrientResultType; styles: Styles 
           {n.typicalFoods.join(', ')}
         </Text>
       ) : null}
+      <MealNutrientStoryLink nutrient={n.key} status={n.status} />
     </View>
   );
 };
@@ -368,18 +371,6 @@ const createStyles = (theme: Theme) =>
     small: { fontSize: mealFont.caption, lineHeight: 17, color: theme.colors.textMuted },
     row: { gap: 5 },
     rowHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-    rowLabel: { fontSize: mealFont.body, fontWeight: '600', color: theme.colors.text },
-    rowValue: {
-      marginLeft: 'auto',
-      fontSize: mealFont.caption,
-      color: theme.colors.textMuted,
-      fontVariant: ['tabular-nums'],
-    },
-    badge: { borderRadius: mealRadius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-    badgeText: { fontSize: mealFont.caption, fontWeight: '600' },
-    track: { height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: theme.colors.surfaceAlt },
-    fill: { height: 8, borderRadius: 4 },
-    refLine: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: theme.colors.textMuted },
     actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     actionButton: { flex: 1 },
     summary: { fontSize: mealFont.body, lineHeight: 22, color: theme.colors.text },

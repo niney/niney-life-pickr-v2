@@ -83,6 +83,32 @@ export const MealPlaceMenuRow = ({
   );
 };
 
+/** 메뉴판 사진에서 찾은 메뉴는 등록 메뉴 뒤에 이어 온다 — 첫 줄 위에 둬 나눈다. */
+export const MealMenuBoardNote = () => {
+  const theme = useTheme();
+  return (
+    <Text
+      style={[
+        noteStyles.note,
+        { color: theme.colors.textMuted, backgroundColor: theme.colors.surfaceAlt, borderTopColor: theme.colors.border },
+      ]}
+    >
+      <Text style={{ fontWeight: '700', color: theme.colors.text }}>메뉴판 사진에서 찾은 메뉴</Text> 사진을 AI가 읽은 것이라
+      이름·가격이 다를 수 있어요.
+    </Text>
+  );
+};
+
+const noteStyles = StyleSheet.create({
+  note: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    fontSize: mealFont.caption,
+    lineHeight: 17,
+  },
+});
+
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border },

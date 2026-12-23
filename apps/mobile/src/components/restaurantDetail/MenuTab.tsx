@@ -42,6 +42,19 @@ export const MenuTab = ({ detail, insights, onSelectMenu }: Props) => {
     router.push(`/restaurant/${detail.placeId}/settle/new` as never);
   };
 
+  // 여기서 먹었어요 — 이 식당을 채운 새 식단 기록으로. 쓰다 둔 기록이 있을 때 어떻게 할지는 입력 화면이 정한다
+  // (@repo/shared mealPlaceOpening).
+  const onAtePress = () => {
+    if (!token) {
+      router.push('/(auth)/login' as never);
+      return;
+    }
+    router.push({
+      pathname: '/meal/new',
+      params: { placeId: detail.placeId, placeName: detail.name },
+    } as never);
+  };
+
   return (
     <View style={styles.wrap}>
       {/* 정산 진입점 — 메뉴를 본 뒤 바로 정산으로 갈 수 있게 탭 최상단 CTA.
@@ -64,6 +77,33 @@ export const MenuTab = ({ detail, insights, onSelectMenu }: Props) => {
           </Text>
         </View>
         <Text style={[styles.ctaChev, { color: theme.colors.primaryText }]}>›</Text>
+      </Pressable>
+
+      {/* 식단 기록 입구 — 정산보다 약한 보조 단추. */}
+      <Pressable
+        onPress={onAtePress}
+        accessibilityRole="button"
+        accessibilityLabel="여기서 먹었어요, 식단에 기록"
+        android_ripple={{ color: theme.colors.surfaceAlt }}
+        style={({ pressed }) => [
+          styles.cta,
+          styles.ctaSecondary,
+          {
+            borderColor: theme.colors.border,
+            backgroundColor: pressed ? theme.colors.surfaceAlt : theme.colors.surface,
+          },
+        ]}
+      >
+        <Text style={styles.ctaIcon}>🍽️</Text>
+        <View style={styles.ctaMid}>
+          <Text style={[styles.ctaTitle, { color: theme.colors.text }]}>여기서 먹었어요</Text>
+          <Text style={[styles.ctaDesc, { color: theme.colors.textMuted }]}>
+            {detail.menus.length > 0
+              ? '먹은 메뉴를 골라 식단에 기록'
+              : '이 식당을 채워 식단에 기록'}
+          </Text>
+        </View>
+        <Text style={[styles.ctaChev, { color: theme.colors.textMuted }]}>›</Text>
       </Pressable>
 
       {detail.menus.length === 0 ? (
@@ -109,6 +149,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 12,
   },
+  ctaSecondary: { borderWidth: 1, paddingVertical: 12, marginTop: -4 },
   ctaIcon: { fontSize: 26, width: 32, textAlign: 'center' },
   ctaMid: { flex: 1, minWidth: 0 },
   ctaTitle: { fontSize: 15, fontWeight: '700' },

@@ -29,11 +29,13 @@ import {
   FOOD_CUISINE_LABEL,
   FOOD_DISH_TYPE_LABEL,
   FOOD_MAIN_INGREDIENT_LABEL,
+  MEAL_DAILY_VALUE_NOTE,
   MEAL_PORTION_LABEL,
   MEAL_SLOT_LABEL,
   MEAL_TYPE_LABEL,
   daysBetween,
   formatMenuPrice,
+  mealDailyValuePercent,
   mealDateLabel,
   mealDateTitle,
   mealItemLabels,
@@ -46,6 +48,7 @@ import {
 import { Note, StateBlock } from '~/components/common/Cards';
 import { MealEntryEditor } from '~/components/meal/MealEntryEditor';
 import { MealPhotoGallery } from '~/components/meal/MealPhotoGallery';
+import { MealRecipeStoryLink } from '~/components/meal/MealStoryLink';
 import { MealSection, MealSectionTitle, StatTile, type MealIconName } from '~/components/meal/mealUi';
 import { mealFont, mealRadius } from '~/components/meal/mealTokens';
 import { invalidateMealPhotoFiles } from '~/lib/mealPhotoCache';
@@ -144,7 +147,13 @@ export default function MealDetailScreen() {
     return (
       <>
         <Stack.Screen
-          options={{ headerShown: true, title: '식단 수정', headerStyle: { backgroundColor: theme.colors.bgGrouped } }}
+          options={{
+            headerShown: true,
+            title: '식단 수정',
+            headerStyle: { backgroundColor: theme.colors.bgGrouped },
+            // 상세의 '수정'·'…' 를 치운다 — 옵션은 합쳐져서 비우지 않으면 남고, 고치는 중에 '수정'을 누르면 고친 것이 날아간다.
+            headerRight: undefined,
+          }}
         />
         <MealEntryEditor entryId={id} />
       </>
@@ -293,6 +302,7 @@ export default function MealDetailScreen() {
                       icon="food-drumstick-outline"
                       label="단백질"
                       value={`${nutrition.proteinG}g`}
+                      sub={`기준치의 ${mealDailyValuePercent('proteinG', nutrition.proteinG)}%`}
                       style={styles.tile}
                     />
                   ) : null}
@@ -301,11 +311,15 @@ export default function MealDetailScreen() {
                       icon="shaker-outline"
                       label="나트륨"
                       value={`${nutrition.sodiumMg.toLocaleString('ko-KR')}mg`}
+                      sub={`기준치의 ${mealDailyValuePercent('sodiumMg', nutrition.sodiumMg)}%`}
                       style={styles.tile}
                     />
                   ) : null}
                 </View>
                 {macroGapNote ? <Text style={styles.macroGapNote}>{macroGapNote}</Text> : null}
+                {nutrition.proteinG || nutrition.sodiumMg ? (
+                  <Text style={styles.macroGapNote}>{MEAL_DAILY_VALUE_NOTE}</Text>
+                ) : null}
               </MealSection>
             ) : null}
 
@@ -344,6 +358,7 @@ export default function MealDetailScreen() {
                         <Text style={styles.itemName}>{label}</Text>
                         <Text style={styles.itemMeta}>{meta}</Text>
                         {basis ? <Text style={styles.itemMeta}>{basis}</Text> : null}
+                        <MealRecipeStoryLink foodId={it.foodId} />
                       </View>
                       {it.kcal !== null ? <Text style={styles.itemKcal}>{Math.round(it.kcal)}kcal</Text> : null}
                     </View>

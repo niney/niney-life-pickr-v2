@@ -12,31 +12,42 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
+import { usePreventRemove } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MEAL_MAX_ITEMS_PER_ENTRY } from '@repo/api-contract';
+import { MEAL_MAX_ITEMS_PER_ENTRY, type FrequentMealItemType } from '@repo/api-contract';
 import {
   ApiError,
+  addQuickMealItem,
   beginMealDraftPhotoPreparation,
   draftItemToInput,
   getMealDraftIdentity,
   getMealDraftSaveFlight,
+  isMealDraftChanged,
   isMealDraftIdentityCurrent,
   linkRecognizedToPlaceMenus,
   MEAL_DRAFT_MAX_PHOTOS,
   mealDraftNoExtras,
+  mealDraftOpening,
+  mealEatenAtFor,
   mealItemNameKey,
+  mealPlaceOpening,
+  mealQuickOpening,
   runMealDraftPhotoFlushSingleFlight,
   runMealDraftSaveSingleFlight,
   type MealDraftIdentity,
+  type MealDraftOpening,
+  type MealPlaceOpening,
+  type MealQuickOpening,
   type Theme,
   useCreateMealEntry,
   useDeleteMealPhoto,
   useFrequentMealItems,
   useMealDraftStore,
+  useMealEntry,
   useMealPlaceMenus,
   useMealTimePresets,
   useRecognizeMeal,
@@ -50,11 +61,13 @@ import {
   MEAL_TYPES,
   MEAL_TYPE_LABEL,
   daysBetween,
+  exifGpsLocation,
   guessMealSlot,
   mealDateLabel,
   mealDateTitle,
   parseTimeOfDay,
   toLocalDateKey,
+  type LatLng,
   type MealSlot,
   type MealType,
 } from '@repo/utils';
@@ -95,19 +108,86 @@ const timeLabel = (iso: string): string => {
 // '같이 먹은 것' 칩을 누른 뒤 음식 줄 높이가 바뀌기까지 기다리는 시간.
 const EXTRA_TAP_WINDOW_MS = 500;
 
+interface InitialPlace {
+  placeId: string;
+  placeName: string;
+}
+
+// 지금 시각의 빈 새 기록으로 연다. 끼니를 정해 들어왔으면(식사 알림·오늘 식단 카드) 그 끼니로, 지난날을 정해 들어왔으면
+// (어제 빈 끼니·빠진 날 정리) 그날 그 끼니의 보통 시각으로. 식당을 정해 들어왔으면(맛집 상세) 그 식당을,
+// 음식을 눌러 들어왔으면(기록 탭의 자주 먹은 음식) 그 음식을 채워서.
+const startNewDraft = (
+  slot: MealSlot | undefined,
+  date: string | undefined,
+  place: InitialPlace | undefined,
+  quick: FrequentMealItemType | undefined,
+) => {
+  const now = new Date();
+  const target = slot ?? guessMealSlot(now);
+  const at = date && date !== toLocalDateKey(now) ? mealEatenAtFor(target, now, date) : now;
+  useMealDraftStore.getState().start({
+    eatenAt: at.toISOString(),
+    eatenDate: toLocalDateKey(at),
+    slot: target,
+  });
+  if (place) useMealDraftStore.getState().setPlace(place);
+  if (quick) addQuickMealItem(quick);
+};
+
+// 이어서 연 기록을 알리는 말 — 언제의 어느 끼니인지('어제 점심'), 식당을 정해 들어왔으면 그 식당을 어떻게 했는지까지.
+const leftoverText = (
+  d: { eatenDate: string; slot: MealSlot; placeName: string | null },
+  opening: MealDraftOpening | MealPlaceOpening | MealQuickOpening,
+  place: InitialPlace | undefined,
+  quick: FrequentMealItemType | undefined,
+): string => {
+  const when = `${mealDateLabel(d.eatenDate, toLocalDateKey(new Date()))} ${MEAL_SLOT_LABEL[d.slot]}`;
+  if (quick) return `쓰다 둔 ${when} 기록에 ‘${quick.name}’도 넣었어요.`;
+  if (opening === 'added') return `쓰다 둔 ${when} 기록에 이 식당을 넣었어요.`;
+  if (opening === 'other')
+    return `${when} ‘${d.placeName}’ 기록을 쓰다 둔 그대로 열었어요. ‘${place?.placeName}’에서 먹은 것은 새로 쓰기로 적어 주세요.`;
+  return `${when} 기록을 쓰다 둔 그대로 열었어요.`;
+};
+
 export const MealEntryEditor = ({
   entryId,
   initialSlot,
+  initialDate,
+  initialPlace,
+  initialQuick,
 }: {
   entryId?: string | null;
   initialSlot?: MealSlot;
+  /** 새 기록의 날짜('YYYY-MM-DD') — 없으면 오늘. */
+  initialDate?: string;
+  /** 새 기록의 식당 — 맛집 상세의 '여기서 먹었어요'. */
+  initialPlace?: InitialPlace;
+  /** 새 기록에 넣을 음식 — 기록 탭의 '자주 먹은 음식'. */
+  initialQuick?: FrequentMealItemType;
 }) => {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
   const draft = useMealDraftStore();
+  const original = useMealEntry(entryId);
+  // 남아 있던 새 기록을 이어 쓸지 — 열 때 한 번만 본다. 쓰다 둔 것이면 언제의 기록인지 알리고 새로 쓸 길을 준다.
+  const [opening] = useState(() =>
+    entryId
+      ? null
+      : initialPlace
+        ? mealPlaceOpening(useMealDraftStore.getState(), initialPlace)
+        : initialQuick
+          ? mealQuickOpening(useMealDraftStore.getState(), Date.now())
+          : mealDraftOpening(useMealDraftStore.getState(), Date.now(), { slotAsked: initialSlot !== undefined }),
+  );
+  const [leftover, setLeftover] = useState(() =>
+    opening === null || opening === 'fresh' || opening === 'handed'
+      ? null
+      : leftoverText(useMealDraftStore.getState(), opening, initialPlace, initialQuick),
+  );
   const timePresets = useMealTimePresets();
   const frequent = useFrequentMealItems(draft.slot);
   const quickItems = frequent.data?.items ?? [];
@@ -142,6 +222,10 @@ export const MealEntryEditor = ({
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 사진 찍은 시각으로 먹은 시각을 맞췄으면 그 시각 — 날짜가 말없이 바뀌지 않게 사진 칸에서 알린다(웹과 같다).
+  const [takenAt, setTakenAt] = useState<Date | null>(null);
+  // 넣은 사진을 찍은 곳 — 근처 식당 후보에만 쓰고 기록에도 서버에도 남기지 않는다. 사진을 다 빼면 버린다.
+  const [photoLocation, setPhotoLocation] = useState<LatLng | null>(null);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const recognizePromiseRef = useRef<{
     sessionId: string;
@@ -176,20 +260,44 @@ export const MealEntryEditor = ({
     await deletePhoto.mutateAsync(token).catch(() => undefined);
   };
 
-  // 새 기록이면 지금 시각으로 draft 를 연다. 수정이면 화면(부모)이 미리 draft 를 채워 둔다.
+  // 새 기록이면 이어 쓸 것이 없을 때만 지금 시각으로 draft 를 연다. 수정이면 화면(부모)이 미리 draft 를 채워 둔다.
   useEffect(() => {
-    if (entryId) return;
-    if (draft.entryId !== null || draft.eatenDate === '') {
-      const now = new Date();
-      draft.start({
-        eatenAt: now.toISOString(),
-        eatenDate: toLocalDateKey(now),
-        slot: initialSlot ?? guessMealSlot(now),
-      });
-    }
-    // draft 는 zustand 스토어라 참조가 안정적이지 않다 — 최초 1회만 실행한다.
+    if (opening === 'fresh') startNewDraft(initialSlot, initialDate, initialPlace, initialQuick);
+    else if (initialQuick && !entryId) addQuickMealItem(initialQuick);
+    // 열 때 한 번만 — 끼니 값이 뒤에 바뀌어도 쓰던 것을 비우지 않는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryId]);
+  }, []);
+
+  // 뒤로 가기(헤더·밀기·Android 뒤로)로 나갈 때 저장하지 않은 수정이 있으면 묻는다 — 다시 '수정'을 누르면 서버 기록으로
+  // 새로 채워 고친 것이 사라진다. 새 기록은 쓰던 것이 남으니 묻지 않는다. Expo Web 의 Alert 는 아무것도 띄우지 않아,
+  // 막으면 나갈 길이 없어진다 — 앱에서만 막는다.
+  const editChanged =
+    !!entryId && !!original.data && isMealDraftChanged(draft, original.data);
+  usePreventRemove(editChanged && Platform.OS !== 'web', ({ data }) => {
+    // 저장·취소는 draft 를 비우고 곧바로 나간다 — 이 값이 다시 그려지기 전이라 지금 draft 로 한 번 더 본다.
+    if (!original.data || !isMealDraftChanged(useMealDraftStore.getState(), original.data)) {
+      navigation.dispatch(data.action);
+      return;
+    }
+    Alert.alert('고친 내용 버리기', '저장하지 않고 나가면 고친 내용이 사라져요.', [
+      { text: '계속 고치기', style: 'cancel' },
+      {
+        text: '버리고 나가기',
+        style: 'destructive',
+        onPress: () => {
+          useMealDraftStore.getState().clear();
+          navigation.dispatch(data.action);
+        },
+      },
+    ]);
+  });
+
+  const removePhoto = (remove: () => void) => {
+    remove();
+    const left = useMealDraftStore.getState();
+    // 사진을 다 빼면 그 사진으로 짐작한 곳도 버린다.
+    if (left.photos.length + left.pendingPhotos.length === 0) setPhotoLocation(null);
+  };
 
   const pickPhotos = async () => {
     setError(null);
@@ -210,6 +318,8 @@ export const MealEntryEditor = ({
         const res = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
           quality: 0.8,
+          // 촬영 시각을 읽는다 — 앨범에서 고른 사진이야말로 지금 먹은 것이 아닐 때가 많다.
+          exif: true,
           allowsMultipleSelection: true,
           selectionLimit: remaining,
           // iOS 앨범 원본은 HEIC(HEVC) — 서버 sharp 가 디코드 못 한다. 픽 시점에 JPEG 로.
@@ -320,7 +430,11 @@ export const MealEntryEditor = ({
       currentDraft.setField('eatenAt', exifTime.toISOString());
       currentDraft.setField('eatenDate', toLocalDateKey(exifTime));
       currentDraft.setField('slot', guessMealSlot(exifTime));
+      if (isUiIdentityCurrent(identity)) setTakenAt(exifTime);
     }
+    // 찍은 곳은 처음 읽히는 사진 기준 — 이미 읽어 둔 곳이 있으면 둔다.
+    const shotAt = firstExifLocation(list);
+    if (shotAt && isUiIdentityCurrent(identity)) setPhotoLocation((prev) => prev ?? shotAt);
 
     // Expo Web은 앱 문서 디렉터리가 없어 즉시 업로드를 유지한다.
     // 실패하면 재선택이 필요함을 명시하고 성공한 사진은 보존한다.
@@ -733,10 +847,41 @@ export const MealEntryEditor = ({
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 96 }]}
         keyboardShouldPersistTaps="handled"
       >
+        {leftover ? (
+          <Note
+            tone="muted"
+            trailing={
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="쓰다 둔 기록을 비우고 새로 쓰기"
+                disabled={actionBusy}
+                hitSlop={8}
+                onPress={() => {
+                  startNewDraft(initialSlot, initialDate, initialPlace, initialQuick);
+                  setLeftover(null);
+                  setNotice(null);
+                  setTakenAt(null);
+                  setPhotoLocation(null);
+                  setError(null);
+                }}
+              >
+                <Text style={[styles.leftoverAction, { opacity: actionBusy ? 0.5 : 1 }]}>새로 쓰기</Text>
+              </Pressable>
+            }
+          >
+            {leftover}
+          </Note>
+        ) : null}
+
         {/* 식당을 먼저 — 등록 식당이면 아래 '먹은 음식'에 그 집 메뉴가 뜨고, 사진 인식도 그 집 메뉴를 힌트로 쓴다.
             올리기·인식·저장 중에는 잠근다(인식 요청이 떠 있는 사이 식당이 바뀌면 다른 식당의 힌트로 인식한 결과가 돌아온다). */}
         <MealPlaceSection
+          // 새 기록으로 갈아 끼우면(새로 쓰기) 앞 기록에서 메뉴를 이은 알림이 남지 않게 처음부터 그린다.
+          key={draft.draftSessionId}
           locked={actionBusy}
+          addOnOpen={opening === 'added' && leftover ? initialPlace : undefined}
+          isNew={!entryId}
+          photoLocation={photoLocation}
           recognizeAgain={
             totalPhotoCount > 0 && !actionBusy
               ? () => void runRecognize(undefined, 'replace-recognized')
@@ -753,14 +898,14 @@ export const MealEntryEditor = ({
                 key={p.token}
                 token={p.token}
                 localUri={p.localUri}
-                onRemove={busy ? undefined : () => draft.removePhoto(p.token)}
+                onRemove={busy ? undefined : () => removePhoto(() => draft.removePhoto(p.token))}
               />
             ))}
             {draft.pendingPhotos.map((photo) => (
               <MealPendingPhotoThumb
                 key={photo.clientId}
                 photo={photo}
-                onRemove={busy ? undefined : () => draft.removePendingPhoto(photo.clientId)}
+                onRemove={busy ? undefined : () => removePhoto(() => draft.removePendingPhoto(photo.clientId))}
                 onMissing={() =>
                   draft.updatePendingPhoto(photo.clientId, {
                     status: 'missing',
@@ -843,6 +988,12 @@ export const MealEntryEditor = ({
             >
               <Text style={{ color: theme.colors.primary, fontSize: mealFont.footnote }}>다시 인식하기</Text>
             </Pressable>
+          ) : null}
+          {takenAt ? (
+            <Text style={styles.busyText}>
+              사진 찍은 시각({mealDateTitle(toLocalDateKey(takenAt), today)} {timeLabel(takenAt.toISOString())})으로 먹은
+              시각을 맞췄어요.
+            </Text>
           ) : null}
           {notice ? <Note tone="warn">{notice}</Note> : null}
         </MealSection>
@@ -1081,8 +1232,18 @@ const firstExifTime = (assets: ImagePicker.ImagePickerAsset[]): Date | null => {
   return null;
 };
 
+// 찍은 곳(EXIF GPS). 위치를 지운 사진·카메라로 바로 찍은 사진(iOS)·Android 앨범 사진에는 없을 때가 많다 — 그때는 null.
+const firstExifLocation = (assets: ImagePicker.ImagePickerAsset[]): LatLng | null => {
+  for (const a of assets) {
+    const location = exifGpsLocation(a.exif);
+    if (location) return location;
+  }
+  return null;
+};
+
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
+    leftoverAction: { fontSize: mealFont.footnote, fontWeight: '700', color: theme.colors.primary },
     content: { padding: 16, gap: 12 },
     photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     addPhoto: {

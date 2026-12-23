@@ -1,17 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import type { MealSlotType } from '@repo/api-contract';
+import type { MealSkipType, MealSlotType } from '@repo/api-contract';
+import { isMealSkippableSlot } from '@repo/shared';
 import { MEAL_SLOT_LABEL, MEAL_SLOTS } from '@repo/utils';
 
 const LEGACY_STORAGE_KEY = 'lp:meal-reminders:v1';
 const STORAGE_PREFIX = 'lp:meal-reminders:v2:principal:';
 const ANDROID_CHANNEL_ID = 'meal-reminder';
+// 버튼 묶음 — 아침·점심·저녁은 '안 먹음'까지, 간식·야식은 먹지 않는 게 보통이라 없다.
 const CATEGORY_ID = 'meal-reminder-actions';
+const SNACK_CATEGORY_ID = 'meal-reminder-actions-snack';
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export const MEAL_REMINDER_RECORD_ACTION = 'meal-reminder-record';
 export const MEAL_REMINDER_SNOOZE_ACTION = 'meal-reminder-snooze-10m';
+export const MEAL_REMINDER_SKIP_ACTION = 'meal-reminder-skip';
 
 export const MEAL_REMINDER_DEFAULT_TIMES: Record<MealSlotType, string> = {
   breakfast: '07:30',
@@ -217,20 +221,17 @@ export const setupMealReminderNotificationCategory = async (): Promise<void> => 
       vibrationPattern: [0, 200, 120, 200],
     });
   }
-  await Notifications.setNotificationCategoryAsync(CATEGORY_ID, [
-    {
-      identifier: MEAL_REMINDER_RECORD_ACTION,
-      buttonTitle: '기록하기',
-      options: { opensAppToForeground: true },
-    },
-    {
-      identifier: MEAL_REMINDER_SNOOZE_ACTION,
-      buttonTitle: '10분 뒤',
-      // 앱이 종료된 상태에서도 listener 가 처리되도록 foreground 로 연다.
-      options: { opensAppToForeground: true },
-    },
-  ]);
+  // 앱이 종료된 상태에서도 listener 가 처리되도록 모두 foreground 로 연다.
+  const options = { opensAppToForeground: true };
+  const record = { identifier: MEAL_REMINDER_RECORD_ACTION, buttonTitle: '기록하기', options };
+  const snooze = { identifier: MEAL_REMINDER_SNOOZE_ACTION, buttonTitle: '10분 뒤', options };
+  const skip = { identifier: MEAL_REMINDER_SKIP_ACTION, buttonTitle: '안 먹음', options };
+  await Notifications.setNotificationCategoryAsync(CATEGORY_ID, [record, snooze, skip]);
+  await Notifications.setNotificationCategoryAsync(SNACK_CATEGORY_ID, [record, snooze]);
 };
+
+const categoryOf = (slot: MealSlotType): string =>
+  isMealSkippableSlot(slot) ? CATEGORY_ID : SNACK_CATEGORY_ID;
 
 const notificationData = (slot: MealSlotType, principalId: string) => ({
   href: `/meal?tab=recommend&slot=${slot}`,
@@ -238,6 +239,9 @@ const notificationData = (slot: MealSlotType, principalId: string) => ({
   kind: 'meal-reminder',
   slot,
   principalId,
+  // 어느 버튼 묶음으로 예약했는지 — 묶음이 바뀌면 다음 실행 때 다시 예약한다(reconcile). 예약을 읽을 때 content 의
+  // categoryIdentifier 는 iOS 에만 있어 여기 함께 적는다.
+  category: categoryOf(slot),
 });
 
 const scheduleDaily = async (
@@ -251,7 +255,7 @@ const scheduleDaily = async (
       title: `${MEAL_SLOT_LABEL[slot]}을 챙길 시간이에요`,
       body: '추천을 확인하거나 먹은 메뉴를 간단히 기록해 보세요.',
       sound: true,
-      categoryIdentifier: CATEGORY_ID,
+      categoryIdentifier: categoryOf(slot),
       data: notificationData(slot, principalId),
     },
     trigger: {
@@ -356,7 +360,11 @@ const reconcileMealRemindersUnlocked = async (
   const intact = settings.slots.every((slot) => {
     const id = settings.notificationIds[slot];
     const request = id ? byId.get(id) : undefined;
-    return !!request && requestSlot(request) === slot;
+    return (
+      !!request &&
+      requestSlot(request) === slot &&
+      request.content.data?.category === categoryOf(slot)
+    );
   });
   if (intact) return settings;
 
@@ -518,7 +526,7 @@ export const snoozeMealReminder = async (
           title: `${MEAL_SLOT_LABEL[slot]} 기록, 다시 알려드려요`,
           body: '추천을 확인하거나 방금 먹은 메뉴를 남겨 보세요.',
           sound: true,
-          categoryIdentifier: CATEGORY_ID,
+          categoryIdentifier: categoryOf(slot),
           data: { ...notificationData(slot, snapshot.principalId), snoozed: true },
         },
         trigger: {
@@ -539,7 +547,27 @@ export const snoozeMealReminder = async (
   });
 };
 
-// 앱이 열려 있을 때는 오늘 이미 기록한 끼니의 배너/소리를 생략한다. 백그라운드에서는
+/** 알림이 온 시각 — expo-notifications 는 iOS 에서 초, Android 에서 밀리초로 준다. */
+const deliveredAt = (notification: Notifications.Notification): Date => {
+  const raw = notification.date;
+  return new Date(raw < 1e11 ? raw * 1000 : raw);
+};
+
+/**
+ * 알림의 '안 먹음'이 가리키는 날·끼니. 날짜는 누른 때가 아니라 알림이 온 날이다 — 어제 저녁 알림을 오늘 아침에 눌러도 어제
+ * 저녁이다. 다른 계정의 알림·간식·야식이면 null.
+ */
+export const mealReminderSkipTarget = (
+  notification: Notifications.Notification,
+): MealSkipType | null => {
+  const { request } = notification;
+  const slot = requestSlot(request);
+  if (!activePrincipal || requestPrincipal(request) !== activePrincipal) return null;
+  if (!slot || !isMealSkippableSlot(slot)) return null;
+  return { date: localDateKey(deliveredAt(notification)), slot };
+};
+
+// 앱이 열려 있을 때는 오늘 이미 기록했거나 '안 먹음'으로 표시한 끼니의 배너/소리를 생략한다. 백그라운드에서는
 // OS가 반복 알림을 직접 전달하므로 서버 푸시나 background task 없이는 같은 보장이 불가능하다.
 export const setRecordedMealSlotsForToday = (
   slots: Iterable<MealSlotType>,

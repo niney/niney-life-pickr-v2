@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, type ReactNode } from 'react';
 import {
   Modal,
   Platform,
@@ -32,7 +32,7 @@ import {
 import { MEAL_SLOT_LABEL } from '@repo/utils';
 import { hapticSelection } from '~/lib/haptics';
 import { MealPlaceMenuChooser } from './MealPlaceMenuChooser';
-import { MealPlaceMenuRow } from './MealPlaceMenuRow';
+import { MealMenuBoardNote, MealPlaceMenuRow } from './MealPlaceMenuRow';
 import { mealFont, mealRadius } from './mealTokens';
 
 // 음식 찾기 시트(앱, 웹 휴대폰 시트와 같은 흐름) — 줄 안 자동완성은 키보드에 가리고 두 글자부터·음식 목록만이라
@@ -106,6 +106,7 @@ const SheetBody = ({
     after(result);
     if (single && result === 'added') onClose();
   };
+  const firstFromPhoto = sheet.menus.items.find((menu) => menu.fromMenuBoard);
   const menuGroup =
     sheet.menus.items.length > 0 ? (
       <Group styles={styles} title={sheet.menus.title}>
@@ -113,25 +114,27 @@ const SheetBody = ({
           const mustChoose = sheet.menuMustChoose(menu);
           const open = mustChoose && sheet.choosing === menu.menuName;
           return (
-            <MealPlaceMenuRow
-              key={`p-${menu.menuName}`}
-              menu={menu}
-              on={sheet.isMenuIn(menu)}
-              mustChoose={mustChoose}
-              expanded={open}
-              first={i === 0}
-              onPress={() =>
-                mustChoose ? sheet.setChoosing(open ? null : menu.menuName) : pickMenu(menu)
-              }
-            >
-              {open ? (
-                <MealPlaceMenuChooser
-                  menu={menu}
-                  onAdd={(picks) => pickMenu(menu, picks)}
-                  onCancel={() => (single ? onClose() : sheet.setChoosing(null))}
-                />
-              ) : null}
-            </MealPlaceMenuRow>
+            <Fragment key={`p-${menu.menuName}`}>
+              {menu === firstFromPhoto ? <MealMenuBoardNote /> : null}
+              <MealPlaceMenuRow
+                menu={menu}
+                on={sheet.isMenuIn(menu)}
+                mustChoose={mustChoose}
+                expanded={open}
+                first={i === 0}
+                onPress={() =>
+                  mustChoose ? sheet.setChoosing(open ? null : menu.menuName) : pickMenu(menu)
+                }
+              >
+                {open ? (
+                  <MealPlaceMenuChooser
+                    menu={menu}
+                    onAdd={(picks) => pickMenu(menu, picks)}
+                    onCancel={() => (single ? onClose() : sheet.setChoosing(null))}
+                  />
+                ) : null}
+              </MealPlaceMenuRow>
+            </Fragment>
           );
         })}
         {sheet.menus.more > 0 ? (

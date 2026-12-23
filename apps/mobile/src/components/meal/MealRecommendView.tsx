@@ -29,6 +29,7 @@ import {
   useDeleteMealRecommendation,
   useMealRecommendationContext,
   useMealRecommendationEvent,
+  useMealRecommendationFeedback,
   useMealRecommendations,
   useTheme,
   type Theme,
@@ -89,6 +90,7 @@ export const MealRecommendView = ({
   const airLocation = useAirLocation();
   const create = useCreateMealRecommendation();
   const recommendationEvent = useMealRecommendationEvent();
+  const feedback = useMealRecommendationFeedback();
   const removeOne = useDeleteMealRecommendation();
   const removeAll = useDeleteAllMealRecommendations();
   const shownEventIds = useRef(new Set<string>());
@@ -98,6 +100,12 @@ export const MealRecommendView = ({
   ): MealRecommendationType | null => (r && !removedIds.has(r.id) ? r : null);
   const historyItems = (history.data?.items ?? []).filter((r) => !removedIds.has(r.id));
   const shown = notRemoved(current) ?? notRemoved(ctx.data?.latest);
+  // 이 추천에서 이어진 기록. current 는 고른 때의 사본이라 기록하고 돌아와도 그대로다(탭이 살아 있다) — 다시 받은 목록에서
+  // 같은 추천을 찾아 읽고, 목록 밖의 옛 추천이면 사본을 쓴다. 기록을 지우면 서버가 연결을 풀어 다시 기록할 수 있다.
+  const shownFresh = shown
+    ? ([ctx.data?.latest, ...historyItems].find((r) => r?.id === shown.id) ?? shown)
+    : null;
+  const eatenEntryId = shownFresh?.feedback?.eatenEntryId ?? null;
   const today = toLocalDateKey(new Date());
   const warnings = [
     shown?.notice ?? null,
@@ -251,6 +259,28 @@ export const MealRecommendView = ({
     );
   };
 
+  // 추천 조합 평가 — 고른 것을 다시 누르면 푼다(웹과 같다). 평가 이벤트에는 '풀기'가 없어 그때만 피드백 값을 비운다.
+  const rateSet = (rec: MealRecommendationType, rating: -1 | 1) => {
+    if (rec.feedback?.rating === rating) {
+      feedback.mutate({ id: rec.id, input: { rating: null } }, { onSuccess: setCurrent });
+      return;
+    }
+    recommendationEvent.mutate(
+      { id: rec.id, input: { kind: 'set_rated', rating, platform: 'mobile' } },
+      {
+        onSuccess: () =>
+          setCurrent({
+            ...rec,
+            feedback: {
+              pickedName: rec.feedback?.pickedName ?? null,
+              rating,
+              eatenEntryId: rec.feedback?.eatenEntryId ?? null,
+            },
+          }),
+      },
+    );
+  };
+
   const rateCandidate = (
     rec: MealRecommendationType,
     name: string,
@@ -393,6 +423,19 @@ export const MealRecommendView = ({
                 <Note tone="muted">{sidesText(shown.sides)}</Note>
               )
             ) : null}
+            {/* 추천 하나는 기록 하나로만 이어진다(서버가 두 번째 연결을 거부) — 이어졌으면 기록으로 보낸다(웹과 같다). */}
+            {eatenEntryId ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="이 추천은 식단 기록으로 이어졌어요. 기록 보기"
+                onPress={() => router.push(`/meal/${eatenEntryId}` as never)}
+                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+              >
+                <Note tone="muted" trailing={<Text style={styles.sidesLink}>기록 보기 ›</Text>}>
+                  이 추천은 식단 기록으로 이어졌어요.
+                </Note>
+              </Pressable>
+            ) : null}
             {/* 서버 안내와 알레르기 주의를 한 띠에 — 주황 띠 두 개가 위아래로 겹쳐 있었다. */}
             {warnings.length > 0 ? (
               <Note tone="warn">
@@ -460,14 +503,16 @@ export const MealRecommendView = ({
                         onPress={() => chooseCandidate(shown, item.name, rank)}
                         style={styles.actionButton}
                       />
-                      <MealButton
-                        label="먹은 메뉴 기록"
-                        variant="secondary"
-                        icon="notebook-plus-outline"
-                        accessibilityLabel={`${item.name} 먹은 메뉴로 기록`}
-                        onPress={() => eatThis(shown, item.name)}
-                        style={styles.actionButton}
-                      />
+                      {eatenEntryId ? null : (
+                        <MealButton
+                          label="먹은 메뉴 기록"
+                          variant="secondary"
+                          icon="notebook-plus-outline"
+                          accessibilityLabel={`${item.name} 먹은 메뉴로 기록`}
+                          onPress={() => eatThis(shown, item.name)}
+                          style={styles.actionButton}
+                        />
+                      )}
                     </View>
 
                     <FoodRestaurantMatches
@@ -525,43 +570,13 @@ export const MealRecommendView = ({
                 icon="thumb-up-outline"
                 accessibilityLabel="추천 조합 좋아요"
                 selected={shown.feedback?.rating === 1}
-                onPress={() =>
-                  recommendationEvent.mutate(
-                    { id: shown.id, input: { kind: 'set_rated', rating: 1, platform: 'mobile' } },
-                    {
-                      onSuccess: () =>
-                        setCurrent({
-                          ...shown,
-                          feedback: {
-                            pickedName: shown.feedback?.pickedName ?? null,
-                            rating: 1,
-                            eatenEntryId: shown.feedback?.eatenEntryId ?? null,
-                          },
-                        }),
-                    },
-                  )
-                }
+                onPress={() => rateSet(shown, 1)}
               />
               <Chip
                 icon="thumb-down-outline"
                 accessibilityLabel="추천 조합 별로예요"
                 selected={shown.feedback?.rating === -1}
-                onPress={() =>
-                  recommendationEvent.mutate(
-                    { id: shown.id, input: { kind: 'set_rated', rating: -1, platform: 'mobile' } },
-                    {
-                      onSuccess: () =>
-                        setCurrent({
-                          ...shown,
-                          feedback: {
-                            pickedName: shown.feedback?.pickedName ?? null,
-                            rating: -1,
-                            eatenEntryId: shown.feedback?.eatenEntryId ?? null,
-                          },
-                        }),
-                    },
-                  )
-                }
+                onPress={() => rateSet(shown, -1)}
               />
             </View>
           </MealSection>

@@ -15,9 +15,8 @@ import { useTheme } from '@repo/shared';
 import { hapticLight, hapticSelection } from '~/lib/haptics';
 import { mealFont, mealRadius } from './mealTokens';
 
-// 식단 화면 공용 조각 — 섹션 카드, 누름 피드백·버튼, 선택 칩, 아이콘 버튼, 값 타일, 가로 막대.
-// 테마 토큰만 쓰고 라이브러리는 들이지 않는다. 차트 라이브러리를 쓰지 않는 리포 관례상
-// 분포 표시는 View 폭 계산 막대로 그린다.
+// 식단 화면 공용 조각 — 섹션 카드, 누름 피드백·버튼, 선택 칩, 아이콘 버튼, 값 타일.
+// 테마 토큰만 쓰고 라이브러리는 들이지 않는다.
 //
 // 화면 바탕은 theme.colors.bgGrouped(라이트는 연회색)이고, 그 위에 흰 MealSection 을 올려 칸을 나눈다.
 // 테두리 대신 바탕색 차이로 칸을 나눠야 앱(iOS 그룹 목록)처럼 보인다. 글자·모서리 값은 mealTokens.ts.
@@ -435,36 +434,6 @@ export const MealLevelBar = ({ value, max }: { value: number; max: number }) => 
   );
 };
 
-// 가로 막대 — 분포 표시. value/max 비율로 폭을 잡고 라벨·수치를 양옆에 둔다.
-export const BarRow = ({
-  label,
-  value,
-  max,
-  suffix,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  suffix?: string;
-}) => {
-  const theme = useTheme();
-  const ratio = max > 0 ? Math.max(0.02, value / max) : 0;
-  return (
-    <View style={styles.barRow}>
-      <Text style={[styles.barLabel, { color: theme.colors.text }]} numberOfLines={1}>
-        {label}
-      </Text>
-      <View style={[styles.barTrack, { backgroundColor: theme.colors.surfaceAlt }]}>
-        <View style={[styles.barFill, { backgroundColor: theme.colors.primary, width: `${ratio * 100}%` }]} />
-      </View>
-      <Text style={[styles.barValue, { color: theme.colors.textMuted }]}>
-        {value}
-        {suffix ?? ''}
-      </Text>
-    </View>
-  );
-};
-
 const styles = StyleSheet.create({
   section: { borderRadius: mealRadius.card, padding: 16, gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
@@ -533,9 +502,4 @@ const styles = StyleSheet.create({
   },
   levelBar: { flexDirection: 'row', gap: 3 },
   levelCell: { flex: 1, height: 4, borderRadius: 2 },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  barLabel: { width: 84, fontSize: mealFont.caption },
-  barTrack: { flex: 1, height: 8, borderRadius: 4, overflow: 'hidden' },
-  barFill: { height: 8, borderRadius: 4 },
-  barValue: { width: 38, fontSize: mealFont.caption, textAlign: 'right' },
 });

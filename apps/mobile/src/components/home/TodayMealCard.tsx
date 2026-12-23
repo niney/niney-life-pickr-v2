@@ -2,11 +2,14 @@ import { useEffect, useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import type { MealSlotType } from '@repo/api-contract';
+import type { MealSkipSlotType, MealSlotType } from '@repo/api-contract';
 import {
   useAuthStore,
+  useMealDaySkipActions,
   useMealEntries,
+  useMealNutrition,
   useMealRecommendationContext,
+  useMealSkips,
   useMealTimePresets,
   useTheme,
 } from '@repo/shared';
@@ -17,6 +20,8 @@ import {
   parseTimeOfDay,
   toLocalDateKey,
 } from '@repo/utils';
+import { MealSkipNudge, MealSkippedMark } from '~/components/meal/MealSkip';
+import { MealTodaySlots } from '~/components/meal/MealToday';
 import { setRecordedMealSlotsForToday } from '~/lib/mealReminders';
 
 const DEFAULT_SLOTS: MealSlotType[] = ['breakfast', 'lunch', 'dinner'];
@@ -70,26 +75,37 @@ const AuthenticatedTodayMealCard = () => {
   const todayEntries = useMealEntries({ from: today, to: today, limit: 100, withPhotos: false });
   const recommendation = useMealRecommendationContext();
   const timePresets = useMealTimePresets();
+  const todaySkips = useMealSkips(today, today);
+  const skipActions = useMealDaySkipActions(today);
+  // 하루 필요 열량만 쓴다 — 식단 기록 탭·분석 탭과 같은 조회다.
+  const nutrition = useMealNutrition(14);
 
   const entries = useMemo(() => todayEntries.data?.items ?? [], [todayEntries.data?.items]);
   const recordedSlots = useMemo(
     () => new Set<MealSlotType>(entries.map((entry) => entry.slot)),
     [entries],
   );
+  // 식사 알림에서 '안 먹음'으로 표시한 오늘 끼니 — 다음 기록 대상에서 빼고, 여기서 취소할 수 있게 보인다.
+  const skippedSlots = useMemo<MealSkipSlotType[]>(
+    () =>
+      (todaySkips.data?.skips ?? [])
+        .filter((skip) => skip.date === today && !recordedSlots.has(skip.slot))
+        .map((skip) => skip.slot),
+    [recordedSlots, today, todaySkips.data?.skips],
+  );
+  const doneSlots = useMemo(
+    () => new Set<MealSlotType>([...recordedSlots, ...skippedSlots]),
+    [recordedSlots, skippedSlots],
+  );
   const personalizedTimes = useMemo(() => {
     const next = { ...MEAL_SLOT_DEFAULT_TIME };
     for (const preset of timePresets.data?.presets ?? []) next[preset.slot] = preset.time;
     return next;
   }, [timePresets.data?.presets]);
-  const registeredSlotLabels = useMemo(
-    () =>
-      slotsByTime([...recordedSlots], personalizedTimes).map((slot) => MEAL_SLOT_LABEL[slot]),
-    [personalizedTimes, recordedSlots],
-  );
   const preferredSlots = recommendation.data?.preference.slots ?? DEFAULT_SLOTS;
   const nextSlot = resolveNextMealSlot(
     preferredSlots,
-    recordedSlots,
+    doneSlots,
     new Date(),
     personalizedTimes,
   );
@@ -97,8 +113,8 @@ const AuthenticatedTodayMealCard = () => {
 
   useEffect(() => {
     if (!todayEntries.data) return;
-    setRecordedMealSlotsForToday(recordedSlots);
-  }, [recordedSlots, todayEntries.data]);
+    setRecordedMealSlotsForToday(doneSlots);
+  }, [doneSlots, todayEntries.data]);
   const latest = recommendation.data?.latest ?? null;
   const latestSummary = latest
     ? latest.summary.trim() ||
@@ -107,9 +123,6 @@ const AuthenticatedTodayMealCard = () => {
         .map((item) => item.name)
         .join(', ')
     : null;
-  const entryCountLabel = todayEntries.data?.nextCursor
-    ? `${entries.length}+번`
-    : `${entries.length}번`;
 
   return (
     <View
@@ -145,31 +158,33 @@ const AuthenticatedTodayMealCard = () => {
           </Text>
         </View>
       ) : (
-        <View style={styles.metrics}>
-          <View style={[styles.metric, { borderColor: theme.colors.border }]}>
-            <Text style={[styles.metricLabel, { color: theme.colors.textMuted }]}>등록한 끼니</Text>
-            <Text style={[styles.metricValue, { color: theme.colors.text }]}>
-              {entryCountLabel} 기록
-            </Text>
-            <Text style={[styles.metricSub, { color: theme.colors.textMuted }]} numberOfLines={1}>
-              {registeredSlotLabels.length > 0 ? registeredSlotLabels.join(' · ') : '아직 없음'}
-            </Text>
-          </View>
-          <View style={[styles.metric, { borderColor: theme.colors.border }]}>
-            <Text style={[styles.metricLabel, { color: theme.colors.textMuted }]}>
-              다음 기록 대상
-            </Text>
-            <Text style={[styles.metricValue, { color: theme.colors.text }]}>
-              {nextSlot ? MEAL_SLOT_LABEL[nextSlot] : '오늘 기록 완료'}
-            </Text>
-            <Text style={[styles.metricSub, { color: theme.colors.textMuted }]} numberOfLines={1}>
-              {nextSlot
-                ? `${personalizedTimes[nextSlot]} · ${nextPreset?.fromRecords ? '내 기록 기준' : '기본 시간'}`
-                : '설정한 끼니를 모두 남겼어요'}
-            </Text>
-          </View>
-        </View>
+        <>
+          <MealTodaySlots
+            entries={entries}
+            skips={skippedSlots}
+            requirement={nutrition.data?.energy.requirement ?? null}
+          />
+          <Text style={[styles.nextText, { color: theme.colors.textMuted }]}>
+            {nextSlot ? (
+              <>
+                다음 기록 <Text style={[styles.nextSlot, { color: theme.colors.text }]}>{MEAL_SLOT_LABEL[nextSlot]}</Text>{' '}
+                {personalizedTimes[nextSlot]} · {nextPreset?.fromRecords ? '내 기록 기준' : '기본 시간'}
+              </>
+            ) : (
+              '설정한 끼니를 모두 남겼어요.'
+            )}
+          </Text>
+        </>
       )}
+      {skippedSlots.map((slot) => (
+        <MealSkippedMark
+          key={slot}
+          slot={slot}
+          prefix="오늘 "
+          busy={skipActions.busy}
+          onClear={() => skipActions.clear(slot)}
+        />
+      ))}
 
       {latest && latestSummary ? (
         <View style={[styles.recommendation, { backgroundColor: theme.colors.surfaceAlt }]}>
@@ -221,6 +236,11 @@ const AuthenticatedTodayMealCard = () => {
           <Text style={[styles.buttonText, { color: theme.colors.primaryText }]}>기록하기</Text>
         </Pressable>
       </View>
+      <MealSkipNudge
+        today={today}
+        onRecord={(date, slot) => router.push(`/meal/new?slot=${slot}&date=${date}` as never)}
+        onOpenReview={() => router.push('/meal?tab=nutrition&skips=open' as never)}
+      />
     </View>
   );
 };
@@ -243,19 +263,8 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, minWidth: 0, gap: 1 },
   title: { fontSize: 15, fontWeight: '700' },
   subtitle: { fontSize: 11, lineHeight: 15 },
-  metrics: { flexDirection: 'row', gap: 8 },
-  metric: {
-    flex: 1,
-    minWidth: 0,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 2,
-  },
-  metricLabel: { fontSize: 11 },
-  metricValue: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  metricSub: { fontSize: 11 },
+  nextText: { fontSize: 12, lineHeight: 17 },
+  nextSlot: { fontWeight: '700' },
   statusNote: {
     minHeight: 54,
     borderRadius: 9,

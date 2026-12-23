@@ -27,7 +27,7 @@
   (레이어 밖이면 `md:hidden` 같은 유틸리티를 이겨 모바일 바가 데스크톱에 뜬다 — 시안에서 겪음).
 - `mealPaths.ts`(경로·`legacyMealPath`·`mealPanelKindOf`), `MealPageHeader.tsx`(제목 + 휴대폰 묶음 전환), `MealHomePage.tsx`,
   `mealDraftStart.ts`(홈의 빈 끼니 칸·자주 먹은 음식 → 그 끼니·음식으로 새 기록 시작, 다른 끼니면 그 끼니의 보통 시각 / 새로 쓰기 /
-  고친 내용 판정 `isMealDraftChanged`).
+  고친 내용 판정 `isMealDraftChanged`). 2026-12-23 부터 `packages/shared/src/meal/draftStart.ts` — 앱 입력 화면도 쓴다.
 - 패널(3단계) — `mealPanel.ts`: 데스크톱(1024px~)에서 상세·수정·새 기록을 열 때 뒤 화면 위치를 `history.state.mealBackground`
   에 싣는다(react-router 7 의 `mask` 는 데이터 라우터 전용이라 선언형 예제 방식). `MealApp` 은 배경 위치로 셸을 그리고 진짜 위치로
   패널 경로를 따로 그린다(수정·새 기록이면 셸을 `inert`). 이미 패널이 떠 있으면 같은 배경을 물려주고(패널 하나에 쌓기), 옆 목록·↑↓ 로
@@ -245,8 +245,8 @@
         같아야 한다(`brand-food.ts` `isOwnName`). 저장된 기록 중 영향받은 것은 없었다.
       - 재 보고 안 넣은 것 — 끼니별·요일별(한 끼 평균 점심 754 · 저녁 738kcal, 하루 평일 1,252 · 주말 1,113kcal), 외식·집밥(식당이 적힌
         기록이 128끼 중 13끼), 찌개 1인분 200g 을 400g 으로(하루 +11kcal 뿐).
-- [ ] 앱(Expo) — 같은 구조·토큰(색·글자 단계·모서리를 공유 모듈 하나로, 웹은 CSS 변수·앱은 mealTokens). 통계 한눈에·홈 다섯 축·
-      나트륨 '기준 안'도 이때(서버 응답 `summary` 를 그대로 쓴다).
+- [ ] 앱(Expo) — 같은 구조·토큰(색·글자 단계·모서리를 공유 모듈 하나로, 웹은 CSS 변수·앱은 mealTokens). 통계 한눈에·
+      흐름 막대·묶음별 영양·홈 요소·나트륨 '기준 안'은 2026-12-23 에 앱에 넣었다([PLAN-mobile-meal.md](PLAN-mobile-meal.md) 2). 남은 것은 토큰.
 
 검증(1·2단계): 웹 테스트 98파일 480건(식단 화면 테스트는 탭 클릭 대신 주소로 열게 옮김 + 셸·홈·옛 주소·새 기록 시작 8건 추가),
 타입체크·린트 통과, 프로덕션 빌드에서 `MealApp` 청크 JS 21kB + CSS 9kB·첫 로드 가드 경고 없음. Aside 실화면: 데스크톱(라이트·다크)·
