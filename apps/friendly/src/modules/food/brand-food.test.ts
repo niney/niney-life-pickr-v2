@@ -30,10 +30,19 @@ const file: Pick<BrandFoodFile, 'brands'> = {
         ['케이크', '세븐 레이어 가나슈 케이크', 433, null, null, 510],
       ],
     },
-    { name: '피자헛', items: [['피자', '치즈 피자 (L)', 263, null, null, 1077]] },
+    {
+      name: '피자헛',
+      items: [
+        ['피자', '치즈 피자 (L)', 263, null, null, 1077],
+        ['피자', '소세지 피자 (L)', 305, null, null, 900],
+        ['피자', '까르보나라 피자 (L)', 243, null, null, 900],
+        ['피자', '베이컨(R)', 198, null, null, 700],
+      ],
+    },
     { name: '달콤', items: [['커피', '아메리카노', 3, null, null, 355]] },
     { name: '맘스터치', items: [['버거', '새우 버거', 240, null, null, 200], ['닭튀김', '치즈볼 (2조각)', 300, null, null, 60]] },
-    { name: '롯데리아', items: [['버거', '새우 버거', 275, null, null, 179]] },
+    { name: '롯데리아', items: [['버거', '새우 버거', 275, null, null, 179], ['버거', '칠리새우 버거', 250, null, null, 200]] },
+    { name: '봉수아피자', items: [['닭튀김', '훈제치킨', 140, null, null, 630], ['면류', '까르보나라', 150, null, null, 400]] },
   ],
 };
 const resolver = new MenuServingResolver(file);
@@ -130,6 +139,26 @@ describe('식단 항목 하나', () => {
     expect(resolver.uniqueByName('새우버거', LEX)).toBeNull(); // 두 업체에 있다
     expect(resolver.uniqueByName('김치찌개', LEX)).toBeNull();
   });
+
+  it('업체를 모르면 끝말(피자·치킨)까지 같은 이름만 — 반찬 소세지가 소세지피자 값을 받지 않게', () => {
+    const at = (name: string) => {
+      const n = resolver.uniqueByName(name, LEX);
+      return n && Math.round(n.kcal!);
+    };
+    expect(at('소세지')).toBeNull();
+    expect(at('훈제')).toBeNull();
+    // 토핑만 이름인 피자('베이컨(R)')도 업체를 모르면 베이컨이다.
+    expect(at('베이컨')).toBeNull();
+    expect(at('소세지 피자')).toBe(641);
+    expect(at('훈제치킨')).toBe(882);
+    // 같은 이름의 음식이 다른 업체에 따로 있으면 그것 — 까르보나라피자와 섞이지 않는다.
+    expect(at('까르보나라')).toBe(600);
+    // 버거는 끝말을 빼고도 부르지만('징거타워'), 그 말만으로 다른 음식이면 잇지 않는다.
+    expect(at('칠리새우')).toBeNull();
+    expect(at('칠리새우버거')).toBe(500);
+    // 업체를 알면 예전처럼 끝말 없이도 찾는다.
+    expect(kcal({ name: '소세지', placeName: '피자헛 강남점' })).toBe(641);
+  });
 });
 
 describe('커밋된 파일(brand-foods.json.gz)', () => {
@@ -142,5 +171,9 @@ describe('커밋된 파일(brand-foods.json.gz)', () => {
     expect(at('빅맥', '맥도날드 강남점')).toBe(582);
     expect(at('싸이버거 단품', '맘스터치 목동파리공원점')).toBe(593);
     expect(at('카페 아메리카노', '스타벅스 수원성균관대점')).toBe(11);
+    // 업체 메뉴에만 있는 이름은 업체를 몰라도 찾고, 업체 메뉴의 앞말일 뿐인 흔한 이름은 잇지 않는다.
+    expect(Math.round(real.uniqueByName('빅맥', LEX)!.kcal!)).toBe(582);
+    const plain = ['소세지', '날개', '훈제', '순살', '강정', '쭈꾸미', '차슈', '부라타치즈', '돼지 불백', '고추장불고기', '야채', '한우불고기'];
+    expect(plain.filter((name) => real.uniqueByName(name, LEX))).toEqual([]);
   });
 });

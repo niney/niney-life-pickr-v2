@@ -1,3 +1,4 @@
+import { guessDishTypeFromName, guessMainIngredientFromName } from '@repo/utils';
 import { normalizeTerm } from '../../lib/text.js';
 import type { Lexicon } from './engine/index.js';
 import { portionForName, type MealServingNutrition } from './food-serving.js';
@@ -225,6 +226,15 @@ const median = (values: number[]): number => {
 const DONOR_MIN_LENGTH = 4;
 const DONOR_MIN_SHARE = 0.4;
 
+// 업체를 몰라도 그 메뉴라고 볼 이름인가 — 끝말(치킨·피자 …)까지 같아야 한다. 업체를 알 때처럼 끝말을 떼고 찾으면 반찬 '소세지'가
+// 소세지피자(641kcal), '훈제'가 훈제치킨이 됐다(2026-12-22). 피자는 토핑만 이름인 메뉴('베이컨(R)')가 있어 '피자' 라고 적었을 때만,
+// 버거는 끝말을 빼고도 부르지만('빅맥'·'징거타워') 그 말만으로 다른 음식('칠리새우'·'한우불고기')이면 아니다.
+const isOwnName = (item: BrandItem, full: string): boolean => {
+  if (item.kind === 'pizza') return item.full === full && full.includes('피자');
+  if (item.kind !== 'burger' || /버거|와퍼/u.test(full)) return item.full === full;
+  return guessDishTypeFromName(full) === null && guessMainIngredientFromName(full) === null;
+};
+
 export class MenuServingResolver {
   private readonly brands: Brand[];
   private readonly placeMemo = new Map<string, Brand | null>();
@@ -272,12 +282,13 @@ export class MenuServingResolver {
     return foods?.length === 1 ? foods[0]!.nutrition : null;
   }
 
-  /** 업체를 모르는 이름 — 정확히 한 업체에만 있을 때만. 카탈로그로 못 찾은 이름에 쓴다. */
+  /** 업체를 모르는 이름 — 정확히 한 업체에만 있을 때만(isOwnName). 카탈로그로 못 찾은 이름에 쓴다. */
   uniqueByName(name: string, lex: Lexicon): MealServingNutrition | null {
     const { base, kind } = readMenuName(name);
-    if (kind !== 'single' || COMBINED.test(base) || fullKey(base).length < 2) return null;
+    const full = fullKey(base);
+    if (kind !== 'single' || COMBINED.test(base) || full.length < 2) return null;
     const hits = this.brands.flatMap((brand) => {
-      const item = pickExact(brand, base, name);
+      const item = pickExact(brand, base, name, (i) => isOwnName(i, full));
       return item ? [{ brand, item }] : [];
     });
     return hits.length === 1 ? servingOf(hits[0]!.brand.name, hits[0]!.item, countOf(name), lex) : null;
@@ -357,11 +368,16 @@ const restAfter = (words: string, key: string): string | null => {
 
 const compatible = (menu: FoodClass | null, item: FoodClass): boolean => (menu === null ? item !== 'sauce' : menu === item);
 
-// written 은 메뉴에 적힌 그대로 — base 는 괄호를 뗀 이름이라 '(Grande)'·'(ICED)' 가 없다.
-const pickExact = (brand: Brand, base: string, written: string): BrandItem | null => {
+// written 은 메뉴에 적힌 그대로 — base 는 괄호를 뗀 이름이라 '(Grande)'·'(ICED)' 가 없다. accept 는 후보를 더 거를 때.
+const pickExact = (
+  brand: Brand,
+  base: string,
+  written: string,
+  accept: (item: BrandItem) => boolean = () => true,
+): BrandItem | null => {
   const full = fullKey(base);
   const kind = tailKind(full);
-  const found = (brand.byKey.get(stripTail(full)) ?? []).filter((i) => compatible(kind, i.kind));
+  const found = (brand.byKey.get(stripTail(full)) ?? []).filter((i) => compatible(kind, i.kind) && accept(i));
   if (found.length === 0) return null;
   // 온도·크기 — 메뉴에 적힌 것을 고르고, 안 적혔으면 뜨거운 것·작은 것. 그래도 여럿이면 나중에 등록된 행(뒤의 것).
   const iced = ICED.test(written);
