@@ -194,6 +194,53 @@ describe('settlementDraftStore', () => {
     });
   });
 
+  describe('단가·수량 → 라인 합계', () => {
+    const setup = (over: Partial<DraftItem> = {}) => {
+      store().startFor('p1', '정포차');
+      const roundId = store().rounds[0]!.clientId;
+      const itemId = store().addRoundItem(roundId, {
+        ...itemInput('참이슬', 'ALCOHOL', 5_000),
+        unitPrice: 5_000,
+        quantity: 1,
+        ...over,
+      });
+      return {
+        edit: (patch: Partial<Omit<DraftItem, 'clientId'>>) => {
+          store().updateRoundItem(roundId, itemId, patch);
+          const it = store().rounds[0]!.items.find((x) => x.clientId === itemId)!;
+          return [it.unitPrice, it.quantity, it.amount];
+        },
+      };
+    };
+
+    it('수량이나 단가를 바꾸면 합계가 따라간다', () => {
+      const { edit } = setup();
+      expect(edit({ quantity: 3 })).toEqual([5_000, 3, 15_000]);
+      expect(edit({ unitPrice: 6_000 })).toEqual([6_000, 3, 18_000]);
+    });
+
+    it('수량 칸을 비우면 1개로 보고, 단가 칸을 비우면 합계를 그대로 둔다', () => {
+      const { edit } = setup();
+      edit({ quantity: 3 });
+      expect(edit({ quantity: null })).toEqual([5_000, null, 5_000]);
+      expect(edit({ unitPrice: null })).toEqual([null, null, 5_000]);
+      expect(edit({ quantity: 2 })).toEqual([null, 2, 5_000]);
+    });
+
+    it('가격을 모르는 메뉴(시가·범위)는 단가를 적으면 합계까지 찬다', () => {
+      const { edit } = setup({ unitPrice: null, amount: 0 });
+      expect(edit({ unitPrice: 40_000 })).toEqual([40_000, 1, 40_000]);
+    });
+
+    it('합계를 직접 고친 값과, 이름·분류만 바꾼 영수증 줄의 합계는 건드리지 않는다', () => {
+      // 영수증 줄 할인 — 5,000 × 3 인데 14,000 으로 찍힌 줄.
+      const { edit } = setup({ quantity: 3, amount: 14_000 });
+      expect(edit({ name: '참이슬 후레쉬' })).toEqual([5_000, 3, 14_000]);
+      expect(edit({ category: 'UNCATEGORIZED' })).toEqual([5_000, 3, 14_000]);
+      expect(edit({ amount: 13_000 })).toEqual([5_000, 3, 13_000]);
+    });
+  });
+
   describe('차수 옵션', () => {
     it('copyRoundAttendancesFrom — 참석·override 만 복사하고 items 는 그대로 둔다', () => {
       store().startFor('111', '집');

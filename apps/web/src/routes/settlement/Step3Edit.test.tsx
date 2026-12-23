@@ -146,6 +146,20 @@ describe('Step3Edit', () => {
     ]);
   });
 
+  it('단가나 수량을 고치면 라인 합계와 차수 합계가 따라간다', () => {
+    useSettlementDraftStore.setState({ participants: [], rounds: [manualRound()] });
+    renderStep();
+    fireEvent.change(screen.getByLabelText('수량 (선택)'), { target: { value: '3' } });
+    expect(screen.getByLabelText('라인 합계 (원)')).toHaveValue(90_000);
+    fireEvent.change(screen.getByLabelText('단가 (원, 선택)'), { target: { value: '20000' } });
+    expect(screen.getByLabelText('라인 합계 (원)')).toHaveValue(60_000);
+    expect(screen.getByText('60,000원')).toBeInTheDocument();
+    // 합계를 직접 고치면 그 값이 남는다.
+    fireEvent.change(screen.getByLabelText('라인 합계 (원)'), { target: { value: '55000' } });
+    expect(screen.getByLabelText('라인 합계 (원)')).toHaveValue(55_000);
+    expect(screen.getByLabelText('단가 (원, 선택)')).toHaveValue(20_000);
+  });
+
   it('영수증 미리보기는 받아오는 동안에도 이미지 높이만큼 자리를 잡아 둔다', async () => {
     useSettlementDraftStore.setState({
       participants: [],

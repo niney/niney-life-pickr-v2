@@ -263,6 +263,7 @@ interface SettlementDraftStore extends SettlementDraft {
   // 새 항목 추가. 반환값은 새 항목의 clientId — UI 가 곧장 focus 하고 싶을 때
   // (예: Enter 로 메뉴 행 추가) 활용. round 가 없으면 빈 문자열.
   addRoundItem(roundClientId: string, it: Omit<DraftItem, 'clientId'>): string;
+  // 항목 한 줄 고치기. 단가나 수량을 바꾸면 라인 합계도 따라간다(patchItem).
   updateRoundItem(
     roundClientId: string,
     itemClientId: string,
@@ -379,6 +380,16 @@ const pruneGroupItems = (round: DraftRound): DraftRound => {
     );
   if (unchanged) return round;
   return { ...round, groupSplits: next.length > 0 ? next : null };
+};
+
+// 단가나 수량을 고치면 라인 합계 = 단가 × 수량(수량을 비우면 1). 합계만 고치면 그 값 그대로 둔다. 단가를 모르면(비우는
+// 중이거나 영수증에 없으면) 곱할 수 없으니 합계를 건드리지 않는다. 영수증에서 읽은 합계는 할인·절사로 단가 × 수량과
+// 다를 수 있어, 사람이 단가·수량에 손댈 때만 다시 계산한다(setRoundReceipt 는 여기를 거치지 않는다).
+const patchItem = (item: DraftItem, patch: Partial<Omit<DraftItem, 'clientId'>>): DraftItem => {
+  const next = { ...item, ...patch };
+  const repriced = 'unitPrice' in patch || 'quantity' in patch;
+  if (!repriced || 'amount' in patch || next.unitPrice === null) return next;
+  return { ...next, amount: Math.max(0, next.unitPrice * (next.quantity ?? 1)) };
 };
 
 export const useSettlementDraftStore = create<SettlementDraftStore>()(
@@ -499,7 +510,7 @@ export const useSettlementDraftStore = create<SettlementDraftStore>()(
                 pruneGroupItems({
                   ...r,
                   items: r.items.map((it) =>
-                    it.clientId === itemClientId ? { ...it, ...patch } : it,
+                    it.clientId === itemClientId ? patchItem(it, patch) : it,
                   ),
                 })
               : r,
