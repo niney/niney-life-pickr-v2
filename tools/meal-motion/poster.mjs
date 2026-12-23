@@ -23,9 +23,12 @@ const dir = path.dirname(posterFile);
 fs.mkdirSync(dir, { recursive: true });
 
 const quote = (s) => `"${s}"`;
+const passed = args.filter((a) => a.startsWith('--'));
+// 바다 그림체의 물은 WebGL 셰이더다 — 헤드리스 크롬은 이 옵션이 없으면 WebGL 을 못 써 물이 밋밋한 그러데이션으로 찍힌다.
+if (story.look === 'sea' && !passed.some((a) => a.startsWith('--gl'))) passed.push('--gl=angle');
 const run = spawnSync(
   'npx',
-  ['remotion', 'still', 'src/index.ts', 'Poster', quote(posterFile), `--props=${quote(json)}`, '--image-format=jpeg', '--jpeg-quality=88', ...args.filter((a) => a.startsWith('--')).map(quote)],
+  ['remotion', 'still', 'src/index.ts', 'Poster', quote(posterFile), `--props=${quote(json)}`, '--image-format=jpeg', '--jpeg-quality=88', ...passed.map(quote)],
   { stdio: 'inherit', shell: true },
 );
 if (run.status !== 0 || !fs.existsSync(posterFile)) {

@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { CHALK, wobble } from '../../../apps/web/src/routes/meal-story/motion/chalk/chalkLayout';
 import { ChalkArt, ChalkGrain, ChalkStar, ChalkTag } from '../../../apps/web/src/routes/meal-story/motion/chalk/kit';
@@ -10,11 +11,15 @@ import { Block, PixelGround, PixelHeap } from '../../../apps/web/src/routes/meal
 import { BOARD_COLS, PIXEL, heapBlocks, heapSpots, pixelFrame } from '../../../apps/web/src/routes/meal-story/motion/pixel/pixelLayout';
 import { RouteBadge, RouteStation, RouteTrain } from '../../../apps/web/src/routes/meal-story/motion/route/kit';
 import { ROUTE } from '../../../apps/web/src/routes/meal-story/motion/route/routeLayout';
+import { createBrush } from '../../../apps/web/src/routes/meal-story/motion/sea/seaBrush';
+import { drawCreature } from '../../../apps/web/src/routes/meal-story/motion/sea/seaCreatures';
+import { LIMIT_DEPTH, posterFoods } from '../../../apps/web/src/routes/meal-story/motion/sea/seaLayout';
+import { createWater, waterColor } from '../../../apps/web/src/routes/meal-story/motion/sea/seaWater';
 import { TABLE, settingKinds } from '../../../apps/web/src/routes/meal-story/motion/table/tableLayout';
 import { TableSetting } from '../../../apps/web/src/routes/meal-story/motion/table/TableSetting';
 import { coverIcons } from '../../../apps/web/src/routes/meal-story/motion/storyProps';
 import type { StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
-import { FONT, HAND } from '../../../apps/web/src/routes/meal-story/motion/theme';
+import { FONT, HAND, formatAmount } from '../../../apps/web/src/routes/meal-story/motion/theme';
 
 // 그림 표지 — 영상의 표지를 가로 한 장(1200×630, 공유 미리보기 비율)으로 그린다. 사진 표지가 없는 편의 목록 카드와 공유
 // 미리보기에 쓴다(원고 poster). 움직임 없이 끝 상태만. 만드는 법: npm run poster -- out/<slug>.json
@@ -309,6 +314,82 @@ const PixelPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']
   );
 };
 
+// 바다 — 수면에서 바닥까지를 한 장에. 왼쪽에 제목, 오른쪽에 그 편의 음식 넷이 제 깊이(기준 대비 %)에 살고 기준선이 가로지른다.
+// 물과 생물은 바다 화면(MealStorySea)과 같은 그림이다 — 물은 WebGL 셰이더라 못 쓰는 크롬이면 같은 물빛의 그러데이션이 보인다.
+const SEA = { surface: 112, limitY: 470, x: [728, 908], scale: 0.9, at: 6.2 } as const;
+const SeaPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; kicker: string; title: string }) => {
+  const dive = story.scenes.find((s): s is Extract<StoryVideoProps['story']['scenes'][number], { type: 'dive' }> => s.type === 'dive') ?? null;
+  // 머리말과 제목은 수면과 기준선 사이에 든다 — 세 줄이면 글씨가 더 작아진다.
+  const room = SEA.limitY - SEA.surface - 62;
+  const blockOf = (size: number, lines: number) => 58 + lines * Math.round(size * 1.06);
+  const t = [120, 108, 96, 84, 72, 62, 54].map((size) => fitTitle(title, 420, [size])).find((it, i, all) => i === all.length - 1 || (it.lines.length <= 3 && blockOf(it.size, it.lines.length) <= room))!;
+  const lineH = Math.round(t.size * 1.06);
+  const top = SEA.surface + 36 + Math.max(0, (room - blockOf(t.size, t.lines.length)) / 2);
+  const k = (SEA.limitY - SEA.surface) / LIMIT_DEPTH;
+  const depths = Array.from({ length: 9 }, (_, i) => (i / 8) * ((POSTER.h - SEA.surface) / k));
+  const water = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      const sea = canvas ? createWater(canvas, true) : null;
+      sea?.resize(POSTER.w, POSTER.h, 1);
+      sea?.draw(SEA.at, { w: POSTER.w, h: POSTER.h, scroll: 0, k, surface: SEA.surface, lamp: 0 });
+    },
+    [k],
+  );
+  const life = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      const c = canvas?.getContext('2d');
+      if (!c || !dive) return;
+      const b = createBrush(c);
+      // 기준선 — 바다 화면처럼 번지는 빛 위의 물결치는 점선.
+      c.fillStyle = b.lin(0, SEA.limitY - 46, 0, SEA.limitY + 46, [0, 'rgba(255,110,84,0)'], [0.5, 'rgba(255,110,84,.34)'], [1, 'rgba(255,110,84,0)']);
+      c.fillRect(0, SEA.limitY - 46, POSTER.w, 92);
+      c.beginPath();
+      for (let x = 0; x <= POSTER.w; x += 10) c.lineTo(x, SEA.limitY + Math.sin(x * 0.02) * 3.4);
+      c.strokeStyle = '#ff8d76';
+      c.lineWidth = 4;
+      c.setLineDash([18, 14]);
+      c.stroke();
+      c.setLineDash([]);
+      posterFoods(dive.items.map((it) => it.percent)).forEach((index, i) => {
+        const it = dive.items[index]!;
+        c.save();
+        c.translate(SEA.x[i % 2]!, SEA.surface + ((it.percent ?? 0) / 100) * (SEA.limitY - SEA.surface));
+        c.scale(SEA.scale, SEA.scale);
+        drawCreature(b, it.creature, { t: SEA.at, phase: i * 1.37, facing: -1, deep: it.over ? 1 : 0 });
+        c.restore();
+      });
+    },
+    [dive],
+  );
+  return (
+    <AbsoluteFill
+      style={{
+        background: `linear-gradient(#bfe4ea 0px, #fff1d6 ${SEA.surface}px, ${depths.map((d) => `${waterColor(d)} ${Math.round(SEA.surface + d * k)}px`).join(', ')})`,
+        fontFamily: FONT,
+        color: '#ffffff',
+        overflow: 'hidden',
+      }}
+    >
+      <canvas ref={water} width={POSTER.w} height={POSTER.h} style={{ position: 'absolute', inset: 0 }} />
+      <canvas ref={life} width={POSTER.w} height={POSTER.h} style={{ position: 'absolute', inset: 0 }} />
+      <div style={{ position: 'absolute', left: 200, top, fontSize: 38, lineHeight: '46px', fontWeight: 800, letterSpacing: '-0.02em', whiteSpace: 'nowrap', textShadow: '0 2px 16px rgba(2,40,70,0.45)' }}>{kicker}</div>
+      <div style={{ position: 'absolute', left: 196, top: top + 58, width: 480, fontSize: t.size, lineHeight: `${lineH}px`, fontWeight: 850, letterSpacing: '-0.05em', textShadow: '0 4px 28px rgba(2,40,70,0.45)' }}>
+        {t.lines.map((l, i) => (
+          <div key={i} style={{ whiteSpace: 'nowrap' }}>
+            {l}
+          </div>
+        ))}
+      </div>
+      {dive && dive.limit.figure.value !== null ? (
+        <div style={{ position: 'absolute', left: 202, top: SEA.limitY + 22, fontSize: 36, lineHeight: '44px', fontWeight: 800, letterSpacing: '-0.02em', color: '#ffb4a2', whiteSpace: 'nowrap' }}>
+          {dive.limit.label} {formatAmount(dive.limit.figure.value, dive.limit.figure.unit)}
+          {dive.limit.figure.unit}
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
 /** 그림 표지 한 장 — 그 편의 그림체로. 입력은 영상과 같은 JSON(export:meal-story). */
 export const Poster = ({ story }: StoryVideoProps) => {
   const cover = story.scenes.find((s) => s.type === 'cover');
@@ -318,5 +399,6 @@ export const Poster = ({ story }: StoryVideoProps) => {
   if (story.look === 'route') return <RoutePoster story={story} kicker={kicker} title={title} />;
   if (story.look === 'table') return <TablePoster story={story} kicker={kicker} title={title} />;
   if (story.look === 'pixel') return <PixelPoster story={story} kicker={kicker} title={title} />;
+  if (story.look === 'sea') return <SeaPoster story={story} kicker={kicker} title={title} />;
   return <PaperPoster story={story} kicker={kicker} title={title} />;
 };
