@@ -770,6 +770,41 @@ describe('MealPage', () => {
     expect(head(/^칼슘/)).toHaveAttribute('aria-expanded', 'true');
     expect(head(/^짠맛/)).toHaveAttribute('aria-expanded', 'true');
     expect(within(card).getByRole('region', { name: '칼슘 흐름' })).toBeInTheDocument();
+    // 단정한 부족이면 '기록상 부족' 안내는 없다.
+    expect(within(glance).queryByText('기록상 부족')).not.toBeInTheDocument();
+  });
+
+  it("통계 한눈에 — 기록이 적으면 모자란 축도 영양소 줄처럼 '기록상 부족'(점선)이고, 무엇을 하면 분명해지는지 알린다", async () => {
+    const unsure = {
+      ...statsNutrients,
+      extrasKnownDays: 0,
+      summary: {
+        ...statsNutrients.summary,
+        headline: '먹는 양에 비해 짠 편이고, 칼슘은 기록상 모자라요.',
+        axes: statsNutrients.summary.axes.map((a) => (a.key === 'calcium' ? { ...a, tentative: true, foodNote: '유제품 기록 없음' } : a)),
+      },
+      rows: statsNutrients.rows.map((r) => ((r as unknown as { key: string }).key === 'calcium' ? { ...r, tentative: true } : r)),
+    };
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(STATS_URL, () => HttpResponse.json(stats)),
+      http.get(STATS_NUTRITION_URL, () => HttpResponse.json(statsNutrition)),
+      http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(unsure)),
+    );
+    renderPage(undefined, '/meal/stats');
+    const glance = await screen.findByRole('region', { name: /^한눈에/ });
+    const calcium = await within(glance).findByRole('button', { name: '칼슘 기록상 부족 — 영양소 자세히 보기' });
+    expect(within(calcium).getByText('기록상 부족')).toHaveAttribute('data-dashed', 'true');
+    expect(calcium).toHaveTextContent('유제품 기록 없음');
+    // 넘친 축(짠맛)은 기록이 적어도 그대로 단정한다.
+    expect(within(glance).getByText('많음')).not.toHaveAttribute('data-dashed');
+    expect(within(glance).getByText('기록상 부족', { selector: 'b' }).closest('p')).toHaveTextContent(
+      '안 적은 반찬·과일·우유가 있을 수 있어 단정하지 않았어요. 식단을 적을 때 반찬·우유·과일을 묻는 칸에 답해 주세요(안 먹었으면 ‘없음’). 4일 중 3일쯤 답하면',
+    );
+    // 아래 영양소 묶음의 머리도 같은 글자 — 줄('기록상 부족')과 어긋나지 않는다.
+    const card = screen.getByRole('region', { name: '영양소 자세히 · 1달' });
+    const head = within(card).getByRole('button', { name: /^칼슘/ });
+    expect(within(head).getByText('기록상 부족')).toHaveAttribute('data-dashed', 'true');
   });
 
   it('통계 한눈에 — 기록이 모자라 판정하지 않은 기간은 축을 늘어놓지 않고 까닭만 말한다', async () => {
@@ -961,7 +996,7 @@ describe('MealPage', () => {
     expect(head(/^기름/)).toHaveAttribute('aria-expanded', 'false');
     expect(hasRow(/^지방/)).toBe(false);
   });
-  it('통계 영양소 — 직전 같은 길이 기간보다 10% 넘게 달라진 줄에만 변화 한 줄(판정이 바뀌면 직전 판정도), 직전 기록이 모자라거나 기록한 양이 다르면 알리기만', async () => {
+  it('통계 영양소 — 직전 같은 길이 기간보다 날마다의 출렁임을 넘게 달라진 줄에만 변화 한 줄(판정이 바뀌면 직전 판정도), 1주는 견주지 않는다', async () => {
     const shift = (n: number) => {
       const d = new Date();
       d.setDate(d.getDate() + n);
@@ -969,21 +1004,30 @@ describe('MealPage', () => {
     };
     const today = shift(0);
     const asked: string[] = [];
-    let previousMode: 'ok' | 'insufficient' | 'volume' = 'ok';
-    // 직전 기간 — 나트륨 2,200mg(충분) → 이번 3,400mg(많음), 열량 1,400 → 1,600, 탄수화물 180 → 210, 지방 56 → 60(7%, 10% 안쪽),
-    // 단백질 54 → 55. 당류는 정보 40%라 견주지 않는다.
-    const changed: Record<string, Record<string, unknown>> = {
-      sodium: { intakePerDay: 2200, percent: 96, status: 'ok' },
-      kcal: { intakePerDay: 1400 },
-      carb: { intakePerDay: 180 },
-      fat: { intakePerDay: 56 },
-      protein: { intakePerDay: 54 },
-      sugar: { intakePerDay: 10 },
-    };
+    let previousMode: 'ok' | 'same' | 'insufficient' | 'volume' = 'ok';
+    type Row = { key: string; intakePerDay: number; daily: (number | null)[] };
+    // 날마다 거의 같은 양(±2%)을 먹은 기간 — 평균에 든 날은 나흘(statsNutrients.counted).
+    const steady = (mean: number) => [mean * 0.98, mean * 1.02, mean, mean * 0.4, null, mean];
+    const rowsOf = (over: Record<string, Partial<Row> & Record<string, unknown>>) =>
+      (statsNutrients.rows as unknown as Row[]).map((r) => {
+        const next = { ...r, ...over[r.key] };
+        return { ...next, daily: over[r.key]?.daily ?? steady(next.intakePerDay) };
+      });
+    // 직전 기간 — 나트륨 2,200mg(기준 안) → 이번 3,400mg(많음), 열량 1,400 → 1,600, 탄수화물 180 → 210, 지방 56 → 60(7%, 10% 안쪽),
+    // 단백질 54 → 55. 당류는 정보 40%라 견주지 않는다. 콜레스테롤은 400 → 250 이지만 날마다 크게 출렁였다.
+    const now = { ...statsNutrients, rows: rowsOf({}) };
     const before = {
       ...statsNutrients,
       analyzedDays: 5,
-      rows: statsNutrients.rows.map((r) => ({ ...r, ...changed[(r as unknown as { key: string }).key] })),
+      rows: rowsOf({
+        sodium: { intakePerDay: 2200, percent: 96, status: 'ok' },
+        kcal: { intakePerDay: 1400 },
+        carb: { intakePerDay: 180 },
+        fat: { intakePerDay: 56 },
+        protein: { intakePerDay: 54 },
+        sugar: { intakePerDay: 10 },
+        cholesterol: { intakePerDay: 400, daily: [60, 1100, 90, null, null, 350] },
+      }),
     };
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
@@ -993,7 +1037,7 @@ describe('MealPage', () => {
         const url = new URL(request.url);
         const to = url.searchParams.get('to');
         asked.push(`${url.searchParams.get('from')}~${to}`);
-        if (to === today) return HttpResponse.json(statsNutrients);
+        if (to === today || previousMode === 'same') return HttpResponse.json(now);
         if (previousMode === 'insufficient') {
           return HttpResponse.json({ ...before, status: 'insufficient', analyzedDays: 2, insufficientReason: '기록이 모자라요.' });
         }
@@ -1001,16 +1045,16 @@ describe('MealPage', () => {
         if (previousMode === 'volume') {
           return HttpResponse.json({
             ...before,
-            rows: before.rows.map((r) => ((r as unknown as { key: string }).key === 'kcal' ? { ...r, intakePerDay: 900 } : r)),
+            rows: before.rows.map((r) => (r.key === 'kcal' ? { ...r, intakePerDay: 900, daily: steady(900) } : r)),
           });
         }
         return HttpResponse.json(before);
       }),
     );
-    renderPage(undefined, '/meal/stats');
+    const first = renderPage(undefined, '/meal/stats');
     const card = await screen.findByRole('region', { name: '영양소 자세히 · 1달' });
     expect(await within(card).findByText(/직전 1달\(/)).toHaveTextContent(
-      '직전 1달(평균에 든 날 5일)보다 하루 평균이 10% 넘게 달라진 영양소는 줄 아래에 적었어요.',
+      '직전 1달(평균에 든 날 5일)과 견줘 날마다의 들쭉날쭉함보다 크게 달라진 영양소만 줄 아래에 적었어요.',
     );
     // 직전 1달 = 이번 30일 바로 앞 30일.
     expect(asked).toContain(`${shift(-59)}~${shift(-30)}`);
@@ -1025,35 +1069,51 @@ describe('MealPage', () => {
     openAll(card);
     const row = (name: RegExp) => rowIn(card, name);
     // 지킨 나트륨 기준은 '충분'이 아니라 '기준 안'.
-    expect(row(/^나트륨/)).toHaveTextContent('직전 1달보다 하루 1,200mg(55%) 늘었어요 · 직전엔 충분');
+    expect(row(/^나트륨/)).toHaveTextContent('직전 1달보다 하루 1,200mg(55%) 늘었어요 · 직전엔 기준 안');
     expect(row(/^열량/)).toHaveTextContent('직전 1달보다 하루 200kcal(14%) 늘었어요');
     expect(row(/^탄수화물/)).toHaveTextContent('직전 1달보다 하루 30g(17%) 늘었어요');
-    // 10% 안쪽(지방·단백질)·정보가 모자란 줄(당류)·그대로인 줄(칼슘)은 붙이지 않는다.
+    // 10% 안쪽(지방·단백질)·정보가 모자란 줄(당류)·그대로인 줄(칼슘)·우연히도 그만큼 달라질 줄(콜레스테롤)은 붙이지 않는다.
+    expect(row(/^콜레스테롤/)).not.toHaveTextContent('직전');
     expect(row(/^지방/)).not.toHaveTextContent('직전');
     expect(row(/^단백질/)).not.toHaveTextContent('직전');
     expect(row(/^당류/)).not.toHaveTextContent('직전');
     expect(row(/^칼슘/)).not.toHaveTextContent('직전');
 
-    // 직전 기간이 판정을 못 내면(평균에 든 날 4일 미만) 줄마다 견주지 않고 그 사실만 알린다.
-    previousMode = 'insufficient';
+    // 1주는 견주지 않는다 — 열 끼 안팎의 평균은 늘 우연만큼 다르다. 앞 7일을 묻지도 않는다.
     fireEvent.click(screen.getByRole('button', { name: '1주' }));
     const week = await screen.findByRole('region', { name: '영양소 자세히 · 1주' });
-    expect(await within(week).findByText(/견주지 않았어요/)).toHaveTextContent(
-      '직전 1주는 평균에 든 날이 2일뿐이라 견주지 않았어요.',
-    );
-    expect(asked).toContain(`${shift(-13)}~${shift(-7)}`);
-    expect(rowIn(week, /^나트륨/)).not.toHaveTextContent('직전');
+    await vi.waitFor(() => expect(asked).toContain(`${shift(-6)}~${today}`));
+    expect(week).not.toHaveTextContent('직전');
+    expect(asked).not.toContain(`${shift(-13)}~${shift(-7)}`);
 
-    // 두 기간의 기록한 양이 다르면(하루 열량이 15% 넘게) 영양소마다의 차이는 적은 양의 차이다 — 열량 줄만 견주고 까닭을 알린다.
-    previousMode = 'volume';
+    // 직전 기간이 판정을 못 내면(평균에 든 날 4일 미만) 줄마다 견주지 않고 그 사실만 알린다.
+    previousMode = 'insufficient';
     fireEvent.click(screen.getByRole('button', { name: '3달' }));
     const quarter = await screen.findByRole('region', { name: '영양소 자세히 · 3달' });
     expect(await within(quarter).findByText(/견주지 않았어요/)).toHaveTextContent(
-      '직전 3달은 기록한 양이 달라(하루 열량 900kcal → 1,600kcal) 열량 말고는 견주지 않았어요.',
+      '직전 3달은 평균에 든 날이 2일뿐이라 견주지 않았어요.',
     );
-    expect(rowIn(quarter, /^열량/)).toHaveTextContent('직전 3달보다 하루 700kcal(78%) 늘었어요');
     expect(rowIn(quarter, /^나트륨/)).not.toHaveTextContent('직전');
-    expect(rowIn(quarter, /^탄수화물/)).not.toHaveTextContent('직전');
+    first.unmount();
+
+    // 두 기간의 기록한 양이 다르면(하루 열량이 15% 넘게) 영양소마다의 차이는 적은 양의 차이다 — 열량 줄만 견주고 까닭을 알린다.
+    previousMode = 'volume';
+    const second = renderPage(undefined, '/meal/stats');
+    const volume = await screen.findByRole('region', { name: '영양소 자세히 · 1달' });
+    expect(await within(volume).findByText(/견주지 않았어요/)).toHaveTextContent(
+      '직전 1달은 기록한 양이 달라(하루 열량 900kcal → 1,600kcal) 열량 말고는 견주지 않았어요.',
+    );
+    openAll(volume);
+    expect(rowIn(volume, /^열량/)).toHaveTextContent('직전 1달보다 하루 700kcal(78%) 늘었어요');
+    expect(rowIn(volume, /^나트륨/)).not.toHaveTextContent('직전');
+    expect(rowIn(volume, /^탄수화물/)).not.toHaveTextContent('직전');
+    second.unmount();
+
+    // 달라진 것이 없으면 없다고 한 번만 말한다.
+    previousMode = 'same';
+    renderPage(undefined, '/meal/stats');
+    const same = await screen.findByRole('region', { name: '영양소 자세히 · 1달' });
+    expect(await within(same).findByText(/직전 1달\(/)).toHaveTextContent('직전 1달(평균에 든 날 4일)과 견줘 뚜렷하게 달라진 영양소는 없어요.');
   });
 
   it("기록 목록 — 한 끼만 적힌 지난날은 남은 끼니마다 '안 먹음'을 묻고, 다 표시해야 묻기 대신 취소할 수 있는 표시만 남는다", async () => {

@@ -14,9 +14,11 @@ const LABEL: Record<MealDietVerdictType, string> = {
   unknown: '판단 보류',
 };
 
-/** 축 판정 글자 — 색만으로 말하지 않게 늘 글자로 쓴다. */
-export const dietVerdictLabel = (axis: Pick<MealDietAxisType, 'kind' | 'verdict'>): string =>
-  axis.verdict === 'ok' && axis.kind === 'limit' ? MEAL_NUTRIENT_LIMIT_OK_LABEL : LABEL[axis.verdict];
+/** 축 판정 글자 — 색만으로 말하지 않게 늘 글자로 쓴다. 기록이 적어 단정하지 않는 모자람은 영양소 줄처럼 '기록상 부족'. */
+export const dietVerdictLabel = (axis: Pick<MealDietAxisType, 'kind' | 'verdict' | 'tentative'>): string => {
+  if (axis.verdict === 'ok' && axis.kind === 'limit') return MEAL_NUTRIENT_LIMIT_OK_LABEL;
+  return axis.tentative ? `기록상 ${LABEL[axis.verdict]}` : LABEL[axis.verdict];
+};
 
 /** 축 판정 색 — 영양소 줄과 같은 말투(많음 빨강 · 부족 갈색 · 지킨 것 초록 · 판단 못 함 옅게). */
 export const DIET_VERDICT_TONE: Record<MealDietVerdictType, string> = {

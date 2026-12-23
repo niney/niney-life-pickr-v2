@@ -464,8 +464,18 @@ describe('MealHomePage — 식단 홈', () => {
       ...over,
     });
     const proteinStory = storyItem({ slug: 'protein-up', title: '단백질 채우는 한 끼', topic: { nutrient: 'protein', direction: 'increase' }, publishedAt: today });
+    // 두 주(14일)를 모두 적은 날짜 — ago 일 전에 끝난다. 날마다 값은 평균에서 ±4% 만 출렁인다(달라진 것이 우연이 아니게).
+    const twoWeeks = (ago: number) => ({
+      dates: Array.from({ length: 14 }, (_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - ago - (13 - i));
+        return toLocalDateKey(d);
+      }),
+      counted: Array.from({ length: 14 }, () => true),
+    });
+    const steady = (mean: number) => Array.from({ length: 14 }, (_, i) => mean * (i % 2 ? 1.04 : 0.96));
     // 내 판정에 맞는 이야기를 이을 때만 직전 2주를 묻는다 — 기본은 기록이 모자라 견줄 수 없는 응답.
-    const previous = (rows: unknown[], status = 'ok') => ({ status, rows });
+    const previous = (rows: unknown[], status = 'ok') => ({ status, days: 14, analyzedDays: 14, ...twoWeeks(14), rows });
     const asked: string[] = [];
     // 직전 2주 응답만 갈아 끼운다 — 최근 30일 식단 조회(끝이 오늘)는 기본 응답 그대로.
     const withPrevious = (
@@ -523,20 +533,39 @@ describe('MealHomePage — 식단 홈', () => {
       expect(asked).toEqual([]);
     });
 
-    it('내 판정에 맞는 이야기에는 그 영양소가 직전 2주보다 얼마나 달라졌는지도 — 10% 넘게 달라졌고 직전 기간도 판정이 나왔고 기록량이 비슷할 때만', async () => {
-      const prevSodium = { key: 'sodium', unit: 'mg', intakePerDay: 2800, coverage: 1, status: 'high', recordGap: false };
-      const prevKcal = (intakePerDay: number) => ({ key: 'kcal', unit: 'kcal', intakePerDay, coverage: 1, status: null, recordGap: false });
+    it('내 판정에 맞는 이야기에는 그 영양소가 직전 2주보다 얼마나 달라졌는지도 — 날마다의 출렁임보다 크게 달라졌고 직전 기간도 판정이 나왔고 기록량이 비슷할 때만', async () => {
+      const sodium = (intakePerDay: number, daily = steady(intakePerDay)) => ({
+        key: 'sodium',
+        unit: 'mg',
+        intakePerDay,
+        coverage: 1,
+        status: 'high',
+        recordGap: false,
+        daily,
+      });
+      const prevSodium = sodium(2800);
+      const prevKcal = (intakePerDay: number) => ({
+        key: 'kcal',
+        unit: 'kcal',
+        intakePerDay,
+        coverage: 1,
+        status: null,
+        recordGap: false,
+        daily: steady(intakePerDay),
+      });
+      // 최근 2주의 날마다 값은 최근 30일 식단 응답에서 꺼낸다(점검에는 없다).
+      const recent = (daily = steady(3343)) => () => diet({}, { ...twoWeeks(0), rows: [sodium(3343, daily)] });
       server.use(
         http.get(STORIES_URL, () => HttpResponse.json({ items: [storyItem({})] })),
         // 지금 3,343mg(많음)·하루 1,446kcal — 직전 2주는 2,800mg·1,500kcal(기록량이 비슷하다).
-        withPrevious(() => previous([prevKcal(1500), prevSodium])),
+        withPrevious(() => previous([prevKcal(1500), prevSodium]), recent()),
       );
       const first = renderHome();
       const line = await screen.findByRole('region', { name: '건강식단' });
       expect(await within(line).findByText('직전 2주보다 하루 543mg(19%) 늘었어요')).toBeInTheDocument();
       first.unmount();
       // 직전 2주에 기록이 모자라면 견주지 않는다.
-      server.use(withPrevious(() => previous([prevKcal(1500), prevSodium], 'insufficient')));
+      server.use(withPrevious(() => previous([prevKcal(1500), prevSodium], 'insufficient'), recent()));
       const second = renderHome();
       const again = await screen.findByRole('region', { name: '건강식단' });
       await within(again).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
@@ -548,13 +577,27 @@ describe('MealHomePage — 식단 홈', () => {
         withPrevious(() => {
           got();
           return previous([prevKcal(1000), prevSodium]);
-        }),
+        }, recent()),
+      );
+      const third = renderHome();
+      const less = await screen.findByRole('region', { name: '건강식단' });
+      await within(less).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
+      await vi.waitFor(() => expect(got).toHaveBeenCalled());
+      expect(within(less).queryByText(/직전 2주보다/)).not.toBeInTheDocument();
+      third.unmount();
+      // 날마다 크게 출렁이면(하루는 6,500mg, 하루는 186mg) 평균이 19% 달라도 우연과 가릴 수 없다.
+      got.mockClear();
+      server.use(
+        withPrevious(() => {
+          got();
+          return previous([prevKcal(1500), prevSodium]);
+        }, recent(Array.from({ length: 14 }, (_, i) => (i % 2 ? 6500 : 186)))),
       );
       renderHome();
-      const third = await screen.findByRole('region', { name: '건강식단' });
-      await within(third).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
+      const wild = await screen.findByRole('region', { name: '건강식단' });
+      await within(wild).findByRole('link', { name: /토마토 스파게티로 나트륨 줄이기/ });
       await vi.waitFor(() => expect(got).toHaveBeenCalled());
-      expect(within(third).queryByText(/직전 2주보다/)).not.toBeInTheDocument();
+      expect(within(wild).queryByText(/직전 2주보다/)).not.toBeInTheDocument();
     });
 
     it("최근 30일 식단의 '먼저 하나만'이 이야기를 먼저 고른다 — 14일 줄의 판정이 기준 안이어도 먹은 양에 비해 짠 식단이면 나트륨 줄이기", async () => {

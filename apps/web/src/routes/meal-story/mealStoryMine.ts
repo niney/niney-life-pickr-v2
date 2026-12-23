@@ -1,7 +1,14 @@
 import type { MealStatsNutrientRowType, MealStatsNutrientsResultType } from '@repo/api-contract';
 import { useAuthStore, useMealStatsNutrients } from '@repo/shared';
 import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus, type MealNutrientDisplayKey } from '@repo/utils';
-import { nutrientChangeShort, nutrientChangeText, periodAndPrevious, comparableNutrientChange } from '../meal/mealNutrientChange';
+import {
+  comparableNutrientChange,
+  isComparablePeriod,
+  nutrientChangeShort,
+  nutrientChangeText,
+  periodAndPrevious,
+  periodValueOf,
+} from '../meal/mealNutrientChange';
 import type { MotionMine } from './motion/types';
 
 // 스토리의 '내 최근 2주 하루 평균' — 글 장면(MealStoryFigure)과 영상(MealStoryMotion)이 같은 요청을 나눠 쓴다.
@@ -36,24 +43,21 @@ export const storyStatus = (
 };
 
 /**
- * 직전 2주보다 달라진 정도 — 두 기간 모두 판정이 나왔고(평균에 든 날 4일 이상) 하루 평균이 10% 넘게 달라졌을 때만
- * (통계 탭과 같은 문턱), 그리고 두 기간의 기록량(하루 평균 열량)이 비슷할 때만(혼자 서는 한 줄의 더 엄한 규칙 —
- * mealNutrientChange 의 comparableNutrientChange). full 은 글로 보기('직전 2주보다 하루 2.1g(20%) 늘었어요 · 직전엔 부족'),
- * short 는 영상 쪽지('직전 2주보다 20% 늘었어요').
+ * 직전 2주보다 달라진 정도 — 두 기간 모두 견줄 만하고(평균에 든 날 5일 이상), 하루 평균이 날마다의 출렁임보다 크게 달라졌고, 두
+ * 기간의 기록량(하루 평균 열량)이 비슷할 때만(통계 탭과 같은 규칙 — mealNutrientChange). full 은 글로 보기('직전 2주보다 하루
+ * 2.1g(20%) 늘었어요 · 직전엔 부족'), short 는 영상 쪽지('직전 2주보다 20% 늘었어요').
  */
 export const storyChange = (
   row: MealStatsNutrientRowType,
   now: MealStatsNutrientsResultType | null | undefined,
   previous: MealStatsNutrientsResultType | null | undefined,
 ): { full: string; short: string } | null => {
-  if (!now || now.status !== 'ok' || !previous || previous.status !== 'ok') return null;
-  const before = previous.rows.find((r) => r.key === row.key);
-  const kcal = (data: MealStatsNutrientsResultType) => data.rows.find((r) => r.key === 'kcal')?.intakePerDay;
-  const change = comparableNutrientChange(row, before, { now: kcal(now), before: kcal(previous) });
-  if (!change) return null;
-  // 직전 판정도 이야기의 글자로 — 지킨 나트륨 기준은 '기준 안'.
-  const label = (key: MealNutrientDisplayKey) => (key === 'ok' && before?.reference?.kind === 'cdrr' ? '기준 안' : MEAL_NUTRIENT_STATUS_LABEL[key]);
-  return { full: nutrientChangeText(change, STORY_PREV_LABEL, label), short: nutrientChangeShort(change, STORY_PREV_LABEL) };
+  if (!now || !previous || !isComparablePeriod(now) || !isComparablePeriod(previous)) return null;
+  const change = comparableNutrientChange(periodValueOf(now, row.key), periodValueOf(previous, row.key), {
+    now: periodValueOf(now, 'kcal')?.intakePerDay,
+    before: periodValueOf(previous, 'kcal')?.intakePerDay,
+  });
+  return change && { full: nutrientChangeText(change, STORY_PREV_LABEL), short: nutrientChangeShort(change, STORY_PREV_LABEL) };
 };
 
 /**

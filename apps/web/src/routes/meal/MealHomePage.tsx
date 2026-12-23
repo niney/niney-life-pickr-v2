@@ -34,7 +34,14 @@ import { cn } from '~/lib/utils';
 import { DIET_VERDICT_TONE, dietVerdictLabel, focusStory } from './mealDiet';
 import { MealLink } from './MealLink';
 import { prepareMealEntry } from './mealDraftStart';
-import { nutrientChangeText, periodAndPrevious, comparableNutrientChange } from './mealNutrientChange';
+import {
+  comparableNutrientChange,
+  countedDailyValues,
+  isComparablePeriod,
+  nutrientChangeText,
+  periodAndPrevious,
+  periodValueOf,
+} from './mealNutrientChange';
 import { useMealOpen } from './mealPanel';
 import { MEAL_PATH, MEAL_STORY_PATH } from './mealPaths';
 import { findStoryFor } from './mealStoryMatch';
@@ -525,8 +532,8 @@ const Week = ({
 // '맞는 이야기 N편 더'가 된다(2026-11-11).
 // 초안은 관리자에게만 온다 — 받은 대로 보이고 '초안'이라고 표시한다(메뉴 항목이 없어 초안도 여기로 들어간다).
 // 내 판정에 맞는 이야기를 이을 때는 그 영양소가 직전 2주보다 얼마나 달라졌는지도 한 줄(2026-11-11 — 이야기의 레시피로 기록한
-// 뒤의 변화가 들어오는 문에서 보인다. 10% 넘게 달라졌고 두 기간의 기록량(하루 평균 열량)이 비슷할 때만 — 덜 적은 것을 좋아진
-// 것으로 읽지 않게). 직전 2주 조회는 이을 이야기가 있을 때만 부른다.
+// 뒤의 변화가 들어오는 문에서 보인다. 날마다의 출렁임보다 크게 달라졌고 두 기간의 기록량(하루 평균 열량)이 비슷할 때만 — 우연이나
+// 덜 적은 것을 좋아진 것으로 읽지 않게, mealNutrientChange). 직전 2주 조회는 이을 이야기가 있을 때만 부른다.
 const NEW_STORY_DAYS = 30;
 const STORY_DAYS = 14;
 const HomeStory = ({
@@ -573,14 +580,15 @@ const HomeStory = ({
   const compared = matched?.nutrient ?? null;
   const previous = useMealStatsNutrients(range.previous.from, range.previous.to, compared !== null);
   if (!newest) return null;
-  // 직전 2주도 판정이 나왔을 때만 견준다(평균에 든 날이 모자라면 말하지 않는다).
-  const prevRows = compared && previous.data?.status === 'ok' ? previous.data.rows : null;
+  // 두 기간 모두 견줄 만할 때만(평균에 든 날이 모자라면 말하지 않는다). 점검에는 날마다의 값이 없어 최근 30일 식단에서 이 2주를 꺼낸다.
+  const before = compared && isComparablePeriod(previous.data) ? previous.data : null;
   const change =
-    compared && prevRows
-      ? comparableNutrientChange(compared, prevRows.find((r) => r.key === compared.key), {
-          now: analysis?.energy.intakePerDay,
-          before: prevRows.find((r) => r.key === 'kcal')?.intakePerDay,
-        })
+    compared && before && diet && isComparablePeriod(analysis)
+      ? comparableNutrientChange(
+          { ...compared, days: countedDailyValues(diet, compared.key, range.now.from) },
+          periodValueOf(before, compared.key),
+          { now: analysis?.energy.intakePerDay, before: periodValueOf(before, 'kcal')?.intakePerDay },
+        )
       : null;
   const story = matched?.story ?? newest;
   const age = daysBetween(story.publishedAt, today);

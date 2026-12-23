@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import type { MealDietAxisKeyType, MealStatsNutrientsResultType } from '@repo/api-contract';
 import { useMealStories } from '@repo/shared';
+import { mealExtrasProgressText } from '@repo/utils';
 import { cn } from '~/lib/utils';
 import { DIET_VERDICT_TONE, dietVerdictLabel, focusStory } from './mealDiet';
 import { MEAL_STORY_PATH } from './mealPaths';
@@ -95,7 +96,9 @@ export const MealDietGlance = ({
                 <span className="meal-glance-name">
                   <b>{axis.label}</b>
                   <span>
-                    <span className={cn('meal-flag', DIET_VERDICT_TONE[axis.verdict])}>{verdict}</span>
+                    <span className={cn('meal-flag', DIET_VERDICT_TONE[axis.verdict])} data-dashed={axis.tentative || undefined}>
+                      {verdict}
+                    </span>
                   </span>
                 </span>
                 <span className="meal-glance-note">{axis.nutrientNote ?? '정보가 모자라 판정하지 않았어요.'}</span>
@@ -118,6 +121,13 @@ export const MealDietGlance = ({
               </Link>
             ) : null}
           </div>
+        ) : null}
+        {/* 단정하지 않은 모자람 — 왜 그런지와, 무엇을 하면 분명해지는지(영양 탭의 안내와 같은 글). */}
+        {summary.axes.some((axis) => axis.tentative) ? (
+          <p className="meal-glance-fine">
+            <b className="text-foreground">기록상 부족</b> 안 적은 반찬·과일·우유가 있을 수 있어 단정하지 않았어요.{' '}
+            {mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}
+          </p>
         ) : null}
         {summary.lowByAmount.length > 0 ? (
           <p className="meal-glance-fine">

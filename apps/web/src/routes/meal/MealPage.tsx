@@ -650,7 +650,9 @@ const MealStats = () => {
   // 영양소별 하루 평균 — 영양 탭 점검과 같은 셈(두 끼 이상 기록한 날, 같은 섭취기준·판정)을 이 기간에. 한눈에의 축 판정
   // (먹은 양 대비)도 같은 응답에 실려 온다. 통계 화면 안에서는 모두 고른 기간 한 가지로 말한다.
   const nutrients = useMealStatsNutrients(from, to);
-  // 직전 같은 길이 기간(1주면 그 앞 7일) — 영양소 줄마다 하루 평균이 얼마나 달라졌는지 견준다(2026-11-09). 같은 조회를 앞 기간으로.
+  // 직전 같은 길이 기간(1달이면 그 앞 30일) — 영양소 줄마다 하루 평균이 얼마나 달라졌는지 견준다(2026-11-09). 같은 조회를 앞 기간으로.
+  // 1주는 견주지 않는다 — 열 끼 안팎의 평균은 날마다의 출렁임이 차이보다 크다(2026-12-22, mealNutrientChange).
+  const compares = days > 7;
   const prev = useMemo(() => {
     const end = new Date();
     end.setDate(end.getDate() - days);
@@ -658,7 +660,7 @@ const MealStats = () => {
     start.setDate(start.getDate() - (2 * days - 1));
     return { from: toLocalDateKey(start), to: toLocalDateKey(end) };
   }, [days]);
-  const previous = useMealStatsNutrients(prev.from, prev.to);
+  const previous = useMealStatsNutrients(prev.from, prev.to, compares);
   const flags = useMemo(
     () => flaggedNutrients(nutrients.data?.status, nutrients.data?.rows),
     [nutrients.data],
@@ -730,7 +732,7 @@ const MealStats = () => {
             loading={nutrients.isLoading}
             rangeLabel={rangeLabel}
             // 기간을 바꾸는 동안 남아 있는 앞 기간 값끼리 견주지 않게 — 둘 다 새로 받은 뒤에만.
-            previous={nutrients.isPlaceholderData || previous.isPlaceholderData ? undefined : previous.data}
+            previous={!compares || nutrients.isPlaceholderData || previous.isPlaceholderData ? undefined : previous.data}
             picked={picked}
             onPick={setPicked}
             openGroups={openGroups}

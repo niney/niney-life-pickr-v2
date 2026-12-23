@@ -12,6 +12,7 @@ import {
   MEAL_NUTRIENT_DATA_SOURCES,
   MEAL_NUTRIENT_REFERENCE_LABEL,
   MEAL_NUTRIENT_STATUS_ORDER,
+  energyShareText,
   formatNutrientAmount,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
@@ -23,7 +24,14 @@ import { cn } from '~/lib/utils';
 import { useIsDesktopLg } from '~/lib/useMediaQuery';
 import { DIET_VERDICT_TONE, dietGroupDomId, dietVerdictLabel } from './mealDiet';
 import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
-import { NUTRIENT_CHANGE_MIN, comparableNutrientChange, comparableRecording, nutrientChange, nutrientChangeText } from './mealNutrientChange';
+import {
+  comparableNutrientChange,
+  comparableRecording,
+  isComparablePeriod,
+  nutrientChange,
+  nutrientChangeText,
+  periodValueOf,
+} from './mealNutrientChange';
 import { nutrientVsRefText } from './mealNutrientTone';
 import { MEAL_PATH } from './mealPaths';
 import { NutrientStoryLink } from './MealStoryLink';
@@ -97,17 +105,22 @@ const rankOf = (d: MealNutrientDisplayKey | null): number => (d ? MEAL_NUTRIENT_
 const kcalOf = (d: MealStatsNutrientsResultType): number | null => d.rows.find((r) => r.key === 'kcal')?.intakePerDay ?? null;
 
 /**
- * 줄 아래 변화 한 줄 — '직전 1달보다 하루 800mg(31%) 늘었어요 · 직전엔 충분'. 견줄 수 없거나 차이가 작으면 null.
- * 열량 줄은 달라진 대로 말하고, 영양소 줄은 두 기간의 기록량(하루 열량)이 비슷할 때만 말한다(mealNutrientChange).
+ * 줄 아래 변화 한 줄 — '직전 1달보다 하루 800mg(31%) 늘었어요 · 직전엔 기준 안'. 견줄 수 없거나 날마다의 출렁임을 넘지 않는 차이면
+ * 붙이지 않는다. 열량 줄은 달라진 대로 말하고, 영양소 줄은 두 기간의 기록량(하루 열량)이 비슷할 때만 말한다(mealNutrientChange).
  */
-const changeText = (
-  r: MealStatsNutrientRowType,
-  p: MealStatsNutrientRowType | undefined,
+const changeTexts = (
+  data: MealStatsNutrientsResultType,
+  previous: MealStatsNutrientsResultType,
   prevLabel: string,
   energy: { now: number | null; before: number | null },
-): string | null => {
-  const change = r.key === 'kcal' ? nutrientChange(r, p) : comparableNutrientChange(r, p, energy);
-  return change ? nutrientChangeText(change, prevLabel) : null;
+): Map<MealStatsNutrientKeyType, string> => {
+  const out = new Map<MealStatsNutrientKeyType, string>();
+  for (const { key } of data.rows) {
+    const [now, before] = [periodValueOf(data, key), periodValueOf(previous, key)];
+    const change = key === 'kcal' ? nutrientChange(now, before) : comparableNutrientChange(now, before, energy);
+    if (change) out.set(key, nutrientChangeText(change, prevLabel));
+  }
+  return out;
 };
 
 interface RowView {
@@ -131,7 +144,7 @@ const viewOf = (r: MealStatsNutrientRowType, judged: boolean): RowView => {
     bar = <MealNutrientMeter percent={r.percent} tone={status ?? undefined} />;
     if (r.energyShare !== null) {
       const range = rangeText(r.energyRange);
-      meta.push(`열량의 ${pct(r.energyShare)}${range ? ` (${range})` : ''}`);
+      meta.push(`열량의 ${energyShareText(r.energyShare, r.energyRange?.max)}${range ? ` (${range})` : ''}`);
     }
   } else {
     // 판정 없는 줄 — 정보가 모자라면(60% 미만) 양만, 비율·막대는 그리지 않는다(모자란 자료로 길이를 그리면 오해한다).
@@ -139,7 +152,7 @@ const viewOf = (r: MealStatsNutrientRowType, judged: boolean): RowView => {
     const amount = r.intakePerDay === null ? '-' : `${formatNutrientAmount(r.intakePerDay)}${r.unit}`;
     if (!weak && r.energyShare !== null) {
       const range = rangeText(r.energyRange);
-      value = `${amount} · 열량의 ${pct(r.energyShare)}${range ? ` (${range})` : ''}`;
+      value = `${amount} · 열량의 ${energyShareText(r.energyShare, r.energyRange?.max)}${range ? ` (${range})` : ''}`;
       bar = <RangeBar share={r.energyShare} range={r.energyRange} />;
     } else {
       value = amount;
@@ -223,7 +236,7 @@ export const MealStatsNutrients = ({
   loading: boolean;
   /** 통계에서 고른 기간(1주·1달·3달). */
   rangeLabel: string;
-  /** 직전 같은 길이 기간 — 받았을 때만 줄마다 견준다. */
+  /** 직전 같은 길이 기간 — 받았을 때만 줄마다 견준다(1주는 날이 적어 늘 우연이라 부르는 쪽이 주지 않는다). */
   previous?: MealStatsNutrientsResultType;
   /** 흐름을 볼 영양소 — null 이면 넓은 화면은 기본 줄('먼저 하나만'의 영양소, 없으면 열량), 좁은 화면은 접힘. */
   picked: MealStatsNutrientKeyType | null;
@@ -264,22 +277,22 @@ export const MealStatsNutrients = ({
   }
 
   const judged = data.status === 'ok';
-  // 직전 기간 — 이번 기간이 판정이 나왔을 때만 본다. 직전도 판정이 나왔으면 줄마다 견주고, 모자라면 그 사실만 알린다.
+  // 직전 기간 — 이번 기간이 견줄 만할 때만 본다. 직전도 견줄 만하면 줄마다 견주고, 기록이 모자라면 그 사실만 알린다.
   const prevLabel = `직전 ${rangeLabel}`;
-  const prevData = judged && previous && previous.days === data.days ? previous : null;
-  const prevByKey = prevData?.status === 'ok' ? new Map(prevData.rows.map((p) => [p.key, p])) : null;
+  const prevData = isComparablePeriod(data) && previous && previous.days === data.days ? previous : null;
   // 두 기간의 기록량 — 하루 열량이 많이 다르면 영양소마다의 차이는 '적은 양'의 차이라 열량 줄만 견주고 그 까닭을 알린다
   // (2026-11-11 — 전에는 모든 영양소가 함께 '줄었어요'로 나왔다).
   const energy = { now: kcalOf(data), before: prevData ? kcalOf(prevData) : null };
   const sameVolume = comparableRecording(energy.now, energy.before);
+  const changes = prevData && isComparablePeriod(prevData) ? changeTexts(data, prevData, prevLabel, energy) : null;
   const kcalText = (v: number | null): string => (v === null ? '모름' : `${Math.round(v).toLocaleString('ko-KR')}kcal`);
   const compareNote =
     prevData === null
       ? null
-      : !prevByKey
+      : !changes
         ? `${prevLabel}${topicParticle(rangeLabel)} 평균에 든 날이 ${prevData.analyzedDays > 0 ? `${prevData.analyzedDays}일뿐이라` : '없어'} 견주지 않았어요.`
         : sameVolume
-          ? `${prevLabel}(평균에 든 날 ${prevData.analyzedDays}일)보다 하루 평균이 ${Math.round(NUTRIENT_CHANGE_MIN * 100)}% 넘게 달라진 영양소는 줄 아래에 적었어요.`
+          ? `${prevLabel}(평균에 든 날 ${prevData.analyzedDays}일)과 견줘 ${changes.size > 0 ? '날마다의 들쭉날쭉함보다 크게 달라진 영양소만 줄 아래에 적었어요.' : '뚜렷하게 달라진 영양소는 없어요.'}`
           : `${prevLabel}${topicParticle(rangeLabel)} 기록한 양이 달라(하루 열량 ${kcalText(energy.before)} → ${kcalText(energy.now)}) 열량 말고는 견주지 않았어요.`;
   const groups = groupsOf(data, judged);
   const focus = data.summary.focus;
@@ -307,7 +320,7 @@ export const MealStatsNutrients = ({
         <StatsRow
           row={r}
           view={viewOf(r, judged)}
-          change={prevByKey ? changeText(r, prevByKey.get(r.key), prevLabel, energy) : null}
+          change={changes?.get(r.key) ?? null}
           active={active}
           wide={wide}
           detailId={detailId}
@@ -360,7 +373,9 @@ export const MealStatsNutrients = ({
                   >
                     <span className="meal-ngroup-title">{g.label}</span>
                     {verdict ? (
-                      <span className={cn('meal-flag', DIET_VERDICT_TONE[verdict.verdict])}>{dietVerdictLabel(verdict)}</span>
+                      <span className={cn('meal-flag', DIET_VERDICT_TONE[verdict.verdict])} data-dashed={verdict.tentative || undefined}>
+                        {dietVerdictLabel(verdict)}
+                      </span>
                     ) : null}
                     <span className="meal-ngroup-sum">{groupSummary(g.rows, judged, g.label)}</span>
                     <ChevronDown

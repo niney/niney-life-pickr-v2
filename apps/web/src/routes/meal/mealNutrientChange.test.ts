@@ -1,22 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import type { MealStatsNutrientsResultType } from '@repo/api-contract';
 import {
+  beyondDailyNoise,
+  comparableNutrientChange,
   comparableRecording,
+  countedDailyValues,
+  isComparablePeriod,
   nutrientChange,
   nutrientChangeShort,
   nutrientChangeText,
   periodAndPrevious,
-  comparableNutrientChange,
+  periodValueOf,
   type NutrientPeriodValue,
 } from './mealNutrientChange';
 
 // 직전 같은 길이 기간과 견주기 — 통계 탭·건강식단 이야기의 내 값·홈의 건강식단 줄이 같은 문턱과 같은 문구를 쓴다.
 
+// 날마다 거의 같은 양(±4%)으로 두 주 — 달라진 것이 뚜렷한 기간.
+const steady = (mean: number): number[] => Array.from({ length: 14 }, (_, i) => mean * (i % 2 ? 1.04 : 0.96));
 const value = (over: Partial<NutrientPeriodValue> = {}): NutrientPeriodValue => ({
   intakePerDay: 2800,
   coverage: 1,
   unit: 'mg',
   status: 'high',
   recordGap: false,
+  days: steady(over.intakePerDay ?? 2800),
   ...over,
 });
 
@@ -36,6 +44,54 @@ describe('nutrientChange', () => {
     expect(nutrientChange(value({ intakePerDay: 3500 }), value({ intakePerDay: 0 }))).toBeNull();
     expect(nutrientChange(value({ intakePerDay: 3500, coverage: 0.2 }), value())).toBeNull();
     expect(nutrientChange(value({ intakePerDay: 3500 }), value({ coverage: 0.2 }))).toBeNull();
+    expect(nutrientChange(undefined, value())).toBeNull();
+  });
+
+  it('10% 넘게 달라졌어도 날마다의 출렁임 안이면 말하지 않는다', () => {
+    // 하루 두 끼의 나트륨처럼 날마다 크게 다른 두 주 — 평균은 2,040 → 2,700mg(32% 늘었다).
+    const before = [3900, 400, 2100, 0, 4800, 1700, 900, 3100, 600, 2500, 1200, 4400, 300, 2660];
+    const now = [900, 5200, 2600, 3900, 0, 4700, 1500, 3300, 800, 6100, 2300, 1900, 3600, 1000];
+    const mean = (days: number[]) => days.reduce((sum, v) => sum + v, 0) / days.length;
+    const noisy = nutrientChange(value({ intakePerDay: mean(now), days: now }), value({ intakePerDay: mean(before), days: before }));
+    expect(noisy).toBeNull();
+    // 같은 평균이라도 날마다 고르게 달라졌으면 말한다.
+    expect(nutrientChange(value({ intakePerDay: mean(now) }), value({ intakePerDay: mean(before) }))?.rel).toBeCloseTo(0.32, 1);
+  });
+});
+
+describe('beyondDailyNoise', () => {
+  it('평균 차이가 표준오차의 t 문턱을 넘을 때만 — 날이 적으면 문턱이 높다', () => {
+    // 다섯 날의 표본 분산이 1 — 두 평균의 표준오차는 √0.4 = 0.632, 자유도 8 의 문턱은 2.30 배.
+    const five = (mean: number) => [mean - 1, mean - 1, mean, mean + 1, mean + 1];
+    expect(beyondDailyNoise(five(10), five(8.56))).toBe(false);
+    expect(beyondDailyNoise(five(10), five(8.53))).toBe(true);
+    expect(beyondDailyNoise(five(8.53), five(10))).toBe(true);
+  });
+
+  it('하루뿐이거나 비어 있으면 알 수 없고, 날마다 같은 양이면 차이 그대로다', () => {
+    expect([beyondDailyNoise([], [1, 2, 3]), beyondDailyNoise([9], [1, 2, 3])]).toEqual([false, false]);
+    expect([beyondDailyNoise([5, 5, 5], [4, 4, 4]), beyondDailyNoise([5, 5], [5, 5])]).toEqual([true, false]);
+  });
+});
+
+describe('견줄 기간', () => {
+  it('판정이 나왔고 기간의 3분의 1 은 평균에 들어야 한다 — 석 달 중 이레는 그 석 달이 아니다', () => {
+    expect(isComparablePeriod({ status: 'ok', days: 30, analyzedDays: 10 })).toBe(true);
+    expect(isComparablePeriod({ status: 'ok', days: 90, analyzedDays: 7 })).toBe(false);
+    expect(isComparablePeriod({ status: 'insufficient', days: 14, analyzedDays: 14 })).toBe(false);
+    expect([isComparablePeriod(null), isComparablePeriod(undefined)]).toEqual([false, false]);
+  });
+
+  it('평균에 든 날의 값만 꺼낸다 — 값을 아는 기록이 없는 날은 0, from 을 주면 그날부터', () => {
+    const data = {
+      dates: ['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'],
+      counted: [true, false, true, true],
+      rows: [{ key: 'sodium', unit: 'mg', intakePerDay: 1500, coverage: 1, status: 'ok', recordGap: false, daily: [1800, 900, null, 2700] }],
+    } as unknown as MealStatsNutrientsResultType;
+    expect(countedDailyValues(data, 'sodium')).toEqual([1800, 0, 2700]);
+    expect(countedDailyValues(data, 'sodium', '2026-12-20')).toEqual([0, 2700]);
+    expect(periodValueOf(data, 'sodium')).toMatchObject({ intakePerDay: 1500, days: [1800, 0, 2700] });
+    expect(periodValueOf(data, 'calcium')).toBeNull();
   });
 });
 
@@ -78,12 +134,17 @@ describe('변화 한 줄', () => {
     expect(nutrientChangeShort(down, '직전 2주')).toBe('직전 2주보다 27% 줄었어요');
   });
 
-  it('판정 글자는 바꿔 쓸 수 있다 — 이야기는 지킨 나트륨 기준을 충분이 아니라 기준 안이라고 한다', () => {
-    const worse = nutrientChange(value({ intakePerDay: 3000 }), value({ intakePerDay: 2200, status: 'ok' }))!;
-    expect(nutrientChangeText(worse, '직전 2주')).toBe('직전 2주보다 하루 800mg(36%) 늘었어요 · 직전엔 충분');
-    expect(nutrientChangeText(worse, '직전 2주', (key) => (key === 'ok' ? '기준 안' : key))).toBe(
-      '직전 2주보다 하루 800mg(36%) 늘었어요 · 직전엔 기준 안',
-    );
+  it('직전 판정의 글자 — 지킨 나트륨 기준은 충분이 아니라 기준 안, 단정하지 않은 부족은 기록상 부족', () => {
+    const worse = nutrientChange(
+      value({ intakePerDay: 3000 }),
+      value({ intakePerDay: 2200, status: 'ok', reference: { kind: 'cdrr' } }),
+    )!;
+    expect(nutrientChangeText(worse, '직전 2주')).toBe('직전 2주보다 하루 800mg(36%) 늘었어요 · 직전엔 기준 안');
+    const better = nutrientChange(
+      value({ intakePerDay: 420, status: 'ok', reference: { kind: 'rni' } }),
+      value({ intakePerDay: 240, status: 'low', tentative: true, reference: { kind: 'rni' } }),
+    )!;
+    expect(nutrientChangeText(better, '직전 2주')).toBe('직전 2주보다 하루 180mg(75%) 늘었어요 · 직전엔 기록상 부족');
   });
 
   it('작은 양은 소수로 — 식이섬유 g', () => {

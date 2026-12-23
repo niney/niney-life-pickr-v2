@@ -13,6 +13,17 @@ import { toMotionMine } from './mealStoryMine';
 import type { StoryVideoProps } from './motion/StoryVideo';
 import { TRANSITION_FRAMES, buildTimeline, chapterSeekFrame } from './motion/timeline';
 
+// 두 주(14일)를 모두 적은 통계 응답 — 날마다 값은 평균에서 ±4% 만 출렁인다(달라진 것이 우연이 아니게).
+type StatsRow = { intakePerDay: number; [key: string]: unknown };
+const twoWeeks = (rows: StatsRow[], status: 'ok' | 'insufficient' = 'ok') => ({
+  status,
+  days: 14,
+  analyzedDays: 14,
+  dates: Array.from({ length: 14 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`),
+  counted: Array.from({ length: 14 }, () => true),
+  rows: rows.map((r) => ({ daily: Array.from({ length: 14 }, (_, i) => r.intakePerDay * (i % 2 ? 1.04 : 0.96)), ...r })),
+});
+
 // 영상 재생기(@remotion/player)는 jsdom 에서 그릴 수 없어 가짜로 — 재생기 메서드·이벤트만 흉내 내고 받은 props 를 남긴다.
 const fake = vi.hoisted(() => {
   type Listener = (e: { detail: unknown }) => void;
@@ -291,10 +302,12 @@ describe('건강식단 스토리', () => {
     });
     const kcal = (intakePerDay: number) => ({ key: 'kcal', unit: 'kcal', intakePerDay, coverage: 1, percent: null, status: null, recordGap: false });
     // 오늘로 끝나는 조회가 최근 2주(하루 1,900kcal), 그 앞에서 끝나는 조회가 직전 2주.
-    const answer = (previous: { status: string; rows: object[] }) =>
+    const answer = (previous: { status: 'ok' | 'insufficient'; rows: StatsRow[] }) =>
       server.use(
         http.get(STATS_NUTRIENTS_URL, ({ request }) =>
-          HttpResponse.json(new URL(request.url).searchParams.get('to') === todayKey ? { status: 'ok', rows: [kcal(1900), row(2200, 96)] } : previous),
+          HttpResponse.json(
+            new URL(request.url).searchParams.get('to') === todayKey ? twoWeeks([kcal(1900), row(2200, 96)]) : twoWeeks(previous.rows, previous.status),
+          ),
         ),
       );
     answer({ status: 'ok', rows: [kcal(2000), row(3000, 130)] });
@@ -1220,8 +1233,8 @@ describe('영상 글꼴 미리 받기(startStoryFonts)', () => {
 });
 
 describe('영상의 내 값(toMotionMine)', () => {
-  const result = (rows: unknown[], status: 'ok' | 'insufficient' = 'ok') =>
-    ({ status, rows }) as unknown as Parameters<typeof toMotionMine>[0];
+  const result = (rows: StatsRow[], status: 'ok' | 'insufficient' = 'ok') =>
+    twoWeeks(rows, status) as unknown as Parameters<typeof toMotionMine>[0];
 
   it('기록이 모자라면 빈 값, 부족이어도 양이 적어서 낮은 것이면 양이 적어서', () => {
     expect(
@@ -1242,6 +1255,9 @@ describe('영상의 내 값(toMotionMine)', () => {
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(1500), row(10.6)])).fiber?.change).toBeNull();
     expect(toMotionMine(result([row(12.7)]), result([row(10.6)])).fiber?.change).toBeNull();
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(2000), row(10.6, true)])).fiber?.change).toBeNull();
+    // 날마다 크게 출렁이는 두 주면 평균이 20% 달라도 말하지 않는다.
+    const wild = { ...row(12.7), daily: Array.from({ length: 14 }, (_, i) => (i % 2 ? 24 : 1.4)) };
+    expect(toMotionMine(result([kcal(1900), wild]), result([kcal(2000), row(10.6)])).fiber?.change).toBeNull();
     // 직전 기간에 그 영양소 줄이 없거나 아직 못 받았으면(늦게 온다) 변화 없이 값만.
     expect(toMotionMine(result([kcal(1900), row(12.7)]), result([kcal(2000)])).fiber?.change).toBeNull();
     expect(toMotionMine(result([kcal(1900), row(12.7)]), undefined).fiber).toMatchObject({ value: 12.7, change: null });
