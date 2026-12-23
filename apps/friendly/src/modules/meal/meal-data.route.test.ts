@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { access, readFile, rm } from 'node:fs/promises';
+import { access, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
@@ -148,38 +148,6 @@ describe('meal data export/delete routes (격리 DB)', () => {
 
   beforeAll(async () => {
     isolated = await useIsolatedDatabase();
-    // useIsolatedDatabase 는 dev.db 복사본을 쓰므로 아직 개발 DB에 적용하지 않은 신규 migration도
-    // 실제 SQL 그대로 임시 DB에 적용해 FK 동작까지 검증한다.
-    const migrationClient = new PrismaClient();
-    try {
-      for (const migration of [
-        '20260823170000_add_meal_photo_user_fk',
-        '20260823210000_meal_backup_restore',
-        '20260823220000_meal_photo_deletion_outbox',
-      ]) {
-        const existingTable =
-          migration === '20260823210000_meal_backup_restore'
-            ? 'meal_data_imports'
-            : migration === '20260823220000_meal_photo_deletion_outbox'
-              ? 'meal_photo_deletions'
-              : null;
-        if (existingTable !== null) {
-          const table = await migrationClient.$queryRawUnsafe<Array<{ name: string }>>(
-            `SELECT name FROM sqlite_master WHERE type='table' AND name='${existingTable}'`,
-          );
-          if (table.length > 0) continue;
-        }
-        const migrationSql = await readFile(
-          new URL(`../../../prisma/migrations/${migration}/migration.sql`, import.meta.url),
-          'utf8',
-        );
-        for (const statement of migrationSql.split(';').map((part) => part.trim()).filter(Boolean)) {
-          await migrationClient.$executeRawUnsafe(statement);
-        }
-      }
-    } finally {
-      await migrationClient.$disconnect();
-    }
     app = await buildApp({ logger: false });
     await app.ready();
     await seedAuthUsers(app, [

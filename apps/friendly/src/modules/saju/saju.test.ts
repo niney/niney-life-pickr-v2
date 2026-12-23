@@ -197,7 +197,7 @@ describe('SajuService (격리 DB)', () => {
     app = await buildApp({ logger: false });
     await app.ready();
     await seedAuthUsers(app, [{ id: 's-user', role: 'USER' }]);
-  }, 120_000); // dev.db(2.7GB) 복사가 느릴 수 있다
+  });
   afterAll(async () => {
     await app.close();
     isolated.restore();

@@ -963,6 +963,12 @@ describe('GET /api/v1/subway/path — 경로 탐색', () => {
   });
 
   it('없는 역 → 404 (라우트)', async () => {
+    // 역·노선 순서가 한 행도 없으면 503(미적재)이라, 다른 역을 하나 심어 '이 역만 없음'을 만든다.
+    const other = `${NAME_PREFIX}경로있음${stamp()}`;
+    await seed(app, [{ lineId: '1090', name: other, lat: 37.5, lng: 127.0 }]);
+    await seedLineStations(app, [
+      { lineId: '1090', branchKey: 'main', branchName: null, seq: 1, stationId: `1090:${other}` },
+    ]);
     const res = await app.inject({
       url: pathUrl(`1002:${NAME_PREFIX}경로없음${stamp()}`, `1002:${NAME_PREFIX}경로없음2${stamp()}`),
     });

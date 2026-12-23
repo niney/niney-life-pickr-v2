@@ -192,5 +192,7 @@ for oi in z.infolist():                                        # 27개 대분류
 
 자세한 절차는 [deploy-friendly.md](deploy-friendly.md).
 
-> 주의: 테스트는 `.env` 의 `DATABASE_URL`(= prod.db)을 그대로 쓴다. 실 데이터를 지우는 테스트가
-> 없도록 DB 를 건드리는 테스트는 반드시 `useIsolatedDatabase()` 로 격리한다.
+> 테스트는 `.env` 의 `DATABASE_URL`(= prod.db)을 쓰지 않는다(2026-12-23~). `vitest.config.ts` 가 실행마다 임시 파일을
+> 정하고 `src/test-utils/global-db.ts` 가 현재 스키마로 빈 DB 를 만들었다 지운다 — 셸에서 준 `DATABASE_URL` 도 무시한다.
+> 한 실행의 테스트 파일들은 이 DB 하나를 함께 쓰므로, 표 전체를 집계하는 테스트는 여전히 `useIsolatedDatabase()` 나
+> `useSchemaDatabase()` 로 격리한다. 실데이터가 있어야 하는 테스트는 필요한 행을 직접 심는다.
