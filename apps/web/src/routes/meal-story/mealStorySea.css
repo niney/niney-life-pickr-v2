@@ -1,0 +1,129 @@
+/* 바다로 보기(MealStorySea, 2026-12-23) — 스크롤해 내려가는 화면. 물과 생물은 캔버스가 그리고(motion/sea), 여기는 글·단추의 모양만.
+ * 글의 자리(transform)와 나타남(opacity·visibility)은 엔진이 매 프레임 정한다. 바다의 색은 밝은·어두운 테마와 무관하다. */
+
+@layer components {
+  /* ── 틀 ── 영상처럼 세로 카드에 가두지 않고 놓인 자리를 다 쓴다(로그인 전은 화면 가득, 식단 셸 안은 본문 가득) */
+  .msd { color: #fff; }
+  .msd .msp-card { width: 100%; height: 100%; border: 0; background: #06223f; color: #fff; }
+  @media (min-width: 48rem) {
+    .meal-story-inshell .msd .msp-card,
+    .meal-story-inshell .msd.msp .msp-card { flex: 1 1 auto; width: 100%; height: calc(100dvh - 4rem); }
+  }
+
+  /* ── 위 막대 ── 뒤로 · 깊이 표시 · 글로 보기 */
+  .msd-top {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: calc(0.3rem + env(safe-area-inset-top)) 0.85rem 0.3rem;
+    background: #06223f;
+  }
+  .msd-top .msp-back { flex: 1 1 0; justify-content: flex-start; font-size: 0.85rem; white-space: nowrap; }
+  .msd-top .msm-view { flex: 1 1 0; justify-content: flex-end; white-space: nowrap; }
+  .msd-top .msp-draft { position: absolute; top: calc(100% + 0.4rem); left: 0.85rem; background: rgb(6 34 63 / 0.72); }
+  .msd-gauge-box { position: relative; flex: none; }
+  .msd-gauge { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.2rem 0.55rem 0.2rem 0.3rem; border-radius: 999px; background: rgb(255 255 255 / 0.1); text-align: left; }
+  .msd-gauge:hover { background: rgb(255 255 255 / 0.16); }
+  .msd-gauge svg:first-child { width: 2.1rem; height: 2.1rem; fill: none; stroke: rgb(255 255 255 / 0.22); stroke-width: 4.5; transform: rotate(-90deg); }
+  .msd-gauge [data-sea='gauge-ring'] { stroke: #7fe3d8; stroke-linecap: butt; }
+  .msd-gauge[data-over] [data-sea='gauge-ring'] { stroke: #ff8d76; }
+  .msd-gauge[data-over] b { color: #ffb4a2; }
+  .msd-gauge-text { display: block; min-width: 6.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .msd-gauge-text b { display: block; font-size: 1.05rem; font-weight: 800; letter-spacing: -0.03em; }
+  .msd-gauge-text i { display: block; margin-top: 0.05rem; font-size: 0.72rem; font-style: normal; font-weight: 600; opacity: 0.82; }
+  .msd-gauge-more { width: 1rem; height: 1rem; opacity: 0.7; }
+  /* 아주 좁은 휴대폰(360px 안팎) — 셋이 한 줄에 들어가게 꾸밈을 뺀다 */
+  @media (max-width: 24.3rem) {
+    .msd-top { gap: 0.2rem; padding-right: 0.7rem; padding-left: 0.7rem; }
+    .msd-top .msm-view svg,
+    .msd-gauge-more { display: none; }
+    .msd-gauge { padding-right: 0.8rem; }
+    .msd-gauge-text { min-width: 6.1rem; }
+  }
+  .msd-jumps { position: absolute; top: calc(100% + 0.4rem); left: 50%; min-width: 13rem; max-width: min(20rem, calc(100vw - 1.5rem)); padding: 0.35rem; border-radius: 1rem; background: rgb(4 20 40 / 0.94); box-shadow: 0 12px 32px rgb(0 0 0 / 0.35); transform: translateX(-50%); }
+  .msd-jumps button { display: block; width: 100%; min-height: 2.75rem; padding: 0 0.85rem; border-radius: 0.7rem; font-size: 0.92rem; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .msd-jumps button:hover { background: rgb(255 255 255 / 0.12); }
+
+  /* ── 바다 ── */
+  .msd-scroll { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; outline: none; scrollbar-color: rgb(255 255 255 / 0.35) transparent; }
+  /* 초점 테두리 — 식단의 테두리는 글자색(밝은 테마에서 검정)이라 남색 위에서 안 보인다 */
+  .meal-app .msd :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .meal-app .msd .msd-climbed :focus-visible { outline-color: #0b4a6b; }
+  .meal-app .msd .msd-scroll:focus-visible { outline: none; }
+  .msd-stage { position: sticky; top: 0; height: 100%; overflow: hidden; background: linear-gradient(#bfe4ea, #fff1d6 70%, #7fe0dc 70%, #21b3c7); }
+  .msd-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .msd-words { position: absolute; inset: 0; pointer-events: none; }
+  .msd-words > * { position: absolute; top: 0; left: 0; visibility: hidden; will-change: transform; }
+
+  .msd-title { width: 100%; padding: 0 1.5rem; text-align: center; color: #0b3d4f; }
+  .msd-title small { display: block; margin-bottom: 0.6rem; font-size: 0.9rem; font-weight: 750; opacity: 0.74; }
+  .msd-title h1 { font-size: clamp(3.1rem, 14vw, 5.4rem); line-height: 1; font-weight: 850; letter-spacing: -0.05em; }
+  .msd-title p { max-width: 17rem; margin: 1rem auto 0; font-size: 1.05rem; line-height: 1.5; font-weight: 600; opacity: 0.88; text-wrap: balance; }
+  .msd-down { width: 1.75rem; height: 1.75rem; margin: 0.6rem auto 0; animation: msd-bob 1.8s ease-in-out infinite; }
+
+  .msd-food { width: 178px; text-shadow: 0 1px 14px rgb(2 14 36 / 0.5); }
+  .msd-food b { display: block; font-size: 1.1rem; line-height: 1.25; font-weight: 750; letter-spacing: -0.02em; }
+  .msd-food strong { display: block; margin-left: -1px; font-size: 2.35rem; line-height: 1.1; font-weight: 820; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+  .msd-food strong i { margin-left: 0.12rem; font-size: 1.05rem; font-style: normal; font-weight: 700; letter-spacing: 0; opacity: 0.85; }
+  .msd-food span { display: block; font-size: 0.84rem; line-height: 1.45; font-weight: 600; opacity: 0.88; }
+  .msd-food em { display: inline-block; margin-top: 0.3rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.78rem; font-style: normal; font-weight: 800; color: #3a2700; background: #ffd666; text-shadow: none; }
+  .msd-food.is-over strong { color: #ffb4a2; }
+  .msd-food.is-shore { color: #0b3d4f; text-shadow: 0 1px 12px rgb(255 255 255 / 0.55); }
+
+  .msd-zone { width: 100%; padding: 0 2rem; text-align: center; text-shadow: 0 1px 18px rgb(2 14 36 / 0.55); }
+  .msd-zone b { display: block; font-size: 1.65rem; line-height: 1.2; font-weight: 800; letter-spacing: -0.035em; }
+  .msd-zone span { display: block; max-width: 22rem; margin: 0.35rem auto 0; font-size: 0.98rem; line-height: 1.55; font-weight: 600; opacity: 0.9; text-wrap: balance; }
+  .msd-limit em { display: block; font-size: 0.95rem; font-style: normal; font-weight: 800; color: #ffc4b5; }
+  .msd-limit b { font-size: 2.6rem; line-height: 1.1; letter-spacing: -0.05em; color: #ff9a85; font-variant-numeric: tabular-nums; }
+
+  .msd-mine { width: 208px; text-align: center; color: #ffe08a; text-shadow: 0 1px 14px rgb(2 14 36 / 0.7); }
+  .msd-mine.is-shore { color: #0b3d4f; text-shadow: 0 1px 12px rgb(255 255 255 / 0.6); }
+  .msd-mine b { font-size: 0.92rem; font-weight: 800; }
+  .msd-mine strong { display: block; font-size: 1.6rem; line-height: 1.1; font-weight: 820; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .msd-mine span { display: block; font-size: 0.82rem; line-height: 1.4; font-weight: 700; }
+
+  .msd-pin { display: flex; align-items: center; gap: 0.35rem; height: 30px; padding: 0 0.7rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: #ffe7a6; background: rgb(4 20 40 / 0.72); white-space: nowrap; }
+  .msd-words > .msd-pin.is-left { left: 1.6rem; }
+  .msd-words > .msd-pin.is-right { right: 1.6rem; left: auto; }
+  .msd-pin i { font-style: normal; opacity: 0.8; }
+  .msd-pin b { max-width: 7.5rem; overflow: hidden; font-weight: 800; color: #fff; text-overflow: ellipsis; }
+  .msd-pin span { font-variant-numeric: tabular-nums; }
+
+  /* 바꿔 보기로 올라온 뒤 — 얼마나 얕아졌는지와 돌아가는 단추 */
+  .msd-climbed { position: absolute; right: 0.85rem; bottom: calc(0.85rem + env(safe-area-inset-bottom)); left: 0.85rem; z-index: 2; display: flex; align-items: center; gap: 0.5rem; max-width: 30rem; margin: 0 auto; padding: 0.7rem 0.55rem 0.7rem 1rem; border-radius: 1.1rem; color: #0b2c3d; background: rgb(255 255 255 / 0.95); box-shadow: 0 10px 30px rgb(0 10 30 / 0.35); animation: msp-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .msd-climbed p { flex: 1; min-width: 0; font-size: 1rem; line-height: 1.35; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .msd-climbed p b { display: block; font-size: 0.82rem; font-weight: 700; opacity: 0.75; }
+  .msd-climbed button { flex: none; min-height: 2.75rem; padding: 0 0.85rem; border-radius: 999px; font-size: 0.88rem; font-weight: 800; color: #fff; background: #0b4a6b; }
+  .msd-climbed .msd-climbed-x { display: grid; place-items: center; width: 2.75rem; padding: 0; color: #0b2c3d; background: transparent; }
+
+  /* ── 바닥 ── 모래(seaLife 의 SAND 끝 색)에서 이어진다 */
+  .msd-floor { position: relative; padding: 2.5rem 1.25rem calc(3rem + env(safe-area-inset-bottom)); background: linear-gradient(#4d86a6, #1d4c6c 9rem, #0c2c47 26rem, #071d33); }
+  .msd-block { max-width: 34rem; margin: 0 auto; }
+  .msd-block + .msd-block { margin-top: 2.75rem; }
+  .msd-block h2 { font-size: 1.55rem; line-height: 1.25; font-weight: 800; letter-spacing: -0.035em; text-wrap: balance; }
+  .msd-block > p { margin-top: 0.4rem; font-size: 0.98rem; line-height: 1.55; font-weight: 550; opacity: 0.88; }
+  .msd-swaps { display: grid; gap: 0.6rem; margin-top: 1rem; }
+  .msd-swaps button { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; padding: 0.85rem 1rem 0.9rem; border: 1px solid rgb(255 255 255 / 0.26); border-radius: 1.1rem; background: rgb(255 255 255 / 0.1); text-align: left; }
+  .msd-swaps button:hover { background: rgb(255 255 255 / 0.18); }
+  .msd-swaps span { font-size: 0.95rem; font-weight: 700; }
+  .msd-swaps b { display: block; margin-top: 0.1rem; font-size: 1.3rem; font-weight: 820; letter-spacing: -0.035em; color: #a9f1e4; font-variant-numeric: tabular-nums; }
+  .msd-tips { margin-top: 1rem; border-top: 1px solid rgb(255 255 255 / 0.28); }
+  .msd-tips li { padding: 0.8rem 0; border-bottom: 1px solid rgb(255 255 255 / 0.16); }
+  .msd-tips b { display: block; font-size: 1.08rem; font-weight: 800; }
+  .msd-tips span { display: block; margin-top: 0.1rem; font-size: 0.95rem; line-height: 1.5; opacity: 0.86; }
+  .msd-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.1rem; }
+  .msd-actions > * { flex: 1 1 100%; }
+  /* 넓으면 기록 단추가 한 줄을 다 쓰고 나머지가 그 아래에 나란히 */
+  @media (min-width: 40rem) { .msd-actions > :not(.mss-btn-primary) { flex-basis: 10rem; } }
+  .msd-actions .mss-btn { border-color: rgb(255 255 255 / 0.5); background: transparent; color: #fff; }
+  .msd-actions .mss-btn-primary { border-color: #fff; background: #fff; color: #0b2c3d; }
+  .msd-foot { font-size: 0.82rem; line-height: 1.55; }
+  .msd-foot > p { margin-top: 0; font-size: inherit; opacity: 0.8; }
+  .msd-foot details { margin-top: 0.6rem; opacity: 0.8; }
+  .msd-foot summary { font-weight: 800; cursor: pointer; }
+  .msd-foot li { margin-top: 0.2rem; }
+}
+
+@keyframes msd-bob { 50% { transform: translateY(6px); } }

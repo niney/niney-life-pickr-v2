@@ -1,9 +1,9 @@
 import { Suspense, lazy, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { preload } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Loader2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Loader2, Waves } from 'lucide-react';
 import type { MealStoryType } from '@repo/api-contract';
-import { useMealStory } from '@repo/shared';
+import { useMealStories, useMealStory } from '@repo/shared';
 import { useMediaQuery } from '~/lib/useMediaQuery';
 import { MEAL_STORY_PATH } from '../meal/mealPaths';
 import { MealStoryAside } from './MealStoryAside';
@@ -25,6 +25,7 @@ import {
 // 장면을 손으로 넘기고 장면 안의 움직임만 CSS 로 돈다). '동작 줄이기'를 켰거나 영상을 돌릴 수 없는 환경이면 글로 본다.
 // 글로 보기: 오른쪽 누르기·왼쪽으로 밀기·→ 키 = 다음, 왼쪽 30% 누르기·오른쪽으로 밀기·← 키 = 이전, Esc = 닫기. 지금 장면은
 // 주소 ?s=N(1부터) — 바꿀 때 기록을 쌓지 않아 뒤로 가기는 스토리를 떠난다. 레시피 전체 보기에서 돌아와도 같은 장면이다.
+// 바다 그림체(look sea)의 이야기는 영상 대신 스크롤해 내려가는 화면(MealStorySea)이 뜬다 — 고르는 규칙과 글로 보기는 같다.
 // 나가는 단추는 왼쪽 위 '← 뒤로' 하나(useLeaveStory — 식단 상세·입력 화면과 같다). 로그인했으면 식단 셸 안에 뜬다 — 넓은 화면은
 // 사이드 메뉴 옆 본문 자리에, 휴대폰은 화면 가득(mealStory.css .meal-story-inshell).
 
@@ -32,6 +33,11 @@ import {
 // 응답 뒤에야 받기 시작하면 첫 화면이 그만큼 늦는다.
 const loadMotion = () => import('./MealStoryMotion');
 const MealStoryMotion = lazy(loadMotion);
+const loadSea = () => import('./MealStorySea');
+const MealStorySea = lazy(loadSea);
+
+/** 스크롤해 내려가 보는 이야기인가 — 영상 재생기가 아니라 바다 화면으로 띄운다. */
+const isSea = (story: MealStoryType): boolean => story.look === 'sea' && story.scenes.some((s) => s.type === 'dive');
 
 // 영상 재생기(@remotion/player)는 ResizeObserver 로 크기를 잰다 — 없는 환경(테스트 jsdom·아주 낡은 브라우저)은 글로 본다.
 const canPlayMotion = (): boolean => typeof window !== 'undefined' && typeof window.ResizeObserver === 'function';
@@ -125,8 +131,8 @@ const TextPlayer = ({
             </span>
             {motionAvailable ? (
               <button type="button" className="msm-view" onClick={() => update({ index, view: 'motion' })}>
-                <Clapperboard className="size-4" aria-hidden />
-                영상으로 보기
+                {isSea(story) ? <Waves className="size-4" aria-hidden /> : <Clapperboard className="size-4" aria-hidden />}
+                {isSea(story) ? '바다로 보기' : '영상으로 보기'}
               </button>
             ) : null}
           </div>
@@ -178,10 +184,26 @@ export const MealStoryPlayer = ({ inShell = false }: { inShell?: boolean }) => {
   const motionAvailable = canPlayMotion();
   const view = params.get('view');
   const motion = motionAvailable && (view === 'motion' || (view !== 'text' && !reduced));
-  // 받다가 실패하면 lazy 쪽이 알아서 다시 알린다 — 여기서는 조용히.
-  if (motion) void loadMotion().catch(() => undefined);
+  // 받다가 실패하면 lazy 쪽이 알아서 다시 알린다 — 여기서는 조용히. 응답 전에는 목록에서 받아 둔 그림체로 어느 화면인지 짐작한다(바다
+  // 이야기에 무거운 영상 재생기를 받지 않게). 목록을 안 거쳤으면(공유 링크) 대부분의 편이 쓰는 영상 재생기부터.
+  const listed = useMealStories(false).data?.items.find((s) => s.slug === slug)?.look;
+  const sea = story.data ? isSea(story.data) : listed === 'sea';
+  if (motion) void (sea ? loadSea() : loadMotion()).catch(() => undefined);
   if (story.data) {
     const index = sceneIndexFrom(params.get('s'), story.data.scenes.length);
+    if (motion && sea) {
+      return (
+        <Suspense
+          fallback={
+            <StatusCard>
+              <Spinner />
+            </StatusCard>
+          }
+        >
+          <MealStorySea story={story.data} index={index} />
+        </Suspense>
+      );
+    }
     if (motion) {
       // 영상에 나올 글자의 글꼴 조각도 재생기 코드와 함께 받기 시작한다(준비되면 MealStoryMotion 이 재생기를 붙인다).
       startStoryFonts(story.data);

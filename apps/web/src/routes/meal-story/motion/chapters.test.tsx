@@ -924,6 +924,35 @@ describe('도트 블록 그림체(look: pixel)', () => {
   });
 });
 
+describe('바다 이야기(look: sea)를 영상 도구로 그리면', () => {
+  it('깊이 내려가기는 줄 세우기로 대신한다 — 어느 프레임에도 예외·NaN 없이(웹에서는 영상이 아니라 스크롤해 내려가는 화면이다)', () => {
+    const lineup = variantStory.scenes.find((s) => s.type === 'lineup');
+    if (lineup?.type !== 'lineup') throw new Error('변형 원고에 줄 세우기가 없다');
+    const figure = lineup.rows.find((r) => r.figure.value !== null)!.figure;
+    const dive: MealStorySceneType = {
+      type: 'dive',
+      title: '한 그릇의 깊이',
+      basis: '식당 음식 한 그릇',
+      each: '한 그릇',
+      limit: { label: '하루 기준', figure: { ...figure, value: 2300 } },
+      items: Array.from({ length: 21 }, (_, i) => ({ label: `음식 ${i + 1}`, sub: null, creature: 'udon' as const, figure: { ...figure, value: 100 + i * 160 }, percent: null, over: 100 + i * 160 > 2300 })),
+      zones: [],
+      crossAt: 14,
+      swaps: [],
+      my: 'sodium',
+      census: null,
+      note: null,
+    };
+    const story: MealStoryType = { ...variantStory, look: 'sea', scenes: [variantStory.scenes[0]!, dive, variantStory.scenes[variantStory.scenes.length - 1]!] };
+    const frames = chapterFrames(story, dive);
+    for (let frame = 0; frame < frames; frame += 12) expect(draw(dive, VIEWERS[0]!, frame, 'c0', story)).not.toMatch(/NaN|undefined/);
+    const end = draw(dive, VIEWERS[0]!, frames - 1, 'c0', story);
+    expect(end).toContain('음식 1');
+    expect(end).toContain('음식 21');
+    expect(end).not.toContain('음식 2<');
+  });
+});
+
 describe('자리 계산', () => {
   it('막대 — 넷이고 덧말·각주가 길어도 마지막 줄이 아래 쪽지 위에서 끝나고, 쪽지는 무대 안에서 끝난다', () => {
     for (const bars of [2, 3, 4]) {

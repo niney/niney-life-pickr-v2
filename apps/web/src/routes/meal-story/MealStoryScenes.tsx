@@ -1,14 +1,14 @@
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { useAuthStore } from '@repo/shared';
 import { cn } from '~/lib/utils';
 import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
 import { AmountText, EquivalentText, FigureValue, PlainAmount } from './MealStoryFigure';
-import { boardSays, boardScaleText, fractionText, journeySays, spreadTopText } from './motion/layout';
+import { boardSays, boardScaleText, diveSays, diveSwapText, fractionText, journeySays, spreadTopText } from './motion/layout';
 import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
 
-// 장면 틀 11종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
+// 장면 틀 13종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 칸 채우기 · 깊이 내려가기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
 // 그린다(숫자는 서버 계산). 떠오르는 차례는 --i(.msp-rise), 막대·숫자는 mealStory.css 의 애니메이션.
 
 type Scene<T extends MealStorySceneType['type']> = Extract<MealStorySceneType, { type: T }>;
@@ -373,6 +373,91 @@ const Board = ({ scene }: { scene: Scene<'board'> }) => {
   );
 };
 
+/** 줄이 많은 장면은 앞의 몇 줄만 차례로 떠오르고 나머지는 함께 — 스물 넘는 줄을 하나씩 기다리지 않게. */
+const LATE = 8;
+
+// 깊이 내려가기 — 바다 화면(MealStorySea)의 글 판. 얕은 것부터 한 줄씩(값 · 기준 대비 % · 막대에 기준의 금), 기준을 처음 넘는 자리에
+// 선을 긋는다. 이어서 내 하루 평균, 바꿔 보기, 센 수. 말은 바다 화면과 같은 규칙(diveSays·diveSwapText)이다.
+const Dive = ({ scene }: { scene: Scene<'dive'> }) => {
+  const says = diveSays(scene);
+  const { unit } = scene.limit.figure;
+  const limit = scene.limit.figure.my ? null : scene.limit.figure.value;
+  const max = Math.max(1, limit ?? 0, ...scene.items.map((it) => it.figure.value ?? 0));
+  const pct = (value: number): string => `${Math.min(100, (value / max) * 100)}%`;
+  return (
+    <div className="mss mss-dive">
+      <h2 className="mss-title msp-rise">{scene.title}</h2>
+      <div className="mss-journey-head msp-rise" style={order(1)}>
+        <p className="mss-sub">{scene.basis}</p>
+        {limit !== null ? (
+          <p className="mss-journey-limit">
+            <i aria-hidden />
+            {scene.limit.label} <PlainAmount value={limit} unit={unit} />
+          </p>
+        ) : null}
+      </div>
+      <ol className="mss-linelist">
+        {scene.items.map((it, i) => {
+          const value = it.figure.value ?? 0;
+          return (
+            <Fragment key={i}>
+              {i === scene.crossAt ? (
+                <li className="mss-dive-limit msp-rise" style={order(Math.min(i, LATE) + 2)}>
+                  {says.limit}
+                </li>
+              ) : null}
+              <li className={cn('mss-line msp-rise', it.over && 'is-over')} style={order(Math.min(i, LATE) + 2)}>
+                <div className="mss-line-head">
+                  <span className="mss-line-label">
+                    {it.label}
+                    {it.sub ? <span className="mss-line-sub">{it.sub}</span> : null}
+                  </span>
+                  <span className="mss-dish-amount">
+                    <AmountText figure={it.figure} />
+                    {it.percent !== null ? <span className="mss-dish-share">{it.percent === 0 ? '1% 미만' : `${it.percent}%`}</span> : null}
+                  </span>
+                </div>
+                <div className="mss-bar-track mss-line-track mss-stop-track" aria-hidden>
+                  <span className="mss-bar-fill" style={{ width: pct(limit === null ? value : Math.min(value, limit)), '--i': Math.min(i, LATE) } as CSSProperties} />
+                  {limit !== null && value > limit ? (
+                    <span className="mss-bar-fill mss-stop-over" style={{ left: pct(limit), width: pct(value - limit), '--i': Math.min(i, LATE) } as CSSProperties} />
+                  ) : null}
+                  {limit !== null ? <i className="mss-stop-mark" style={{ left: pct(limit) }} /> : null}
+                </div>
+              </li>
+            </Fragment>
+          );
+        })}
+      </ol>
+      {scene.my ? (
+        <div className="mss-dive-mine">
+          <p className="mss-figure-label">내 최근 2주 하루 평균</p>
+          <FigureValue
+            figure={{ value: null, unit: '', basis: null, detail: null, sources: [], my: scene.my, equivalent: null }}
+            size="lg"
+            standards={limit === null ? [] : [limit]}
+          />
+        </div>
+      ) : null}
+      {scene.swaps.length > 0 ? (
+        <ul className="mss-dive-swaps">
+          {scene.swaps.map((swap, i) => {
+            const text = diveSwapText(scene, swap);
+            return (
+              <li key={i}>
+                <span>{text.title}</span>
+                <b>{text.gain}</b>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {says.census ? <p className="mss-dive-census">{says.census}</p> : null}
+      {scene.note ? <p className="mss-note">{scene.note}</p> : null}
+    </div>
+  );
+};
+
 const List = ({ scene }: { scene: Scene<'list'> }) => (
   <div className="mss mss-list-scene">
     <h2 className="mss-title msp-rise">{scene.title}</h2>
@@ -527,6 +612,8 @@ export const MealStorySceneView = ({ scene, story }: { scene: MealStorySceneType
       return <Spread scene={scene} />;
     case 'board':
       return <Board scene={scene} />;
+    case 'dive':
+      return <Dive scene={scene} />;
     case 'list':
       return <List scene={scene} />;
     case 'ingredients':

@@ -24,7 +24,7 @@ import { RouteChapter } from './route';
 import { ROUTE, routeDraws } from './route/routeLayout';
 import { TableChapter } from './table';
 import { TABLE, tableDraws } from './table/tableLayout';
-import { TRANSITION_FRAMES, buildTimeline, isSaltSpoonScene } from './timeline';
+import { TRANSITION_FRAMES, buildTimeline, diveLineup, isSaltSpoonScene } from './timeline';
 import { FONT } from './theme';
 import type { ChapterContext, MotionMine } from './types';
 
@@ -74,6 +74,9 @@ const ChapterBody = ({ scene, ctx, saltSpoon }: { scene: MealStorySceneType; ctx
       return <TableChapter scene={scene} ctx={ctx} />;
     case 'board':
       return <PixelChapter scene={scene} ctx={ctx} />;
+    // 깊이 내려가기는 영상이 아니라 스크롤해 내려가는 바다 화면이다(MealStorySea) — 영상 도구로 그리면 줄 세우기로 대신한다.
+    case 'dive':
+      return <ChapterLineup scene={diveLineup(scene)} ctx={ctx} />;
     case 'cover':
       return <ChapterCover scene={scene} ctx={ctx} />;
     case 'stat':

@@ -172,6 +172,31 @@ export const boardScaleText = (scene: Extract<MealStorySceneType, { type: 'board
   return scene.cell === null || value === null ? null : `한 칸 = ${formatAmount(scene.cell, unit)}${unit} · ${scene.cells}칸 = ${scene.limit.label} ${formatAmount(value, unit)}${unit}`;
 };
 
+type DiveScene = Extract<MealStorySceneType, { type: 'dive' }>;
+
+/** 기준 대비 한 마디 — '하루 기준의 68%'. 반올림해 0 이 되는 아주 작은 값은 '1% 미만'이라고 한다. 기준을 모르면 null. */
+export const shareText = (label: string, percent: number | null): string | null => (percent === null ? null : `${label}의 ${percent === 0 ? '1% 미만' : `${percent}%`}`);
+
+/**
+ * 깊이 내려가기 장면의 말 — 서버가 준 값(기준·바꿔 보기의 차이·센 수)을 말로 옮길 뿐이다. 글로 보기와 바다 화면이 같이 쓴다.
+ * limit = 기준선을 지나는 말, census = 한 그릇 무게까지 조사한 식당 음식 가운데 몇이 기준을 넘는지(세지 않았으면 null). 식약처가 분석한 식당 음식은
+ * 이보다 많다(100g 값만 있는 행 — 그것은 한 그릇에 얼마인지 몰라 세지 못한다).
+ */
+export const diveSays = (scene: DiveScene): { limit: string; census: string | null } => {
+  const { label } = scene.limit;
+  const over = `${scene.each}만으로 ${label}${objectParticle(label)}`;
+  return {
+    limit: `여기부터는 ${over} 넘어요`,
+    census: scene.census === null ? null : `식약처가 ${scene.each} 무게까지 조사한 식당 음식 ${scene.census.total.toLocaleString('ko-KR')}가지 가운데 ${scene.census.over.toLocaleString('ko-KR')}가지는 ${over} 넘었어요`,
+  };
+};
+
+/** 바꿔 보기 한 줄 — '삼선짬뽕 대신 들깨칼국수' · '1,497mg 얕아져요'. */
+export const diveSwapText = (scene: DiveScene, swap: DiveScene['swaps'][number]): { title: string; gain: string } => {
+  const { unit } = scene.limit.figure;
+  return { title: `${scene.items[swap.from]?.label ?? ''} 대신 ${scene.items[swap.to]?.label ?? ''}`, gain: `${formatAmount(swap.diff, unit)}${unit} 얕아져요` };
+};
+
 /**
  * 한 상 장면의 한 줄 말 — 서버가 준 값(가장 큰 몫의 그릇과 그 몫)을 말로 옮길 뿐이다. 글로 보기와 영상이 같이 쓴다.
  * 합계를 모르면(값을 모르는 그릇이 있다) null.

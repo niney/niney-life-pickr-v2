@@ -299,6 +299,16 @@
   .mss-cells i.is-limit { margin-left: 3px; box-shadow: -3px 0 0 var(--meal-over); }
   .mss-line.is-over .mss-stop-total { color: var(--meal-over); }
 
+  /* 깊이 내려가기(글 판) — 따라가기의 막대(기준의 금·넘은 만큼 '많음' 색)를 줄 세우기처럼 촘촘하게 */
+  .mss-dive .mss-linelist { gap: 0.6rem; }
+  .mss-dive-limit { padding: 0.35rem 0.6rem; font-size: 0.85rem; font-weight: 800; color: var(--meal-over); border: var(--meal-line) solid var(--meal-over); }
+  .mss-dive .mss-line.is-over .mss-dish-share { color: var(--meal-over); }
+  .mss-dive-mine { border-top: var(--meal-line-heavy) solid var(--foreground); padding-top: 0.6rem; }
+  .mss-dive-swaps { border-top: 1px solid var(--border); }
+  .mss-dive-swaps li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; font-weight: 700; }
+  .mss-dive-swaps b { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .mss-dive-census { font-size: 0.92rem; line-height: 1.55; font-weight: 700; }
+
   /* 목록 */
   .mss-list { display: flex; flex-direction: column; border-top: var(--meal-line-heavy) solid var(--foreground); }
   .mss-list-item { display: flex; gap: 0.9rem; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }

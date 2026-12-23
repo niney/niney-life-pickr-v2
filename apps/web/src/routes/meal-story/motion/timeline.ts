@@ -162,6 +162,22 @@ export const lineupFootnotes = (scene: Extract<MealStorySceneType, { type: 'line
   ...new Set(scene.rows.map((r) => r.figure.detail).filter((d): d is string => !!d)),
 ];
 
+/**
+ * 깊이 내려가기를 줄 세우기로 옮긴 것 — 얕은 것부터 깊은 것까지 고르게 일곱만 고른다. 바다 화면이 따로 있어 웹에서는 쓰지 않고, 이
+ * 원고를 영상 도구로 그릴 때의 대신이다.
+ */
+export const diveLineup = (scene: Extract<MealStorySceneType, { type: 'dive' }>): Extract<MealStorySceneType, { type: 'lineup' }> => {
+  const n = Math.min(7, scene.items.length);
+  const picks = Array.from({ length: n }, (_, i) => scene.items[n === 1 ? 0 : Math.round((i * (scene.items.length - 1)) / (n - 1))]!);
+  return {
+    type: 'lineup',
+    title: scene.title,
+    basis: scene.basis,
+    rows: picks.map((it) => ({ label: it.label, sub: null, figure: it.figure, icon: null, highlight: it.over })),
+    note: null,
+  };
+};
+
 /** 장면 길이(실제 프레임, 30fps). */
 export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): number => {
   switch (scene.type) {
@@ -203,6 +219,11 @@ export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): num
       const labels = readFrames(...scene.items.map((it) => `${it.label}${it.sub ?? ''}`));
       const read = readFrames(boardSays(scene).end, scene.note) + (scene.stack ? 0 : labels);
       return chapterLength(t.end, t.endAt + 10, read);
+    }
+    case 'dive': {
+      // 깊이 내려가기는 영상이 아니다(스크롤해 내려가는 화면) — 혹시 영상으로 그리게 되면 줄 세우기로 대신한다(StoryVideo).
+      const t = lineupTiming(diveLineup(scene).rows.length);
+      return chapterLength(t.end, t.noteAt + 18, readFrames(scene.basis));
     }
     case 'list': {
       const end = LIST.first + scene.items.length * LIST.beat;

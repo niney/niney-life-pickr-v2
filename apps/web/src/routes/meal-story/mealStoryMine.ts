@@ -1,5 +1,6 @@
-import type { MealStatsNutrientRowType, MealStatsNutrientsResultType } from '@repo/api-contract';
-import { useAuthStore, useMealStatsNutrients } from '@repo/shared';
+import { useMemo } from 'react';
+import type { MealEntryType, MealItemType, MealStatsNutrientKeyType, MealStatsNutrientRowType, MealStatsNutrientsResultType } from '@repo/api-contract';
+import { useAuthStore, useMealEntries, useMealStatsNutrients } from '@repo/shared';
 import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus, type MealNutrientDisplayKey } from '@repo/utils';
 import {
   comparableNutrientChange,
@@ -27,6 +28,42 @@ export const useStoryMyStats = () => {
   const stats = useMealStatsNutrients(range.now.from, range.now.to, !!token);
   const previous = useMealStatsNutrients(range.previous.from, range.previous.to, !!token);
   return { token, stats, previous };
+};
+
+/** 기록한 음식 하나하나에 값이 실리는 영양소 — 나머지는 음식마다의 값을 몰라 바다에 띄우지 못한다. */
+const ITEM_FIELD: Partial<Record<MealStatsNutrientKeyType, 'kcal' | 'proteinG' | 'sodiumMg'>> = { kcal: 'kcal', protein: 'proteinG', sodium: 'sodiumMg' };
+
+export interface StoryEaten {
+  name: string;
+  value: number;
+  /** 먹은 날('2026-12-21'). */
+  date: string;
+}
+
+/** 먹은 음식을 값이 큰 것부터 — 같은 이름은 가장 많았던 한 번만. 값을 모르는 음식은 뺀다. 식당 메뉴로 적었으면 그 집에서 부르는 이름. */
+export const eatenFoods = (entries: readonly Pick<MealEntryType, 'eatenDate' | 'items'>[], nutrient: MealStatsNutrientKeyType): StoryEaten[] => {
+  const field = ITEM_FIELD[nutrient];
+  if (!field) return [];
+  const most = new Map<string, StoryEaten>();
+  for (const entry of entries) {
+    for (const item of entry.items as readonly MealItemType[]) {
+      const value = item[field];
+      if (value === null || !(value > 0)) continue;
+      const name = item.menuName ?? item.name;
+      if ((most.get(name)?.value ?? 0) < value) most.set(name, { name, value, date: entry.eatenDate });
+    }
+  }
+  return [...most.values()].sort((a, b) => b.value - a.value);
+};
+
+/** 로그인했을 때만 최근 2주에 먹은 음식 — 바다 화면이 제 깊이에 띄운다. nutrient 가 null 이거나 음식마다의 값이 없는 영양소면 부르지 않는다. */
+export const useStoryEaten = (nutrient: MealStatsNutrientKeyType | null): StoryEaten[] => {
+  const token = useAuthStore((s) => s.token);
+  const range = periodAndPrevious(STORY_DAYS).now;
+  const known = nutrient !== null && ITEM_FIELD[nutrient] !== undefined;
+  const entries = useMealEntries({ from: range.from, to: range.to, limit: 100, withPhotos: false }, !!token && known);
+  const items = entries.data?.items;
+  return useMemo(() => (items && nutrient ? eatenFoods(items, nutrient) : []), [items, nutrient]);
 };
 
 /**
