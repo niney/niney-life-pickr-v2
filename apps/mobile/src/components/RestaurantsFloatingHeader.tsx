@@ -15,6 +15,7 @@ interface Props {
   category: string | null;
   sort: SortKey;
   total: number;
+  areaLimited: boolean;
   onChangeQ(next: string): void;
   onChangeCategory(next: string | null): void;
   onChangeSort(next: SortKey): void;
@@ -39,6 +40,7 @@ export const RestaurantsFloatingHeader = ({
   category,
   sort,
   total,
+  areaLimited,
   onChangeQ,
   onChangeCategory,
   onChangeSort,
@@ -101,6 +103,7 @@ export const RestaurantsFloatingHeader = ({
             category={category}
             sort={sort}
             total={total}
+            areaLimited={areaLimited}
             onChangeQ={onChangeQ}
             onChangeCategory={onChangeCategory}
             onChangeSort={onChangeSort}

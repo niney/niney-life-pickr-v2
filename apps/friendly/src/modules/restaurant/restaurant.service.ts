@@ -45,6 +45,7 @@ import {
   getPublicRestaurantBase,
   invalidatePublicRestaurantCache,
 } from './restaurant-public-base.js';
+import { rankPublicSearch, splitSearchWords } from './restaurant-public-search.js';
 import {
   estimateInsightsBytes,
   estimatePublicPlaceBytes,
@@ -1501,10 +1502,16 @@ export class RestaurantService {
   ): Promise<RestaurantPublicListResultType> {
     const base = await getPublicRestaurantBase(this.prisma);
     let rows = base.rows;
-    // 예전 name/category LIKE '%q%' 와 같은 의미(SQLite LIKE 는 ASCII 만 대소문자 무시).
-    if (query.q && query.q.length > 0) {
-      const q = foldAscii(query.q);
-      rows = rows.filter((r) => r.nameFold.includes(q) || r.categoryFold.includes(q));
+    // 검색어 — 단어마다 이름·카테고리·주소(includeMenus 면 메뉴까지)에서 찾고, 어디서 맞았는지로 순위를 매긴다.
+    const words = splitSearchWords(query.q);
+    const rankByPlaceId = new Map<string, number>();
+    if (words.length > 0) {
+      rows = rows.filter((r) => {
+        const rank = rankPublicSearch(r.search, words, query.includeMenus);
+        if (rank === null) return false;
+        rankByPlaceId.set(r.item.placeId, rank);
+        return true;
+      });
     }
     if (query.category && query.category.length > 0) {
       const category = foldAscii(query.category);
@@ -1529,7 +1536,15 @@ export class RestaurantService {
         );
       }
     }
-    items.sort(pickPublicSort(query.sort));
+    const compare = pickPublicSort(query.sort);
+    // 기본 정렬(최신 등록순)로 검색하면 이름이 맞는 가게부터 — 주소나 메뉴만 맞은 가게에 묻히지 않게 한다. 만족도·별점처럼
+    // 사용자가 고른 기준은 순위를 섞지 않고 그대로 따른다.
+    if (words.length > 0 && query.sort === 'recent') {
+      const rankOf = (it: RestaurantPublicListItemType) => rankByPlaceId.get(it.placeId) ?? 0;
+      items.sort((a, b) => rankOf(a) - rankOf(b) || compare(a, b));
+    } else {
+      items.sort(compare);
+    }
     return { items: items.slice(query.offset, query.offset + query.limit), total: items.length };
   }
 

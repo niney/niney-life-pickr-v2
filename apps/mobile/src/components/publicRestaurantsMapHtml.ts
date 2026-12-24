@@ -33,7 +33,7 @@ const buildIconCache = (): Record<string, { off: string; on: string }> => {
 //   - native WebView: window.ReactNativeWebView.postMessage(string)
 //   - iframe in web : window.parent.postMessage(string, '*')
 // 부모 → 인스턴스 데이터 푸시:
-//   - native: WebView.injectJavaScript("window.__setMarkers(...) / __setSelected(...) / __flyTo(...)")
+//   - native: WebView.injectJavaScript("window.__setMarkers(...) / __setSelected(...) / __flyTo(...) / __fitTo(...)")
 //   - web   : iframe.contentWindow.postMessage({ type:'setData', ... })
 //     → HTML 안에서 message 리스너가 받아 라우팅.
 // 채널을 marker / selected 로 나눈 이유: 기존 __setData 가 selection 한 번
@@ -222,6 +222,26 @@ export const buildPublicRestaurantsMapHtml = (
     });
   };
 
+  // 검색 결과가 다 보이게 맞춘다. topInset/bottomInset 은 검색 카드와 목록 시트가 가리는 높이(px).
+  // 둘러보던 지역으로 돌아갈 때(isRegion)는 지도 전체가 그 지역이라 여백 없이 맞춘다.
+  // 사용자가 옮긴 것이 아니므로 userInteracted 를 내려 "이 지역에서 재검색" 이 뜨지 않게 한다.
+  window.__fitTo = function(payload) {
+    var p = (typeof payload === 'string') ? JSON.parse(payload) : payload;
+    var size = map.getSize();
+    if (!p || !p.coords || p.coords.length === 0 || !size) return;
+    var pts = p.coords.map(function(c) { return ol.proj.fromLonLat([c.lng, c.lat]); });
+    var pad = 48;
+    var top = (p.topInset || 0) + pad;
+    // 키보드 등으로 화면이 낮아져도 맞출 자리(80px)는 남긴다.
+    var bottom = Math.max(0, Math.min((p.bottomInset || 0) + pad, size[1] - top - 80));
+    userInteracted = false;
+    map.getView().fit(ol.extent.boundingExtent(pts), {
+      padding: p.isRegion ? [0, 0, 0, 0] : [top, pad, bottom, pad],
+      duration: 400,
+      maxZoom: 17,
+    });
+  };
+
   // 기존 호출자(예: iframe-in-web 의 postMessage type:setData) 호환 유지.
   window.__setData = function(payload) {
     var data = (typeof payload === 'string') ? JSON.parse(payload) : payload;
@@ -258,6 +278,7 @@ export const buildPublicRestaurantsMapHtml = (
     else if (msg.type === 'setSelected') window.__setSelected(msg.id);
     else if (msg.type === 'setMode') window.__setMode(msg.mode);
     else if (msg.type === 'flyTo') window.__flyTo(msg);
+    else if (msg.type === 'fitTo') window.__fitTo(msg);
   });
 
   post({ type: 'ready' });

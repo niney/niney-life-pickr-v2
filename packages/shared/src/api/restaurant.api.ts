@@ -89,6 +89,7 @@ export const restaurantApi = {
   publicList: (query: Partial<RestaurantPublicListQueryType> = {}) => {
     const params = new URLSearchParams();
     if (query.q) params.set('q', query.q);
+    if (query.q && query.includeMenus) params.set('includeMenus', 'true');
     if (query.category) params.set('category', query.category);
     if (query.bbox) params.set('bbox', query.bbox);
     if (query.sort) params.set('sort', query.sort);

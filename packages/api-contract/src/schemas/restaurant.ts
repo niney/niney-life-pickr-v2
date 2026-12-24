@@ -462,7 +462,13 @@ export type RestaurantRankingResultType = z.infer<typeof RestaurantRankingResult
 //   - 어드민 행은 크롤 진행/요약 진행률 같은 운영 메타가 핵심이고
 //   - 공개 행은 좌표/대표 사진/도로명/AI 요약 점수가 핵심이라 필드 셋이 다르다.
 export const RestaurantPublicListQuery = z.object({
+  // 공백으로 나눈 단어가 모두 가게 이름·카테고리·주소 어딘가에 있으면 결과에 든다("양천구 칼국수").
   q: z.string().trim().min(1).max(120).optional(),
+  // true = q 를 메뉴 이름에서도 찾는다. 가게를 이름으로 고르는 화면(정산·투표·식단)은 결과가 불어나지 않게 기본(false)으로 둔다.
+  includeMenus: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .default(false)
+    .transform((v) => (typeof v === 'string' ? v === 'true' : v)),
   category: z.string().trim().min(1).max(80).optional(),
   // "minLng,minLat,maxLng,maxLat" — 지도 viewport bbox.
   bbox: z

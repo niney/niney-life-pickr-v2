@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, MapPin, RefreshCcw } from 'lucide-react';
-import { ApiError, useMapPublicConfig, type UserLocationStatus } from '@repo/shared';
+import {
+  ApiError,
+  useMapPublicConfig,
+  type RestaurantMapFit,
+  type UserLocationStatus,
+} from '@repo/shared';
 import type { RestaurantPublicListItemType } from '@repo/api-contract';
 import { formatBbox, resolveRestaurantCategoryKey } from '@repo/utils';
 import { Button } from '~/components/ui/button';
@@ -24,6 +29,10 @@ interface Props {
   // 때마다 flyTo — 첫 진입의 자동 도착과 "내 위치" 버튼의 수동 재요청 양쪽
   // 다 처리. 사용자가 패닝한 후엔 호출자가 새 좌표를 안 주는 한 그대로 둔다.
   focusCoord?: { lat: number; lng: number } | null;
+  // 이 좌표들이 다 보이게 맞춘다(useRestaurantMapFit) — 참조가 바뀔 때마다 한 번.
+  fit?: RestaurantMapFit | null;
+  // 지도 아래쪽을 덮는 높이(px, 모바일 목록 시트) — 맞출 때 그만큼 비워 둔다.
+  fitBottomInset?: number;
   // "내 위치" 버튼 표시/상태/콜백. null/undefined 면 버튼 자체 숨김.
   locationStatus?: UserLocationStatus;
   onRequestLocation?: () => void;
@@ -38,6 +47,8 @@ export const PublicRestaurantsMap = ({
   zoomFocus,
   appliedBbox,
   focusCoord,
+  fit,
+  fitBottomInset = 0,
   locationStatus,
   onRequestLocation,
   onSelectMarker,
@@ -76,12 +87,19 @@ export const PublicRestaurantsMap = ({
 
   // 선택된 마커가 화면 밖이면 부드럽게 가운데로 이동. 식당 선택(카드/마커 클릭)
   // 으로만 트리거 — 단순 호버로는 패닝하지 않는다. 이건 사용자 인터랙션이 아니라
-  // 시스템 동작 — onViewportChangeEnd 안 발사.
+  // 시스템 동작 — onViewportChangeEnd 안 발사. 선택 하나에 한 번만 — items 는 선택보다 늦게 올 수 있어
+  // deps 에 있지만, "더 보기"·재검색으로 목록만 바뀔 때 사용자가 옮긴 지도를 끌어오지 않는다.
+  const flownPlaceIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedPlaceId) return;
+    if (!selectedPlaceId) {
+      flownPlaceIdRef.current = null;
+      return;
+    }
+    if (flownPlaceIdRef.current === selectedPlaceId || !handleRef.current) return;
     const target = items.find((it) => it.placeId === selectedPlaceId);
     if (!target || target.latitude === null || target.longitude === null) return;
-    handleRef.current?.flyTo(target.latitude, target.longitude);
+    flownPlaceIdRef.current = selectedPlaceId;
+    handleRef.current.flyTo(target.latitude, target.longitude);
   }, [selectedPlaceId, items]);
 
   // 더블클릭 = 해당 식당으로 확대. zoomFocus 참조가 바뀔 때마다 flyToZoomIn —
@@ -101,6 +119,24 @@ export const PublicRestaurantsMap = ({
     if (!focusCoord || !apiKey) return;
     handleRef.current?.flyTo(focusCoord.lat, focusCoord.lng);
   }, [focusCoord, apiKey]);
+
+  // 검색 결과(또는 둘러보던 지역)에 맞추기. 여백은 최신 값만 읽는다 — 시트를 끌 때마다 다시 맞추지 않게.
+  const fitBottomInsetRef = useRef(fitBottomInset);
+  useEffect(() => {
+    fitBottomInsetRef.current = fitBottomInset;
+  });
+  useEffect(() => {
+    if (!fit || !apiKey) return;
+    // 맞추기 전에 옮겨 둔 영역은 이제 화면에 없다 — 그 영역을 가리키는 "이 지역에서 재검색" 을 걷는다.
+    setPendingViewport(null);
+    // 다음 프레임에 맞춘다 — 지도와 결과가 함께 처음 뜰 때(?q= 진입) 지도 크기(헤더 높이)가 정해진 뒤여야 하고,
+    // 개발 모드의 StrictMode 는 이 effect 뒤에 지도를 한 번 버리고 새로 만든다.
+    const raf = requestAnimationFrame(() => {
+      if (fit.isRegion) handleRef.current?.fitToCoords(fit.coords, 0);
+      else handleRef.current?.fitToCoords(fit.coords, 48, { bottomInset: fitBottomInsetRef.current });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [fit, apiKey]);
 
   // viewport 변경 콜백 — URL bbox 와 비교, 다르면 재검색 후보로 보관.
   const handleViewportChange = useCallback(

@@ -1,12 +1,9 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { List, MapIcon } from 'lucide-react';
-import type {
-  RestaurantPublicListItemType,
-  RestaurantPublicListQueryType,
-} from '@repo/api-contract';
-import { useRestaurantFavorites, useRestaurantsPublic } from '@repo/shared';
-import { PublicRestaurantList } from '~/components/restaurant/PublicRestaurantList';
+import type { RestaurantPublicListItemType } from '@repo/api-contract';
+import { useRestaurantFavorites, useRestaurantsPublicPages } from '@repo/shared';
+import { isRestaurantSortKey, PublicRestaurantList } from '~/components/restaurant/PublicRestaurantList';
 import { RestaurantDetailWarmup } from '~/components/restaurant/RestaurantDetailWarmup';
 import { toFavoriteItem } from '~/components/restaurant/favoriteSnapshot';
 import { PublicRestaurantsMap } from '~/components/restaurant/PublicRestaurantsMap';
@@ -14,11 +11,6 @@ import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 import { usePanelSide } from '~/stores/panelPrefsStore';
 import { useDebounced } from '~/lib/useDebounced';
-
-type SortKey = NonNullable<RestaurantPublicListQueryType['sort']>;
-const VALID_SORTS: SortKey[] = ['recent', 'satisfaction', 'positive', 'rating'];
-const isSortKey = (s: string | null): s is SortKey =>
-  s !== null && (VALID_SORTS as string[]).includes(s);
 
 type MobileView = 'list' | 'map';
 
@@ -37,10 +29,10 @@ export const RestaurantsPage = () => {
   const q = searchParams.get('q') ?? '';
   // 입력은 q(URL)로 즉시 반영하되 리스트 쿼리엔 디바운스된 값을 넘겨, 타이핑마다
   // limit=80 리스트 API 를 재요청하지 않게 한다(입력 반응성은 그대로).
-  const debouncedQ = useDebounced(q, 300);
+  const debouncedQ = useDebounced(q.trim(), 300);
   const category = searchParams.get('category');
   const sortRaw = searchParams.get('sort');
-  const sort: SortKey = isSortKey(sortRaw) ? sortRaw : 'recent';
+  const sort = isRestaurantSortKey(sortRaw) ? sortRaw : 'recent';
   const bbox = searchParams.get('bbox');
 
   // 상세 활성 여부는 nested route path 로 판단 (URL 의 단일 source-of-truth).
@@ -70,8 +62,9 @@ export const RestaurantsPage = () => {
     [setSearchParams],
   );
 
-  const list = useRestaurantsPublic({
+  const list = useRestaurantsPublicPages({
     q: debouncedQ || undefined,
+    includeMenus: debouncedQ !== '',
     category: category ?? undefined,
     sort,
     bbox: bbox ?? undefined,
@@ -137,6 +130,7 @@ export const RestaurantsPage = () => {
           <PublicRestaurantList
             items={items}
             total={total}
+            areaLimited={bbox !== null}
             isLoading={list.isLoading}
             isError={list.isError}
             q={q}
@@ -148,6 +142,10 @@ export const RestaurantsPage = () => {
             onChangeSort={(next) => setParam('sort', next === 'recent' ? null : next)}
             onSelectItem={handleSelectItem}
             onZoomItem={handleZoomItem}
+            onLoadMore={
+              list.hasNextPage && !list.isPlaceholderData ? () => void list.fetchNextPage() : undefined
+            }
+            isLoadingMore={list.isFetchingNextPage}
             panelSide={panelSide}
             onTogglePanelSide={togglePanelSide}
             isFavorite={favorites.isFavorite}

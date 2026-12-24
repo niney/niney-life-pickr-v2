@@ -885,6 +885,7 @@ describe('Public restaurant routes', () => {
       imageUrls: string[];
       rating: number | null;
       firstCrawledAt: Date;
+      menus: string[];
     }> = {},
   ): Promise<{ id: string; placeId: string }> => {
     const placeId = `${PUB_PREFIX}${Date.now().toString(36)}-${Math.random()
@@ -903,7 +904,13 @@ describe('Public restaurant routes', () => {
       imageUrls: overrides.imageUrls ?? [],
       rating: overrides.rating ?? null,
       reviewCount: null,
-      menus: [],
+      menus: (overrides.menus ?? []).map((name) => ({
+        name,
+        price: null,
+        description: null,
+        recommend: null,
+        imageUrls: [],
+      })),
       reviewStats: null,
       blogReviews: [],
       rawSourceUrl: 'https://m.place.naver.com/restaurant/x',
@@ -1043,6 +1050,51 @@ describe('Public restaurant routes', () => {
     expect(idsByName).not.toContain(b.placeId);
     expect(idsByCat).toContain(b.placeId);
     expect(idsByCat).not.toContain(a.placeId);
+  });
+
+  it('GET /restaurants/public — includeMenus 를 켜야 메뉴 이름으로도 찾고, 이름이 맞는 가게가 먼저 온다', async () => {
+    const byMenu = await seedRestaurant({
+      name: '메뉴로만맞는집',
+      menus: ['검색용별난국수', '만두'],
+      firstCrawledAt: new Date(2026, 5, 1),
+    });
+    const byName = await seedRestaurant({ name: '별난국수', firstCrawledAt: new Date(2025, 0, 1) });
+    const ids = async (extra: string) => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/v1/restaurants/public?q=${encodeURIComponent('별난국수')}${extra}`,
+      });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { items: Array<{ placeId: string }>; total: number };
+      expect(body.total).toBe(body.items.length);
+      return body.items.map((i) => i.placeId);
+    };
+    expect(await ids('')).toEqual([byName.placeId]);
+    expect(await ids('&includeMenus=false')).toEqual([byName.placeId]);
+    expect(await ids('&includeMenus=true')).toEqual([byName.placeId, byMenu.placeId]);
+  });
+
+  it('GET /restaurants/public — 고른 정렬(별점)은 검색 순위와 섞지 않는다', async () => {
+    const byName = await seedRestaurant({ name: '별난국수', rating: 3.1 });
+    const byMenu = await seedRestaurant({ name: '메뉴로만맞는집', menus: ['별난국수'], rating: 4.9 });
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/restaurants/public?q=${encodeURIComponent('별난국수')}&includeMenus=true&sort=rating`,
+    });
+    const ids = (res.json() as { items: Array<{ placeId: string }> }).items.map((i) => i.placeId);
+    expect(ids).toEqual([byMenu.placeId, byName.placeId]);
+  });
+
+  it('GET /restaurants/public — 지역명과 이름을 함께 넣어도 찾는다', async () => {
+    const hit = await seedRestaurant({ name: '별난국수', address: '서울 양천구 목동', roadAddress: '서울 양천구 목동로 1' });
+    const other = await seedRestaurant({ name: '별난국수 강남점' });
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/restaurants/public?q=${encodeURIComponent('양천구 별난국수')}`,
+    });
+    const ids = (res.json() as { items: Array<{ placeId: string }> }).items.map((i) => i.placeId);
+    expect(ids).toContain(hit.placeId);
+    expect(ids).not.toContain(other.placeId);
   });
 
   it('GET /restaurants/public — sort=recent orders by firstCrawledAt desc', async () => {

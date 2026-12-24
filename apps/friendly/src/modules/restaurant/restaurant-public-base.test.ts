@@ -163,6 +163,42 @@ describe('restaurant-public-base', () => {
     expect(item(broken.id)).toMatchObject({ latitude: null, longitude: null, roadAddress: null, thumbnailUrl: null });
   });
 
+  it('메뉴 이름은 등록 메뉴·메뉴 묶음·메뉴판 사진에서 모으고, 네이버에 없으면 형제 출처를 쓴다', async () => {
+    const naver = await seed({
+      snapshotJson: JSON.stringify({
+        menus: [{ name: '물냉면' }, 'x', null, { price: '1' }],
+        menuGroups: [{ name: '식사', menus: [{ name: '물냉면' }, { name: '갈비탕' }] }, 'x'],
+        menuBoardMenus: [
+          { name: '사진메뉴', origin: 'menu-board' },
+          { name: '등록과 같은 메뉴', origin: 'registered' },
+        ],
+      }),
+    });
+    await seed({
+      source: 'diningcode',
+      canonicalId: naver.canonicalId,
+      snapshotJson: JSON.stringify({ menus: [{ name: '형제메뉴' }] }),
+    });
+    const noMenu = await seed({ snapshotJson: JSON.stringify({ menus: [] }) });
+    await seed({
+      source: 'tabling',
+      canonicalId: noMenu.canonicalId,
+      snapshotJson: JSON.stringify({ menuCategories: [{ name: '메인', menus: [{ name: '테이블링메뉴' }] }] }),
+    });
+    const broken = await seed({ snapshotJson: '{not json' });
+
+    const base = await getPublicRestaurantBase(prisma);
+    const menus = (id: string) =>
+      base.rows
+        .find((r) => r.id === id)!
+        .search.menu.text.split('\n')
+        .filter(Boolean)
+        .sort();
+    expect(menus(naver.id)).toEqual(['갈비탕', '물냉면', '사진메뉴']);
+    expect(menus(noMenu.id)).toEqual(['테이블링메뉴']);
+    expect(menus(broken.id)).toEqual([]);
+  });
+
   it('정수 좌표(JSON 127) 행이 실수 좌표 행보다 앞에 와도 읽힌다 — Prisma 열 타입 추론 회귀', async () => {
     const floaty = await seed({ snapshotJson: JSON.stringify({ latitude: 37.5, longitude: 126.9 }) });
     // 베이스는 최근 수집순이라 나중에 만든 정수 좌표 행이 먼저 온다.

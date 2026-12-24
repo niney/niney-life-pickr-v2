@@ -6,9 +6,10 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   useAnimatedStyle,
@@ -20,7 +21,7 @@ import BottomSheet, {
   BottomSheetFlatList,
   type BottomSheetBackgroundProps,
 } from '@gorhom/bottom-sheet';
-import { useRestaurantsPublic, useTheme } from '@repo/shared';
+import { useRestaurantMapFit, useRestaurantsPublic, useTheme } from '@repo/shared';
 import { computeBboxAround, isInKorea } from '@repo/utils';
 import type {
   RestaurantPublicListItemType,
@@ -51,6 +52,8 @@ const formatBbox = (b: {
 }): string =>
   // PublicRestaurantsWebMap 의 formatBbox 와 동일 — 소수점 5자리.
   [b.minLng, b.minLat, b.maxLng, b.maxLat].map((n) => n.toFixed(5)).join(',');
+// 응답 전의 고정 빈 배열.
+const NO_ITEMS: RestaurantPublicListItemType[] = [];
 // gorhom 의 % snap 은 (screenH - topInset) 기준 — '100%' 는 topInset 바로
 // 아래까지 차서 헤더 sticky 와 시트가 맞붙는다.
 const SNAP_POINTS = ['20%', '50%', '100%'];
@@ -70,10 +73,19 @@ export default function RestaurantsScreen() {
 
   // 다른 화면에서 검색어를 넘겨 열 수 있다(식단 추천의 "파는 곳 찾기" → ?q=김치찌개).
   const params = useLocalSearchParams<{ q?: string }>();
-  const [q, setQ] = useState(() => (typeof params.q === 'string' ? params.q : ''));
+  const navigation = useNavigation();
+  const incomingQ = typeof params.q === 'string' ? params.q : '';
+  const [q, setQ] = useState(incomingQ);
   const [category, setCategory] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>('recent');
+  // bbox 는 "둘러보는 지역" 이다. 첫 진입에 내 주변으로 자동으로 들어가므로 검색어에까지 걸면 찾는 가게가
+  // 말없이 빠진다 — 검색어가 있으면 bbox 를 빼고 전체에서 찾고, 사용자가 검색 중에 직접 지역을 고른 경우
+  // (이 지역에서 재검색·내 위치 → inArea)에만 그 안으로 좁힌다. 검색어를 바꾸면 다시 전체다(웹과 같은 규칙).
   const [bbox, setBbox] = useState<string | null>(null);
+  const [inArea, setInArea] = useState(false);
+  const searchQ = q.trim();
+  const searchingAll = searchQ !== '' && !inArea;
+  const appliedBbox = searchingAll ? null : bbox;
   const [offset, setOffset] = useState(0);
   const [items, setItems] = useState<RestaurantPublicListItemType[]>([]);
 
@@ -148,6 +160,7 @@ export default function RestaurantsScreen() {
       // 사용자 위치로 fly + 그 주변 ±1.5km 로 bbox 강제 적용 (사용자 명시 의도).
       setFocusCoord({ lat: userLoc.coords.lat, lng: userLoc.coords.lng });
       setBbox(formatBbox(computeBboxAround(userLoc.coords, INITIAL_NEARBY_KM)));
+      setInArea(true);
       setOffset(0);
     } else {
       // 권한 거부/한국 밖이면 시각적으로 서울 폴백만 — 사용자가 보고 있던 검색
@@ -190,10 +203,11 @@ export default function RestaurantsScreen() {
   const listSnapBeforeDetailRef = useRef(1);
 
   const query = useRestaurantsPublic({
-    q: q || undefined,
+    q: searchQ || undefined,
+    includeMenus: searchQ !== '',
     category: category ?? undefined,
     sort,
-    bbox: bbox ?? undefined,
+    bbox: appliedBbox ?? undefined,
     limit: PAGE_SIZE,
     offset,
   });
@@ -209,6 +223,15 @@ export default function RestaurantsScreen() {
     });
   }, [query.data, offset]);
 
+  // 전체에서 찾은 결과는 보던 지역 밖에 있을 수 있어 지도를 결과에 맞추고, 검색어를 지우면 둘러보던 지역으로
+  // 돌아간다. items 는 이전 결과가 잠시 남으므로 이번 조회의 첫 페이지를 쓴다.
+  const mapFit = useRestaurantMapFit({
+    searchKey: searchingAll ? `${searchQ}|${category ?? ''}` : null,
+    ready: offset === 0 && query.data !== undefined && !query.isPlaceholderData,
+    items: query.data?.items ?? NO_ITEMS,
+    returnBbox: searchQ === '' ? bbox : null,
+  });
+
   const total = query.data?.total ?? 0;
   const hasMore = items.length < total;
 
@@ -223,9 +246,11 @@ export default function RestaurantsScreen() {
     (next: string) => {
       if (next === q) return;
       setQ(next);
+      // 검색어가 실제로 달라질 때만 범위를 푼다(뒤에 붙은 공백만으로는 안 푼다).
+      if (next.trim() !== searchQ) setInArea(false);
       reset();
     },
-    [q, reset],
+    [q, searchQ, reset],
   );
 
   const handleChangeCategory = useCallback(
@@ -288,6 +313,18 @@ export default function RestaurantsScreen() {
     listSheetRef.current?.snapToIndex(listSnapBeforeDetailRef.current);
   }, [detailOpenSV]);
 
+  // 탭이 이미 떠 있을 때 넘어온 검색어(링크 lifepickr://restaurants?q=…) — 화면이 다시 마운트되지 않아 위의 초기값으로는
+  // 안 들어온다. 넘어온 말로 처음부터 찾게 카테고리·범위·열린 상세를 풀고, 쓴 q 는 지운다(같은 말이 다시 와도 받게).
+  useEffect(() => {
+    if (incomingQ === '') return;
+    setQ(incomingQ);
+    setCategory(null);
+    setInArea(false);
+    setOffset(0);
+    if (placeId) closeDetail();
+    navigation.setParams({ q: undefined } as never);
+  }, [incomingQ, navigation, placeId, closeDetail]);
+
   // 뒤로가기 — close() 애니메이션 스킵하고 setPlaceId(null) 로 시트를 즉시
   // unmount. 빠른 복귀 UX.
   const handleBack = closeDetail;
@@ -307,15 +344,18 @@ export default function RestaurantsScreen() {
   const handleResearchInArea = useCallback(
     (next: string) => {
       setBbox(next);
+      setInArea(true);
       reset();
     },
     [reset],
   );
 
+  // 검색 중이면 좁힌 것만 푼다 — bbox 는 검색을 지웠을 때 돌아갈 지역으로 남긴다.
   const handleClearArea = useCallback(() => {
-    setBbox(null);
+    if (searchQ === '') setBbox(null);
+    else setInArea(false);
     reset();
-  }, [reset]);
+  }, [searchQ, reset]);
 
   const isInitialLoading = query.isLoading && items.length === 0;
   const isErrorEmpty = query.isError && items.length === 0;
@@ -328,6 +368,9 @@ export default function RestaurantsScreen() {
   const detailTopInset = insets.top;
   // 지도 floating 버튼은 검색 카드 아래에 위치 — 검색 카드는 항상 floating.
   const mapTopInset = insets.top + searchCardH + 8;
+  // 목록 시트가 half(50%)일 때 가리는 높이 — 지도를 결과에 맞출 때 그 위에 들어오게 한다.
+  const { height: windowH } = useWindowDimensions();
+  const fitBottomInset = (windowH - listTopInset) / 2;
 
   const handleMeasureSearch = useCallback(
     (h: number) => setSearchCardH((prev) => (prev === h ? prev : h)),
@@ -357,10 +400,12 @@ export default function RestaurantsScreen() {
       <PublicRestaurantsWebMap
         items={items}
         selectedPlaceId={placeId}
-        appliedBbox={bbox}
+        appliedBbox={appliedBbox}
         topInset={mapTopInset}
         initialCenter={initialCenter}
         focusCoord={focusCoord}
+        fit={mapFit}
+        fitBottomInset={fitBottomInset}
         locationStatus={userLoc.status}
         onRequestLocation={handleRequestLocation}
         onSelectMarker={handleSelect}
@@ -492,6 +537,7 @@ export default function RestaurantsScreen() {
         category={category}
         sort={sort}
         total={total}
+        areaLimited={appliedBbox !== null}
         onChangeQ={handleChangeQ}
         onChangeCategory={handleChangeCategory}
         onChangeSort={handleChangeSort}

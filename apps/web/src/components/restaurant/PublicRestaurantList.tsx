@@ -4,6 +4,7 @@ import type {
   RestaurantPublicListItemType,
   RestaurantPublicListQueryType,
 } from '@repo/api-contract';
+import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { cn } from '~/lib/utils';
 import type { PanelSide } from '~/stores/panelPrefsStore';
@@ -21,6 +22,10 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: 'tourScore', label: '여행자 만족순' },
 ];
 
+// URL 의 sort 값 검사 — 고를 수 있는 정렬과 어긋나지 않게 위 목록에서 바로 만든다.
+export const isRestaurantSortKey = (s: string | null): s is SortKey =>
+  s !== null && SORT_OPTIONS.some((o) => o.value === s);
+
 // 정적 카테고리 칩. 백엔드는 category contains 매칭이라 정확한 일치까진 강요
 // 안 함 — 한식/일식 같은 일반 단어가 식당 카테고리 텍스트에 포함되면 잡힌다.
 // 홈 "오늘 뭐 먹지?" 픽 섹션도 같은 칩을 쓴다 — 목록과 픽의 카테고리 어휘 단일 소스.
@@ -35,6 +40,8 @@ export const CATEGORY_CHIPS = ['한식', '일식', '중식', '카페', '디저�
 export interface PublicRestaurantListHeaderProps {
   q: string;
   total: number;
+  // 지도 영역 안에서만 찾은 결과인지 — 전국 결과와 헷갈리지 않게 개수 앞에 범위를 적는다.
+  areaLimited: boolean;
   category: string | null;
   sort: SortKey;
   onChangeQ(next: string): void;
@@ -49,6 +56,7 @@ export interface PublicRestaurantListHeaderProps {
 export const PublicRestaurantListHeader = ({
   q,
   total,
+  areaLimited,
   category,
   sort,
   onChangeQ,
@@ -144,7 +152,9 @@ export const PublicRestaurantListHeader = ({
       </div>
 
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span className="tabular-nums">총 {total}곳</span>
+        <span className="tabular-nums">
+          {areaLimited ? '이 지역' : '전체'} {total}곳
+        </span>
         <label className="inline-flex items-center gap-1.5">
           정렬
           <select
@@ -176,6 +186,9 @@ export interface PublicRestaurantListBodyProps {
   selectedPlaceId: string | null;
   onSelectItem(placeId: string): void;
   onZoomItem(placeId: string): void;
+  // 다음 페이지가 있을 때만 넘긴다 — 목록 끝에 "더 보기" 버튼이 생긴다.
+  onLoadMore?(): void;
+  isLoadingMore?: boolean;
   // 즐겨찾기 — 페이지가 소유한 useRestaurantFavorites 파생. 미지정 시 별 미렌더.
   isFavorite?(placeId: string): boolean;
   onToggleFavorite?(item: RestaurantPublicListItemType): void;
@@ -188,6 +201,8 @@ export const PublicRestaurantListBody = ({
   selectedPlaceId,
   onSelectItem,
   onZoomItem,
+  onLoadMore,
+  isLoadingMore = false,
   isFavorite,
   onToggleFavorite,
 }: PublicRestaurantListBodyProps) => {
@@ -213,22 +228,36 @@ export const PublicRestaurantListBody = ({
     );
   }
   return (
-    <ul className="flex flex-col gap-2" data-testid="public-restaurant-list">
-      {items.map((item) => (
-        <li key={item.placeId}>
-          {/* 인라인 클로저 없이 안정 콜백을 그대로 전달 — 카드 memo 가 동작하도록.
-              placeId 바인딩은 카드 내부에서 item.placeId 로 처리. */}
-          <PublicRestaurantCard
-            item={item}
-            selected={item.placeId === selectedPlaceId}
-            onSelect={onSelectItem}
-            onZoom={onZoomItem}
-            favoriteActive={isFavorite?.(item.placeId) ?? false}
-            onToggleFavorite={onToggleFavorite}
-          />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="flex flex-col gap-2" data-testid="public-restaurant-list">
+        {items.map((item) => (
+          <li key={item.placeId}>
+            {/* 인라인 클로저 없이 안정 콜백을 그대로 전달 — 카드 memo 가 동작하도록.
+                placeId 바인딩은 카드 내부에서 item.placeId 로 처리. */}
+            <PublicRestaurantCard
+              item={item}
+              selected={item.placeId === selectedPlaceId}
+              onSelect={onSelectItem}
+              onZoom={onZoomItem}
+              favoriteActive={isFavorite?.(item.placeId) ?? false}
+              onToggleFavorite={onToggleFavorite}
+            />
+          </li>
+        ))}
+      </ul>
+      {onLoadMore && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3 w-full"
+          onClick={onLoadMore}
+          disabled={isLoadingMore}
+        >
+          {isLoadingMore && <Loader2 className="mr-2 size-4 animate-spin" />}더 보기
+        </Button>
+      )}
+    </>
   );
 };
 
@@ -240,6 +269,7 @@ export const PublicRestaurantListBody = ({
 interface Props {
   items: RestaurantPublicListItemType[];
   total: number;
+  areaLimited: boolean;
   isLoading: boolean;
   isError: boolean;
   q: string;
@@ -253,6 +283,8 @@ interface Props {
   onZoomItem(placeId: string): void;
   panelSide: PanelSide;
   onTogglePanelSide(): void;
+  onLoadMore?(): void;
+  isLoadingMore?: boolean;
   // 즐겨찾기 — Body 로 pass-through. 미지정 시 별 미렌더 (기존 사용처 무변경).
   isFavorite?(placeId: string): boolean;
   onToggleFavorite?(item: RestaurantPublicListItemType): void;
@@ -261,6 +293,7 @@ interface Props {
 export const PublicRestaurantList = ({
   items,
   total,
+  areaLimited,
   isLoading,
   isError,
   q,
@@ -274,6 +307,8 @@ export const PublicRestaurantList = ({
   onZoomItem,
   panelSide,
   onTogglePanelSide,
+  onLoadMore,
+  isLoadingMore,
   isFavorite,
   onToggleFavorite,
 }: Props) => {
@@ -286,6 +321,7 @@ export const PublicRestaurantList = ({
         <PublicRestaurantListHeader
           q={q}
           total={total}
+          areaLimited={areaLimited}
           category={category}
           sort={sort}
           onChangeQ={onChangeQ}
@@ -304,6 +340,8 @@ export const PublicRestaurantList = ({
           selectedPlaceId={selectedPlaceId}
           onSelectItem={onSelectItem}
           onZoomItem={onZoomItem}
+          onLoadMore={onLoadMore}
+          isLoadingMore={isLoadingMore}
           isFavorite={isFavorite}
           onToggleFavorite={onToggleFavorite}
         />

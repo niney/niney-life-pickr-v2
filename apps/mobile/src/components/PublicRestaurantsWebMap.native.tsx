@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { ApiError, useMapPublicConfig, useTheme } from '@repo/shared';
+import { ApiError, useMapPublicConfig, useTheme, type RestaurantMapFit } from '@repo/shared';
 import type { RestaurantPublicListItemType } from '@repo/api-contract';
 import {
   formatBbox,
@@ -53,6 +53,10 @@ interface Props {
   // 외부에서 주입하는 중심 좌표(예: 사용자 geolocation 재요청 결과). 참조가
   // 새로워질 때마다 flyTo. null/undefined 면 무시.
   focusCoord?: { lat: number; lng: number } | null;
+  // 이 좌표들이 다 보이게 맞춘다(useRestaurantMapFit) — 참조가 바뀔 때마다 한 번.
+  fit?: RestaurantMapFit | null;
+  // 지도 아래쪽을 덮는 높이(px, 목록 시트) — 맞출 때 그만큼 비워 둔다. 위쪽은 topInset 을 쓴다.
+  fitBottomInset?: number;
   // "내 위치" 버튼 표시/상태/콜백. undefined 면 버튼 자체 숨김.
   // onRequestLocation 은 결과를 Promise 로 반환 — denied/unavailable 상태에서
   // 클릭 시 silent refetch 결과로 분기하려면 await 가능해야 한다.
@@ -74,6 +78,8 @@ export const PublicRestaurantsWebMap = ({
   topInset = 0,
   initialCenter,
   focusCoord,
+  fit,
+  fitBottomInset = 0,
   locationStatus,
   onRequestLocation,
   onSelectMarker,
@@ -173,6 +179,19 @@ export const PublicRestaurantsWebMap = ({
     const payload = JSON.stringify({ lat: focusCoord.lat, lng: focusCoord.lng });
     webRef.current.injectJavaScript(`window.__flyTo(${payload}); true;`);
   }, [ready, focusCoord]);
+
+  // 검색 결과(또는 둘러보던 지역)에 맞추기. 여백은 최신 값만 읽는다 — 높이가 바뀔 때마다 다시 맞추지 않게.
+  const fitInsetsRef = useRef({ topInset, bottomInset: fitBottomInset });
+  useEffect(() => {
+    fitInsetsRef.current = { topInset, bottomInset: fitBottomInset };
+  });
+  useEffect(() => {
+    if (!ready || !webRef.current || !fit) return;
+    // 맞추기 전에 옮겨 둔 영역은 이제 화면에 없다 — 그 영역을 가리키는 "이 지역에서 재검색" 을 걷는다.
+    setPendingBbox(null);
+    const payload = JSON.stringify({ ...fit, ...fitInsetsRef.current });
+    webRef.current.injectJavaScript(`window.__fitTo(${payload}); true;`);
+  }, [ready, fit]);
 
   const onMessage = useCallback(
     (e: WebViewMessageEvent) => {

@@ -200,7 +200,7 @@
 
 | 메서드 | 경로 | 인증 | 한도 | 입력 | 설명 |
 |---|---|---|---|---|---|
-| GET | `/api/v1/restaurants/public` | 공개 |  | `q`, `category`, `bbox`, `sort`, `limit`, `offset` | 공개 맛집 목록 — 검색어·카테고리·지도 bbox 필터, 좌표·대표 사진·AI 통계 포함 |
+| GET | `/api/v1/restaurants/public` | 공개 |  | `q`, `includeMenus`, `category`, `bbox`, `sort`, `limit`, `offset` | 공개 맛집 목록 — 검색어·카테고리·지도 bbox 필터, 좌표·대표 사진·AI 통계 포함 |
 | POST | `/api/v1/restaurants/public/smart-pick` | 공개 | 60/분 | body | 맛집 가중 랜덤 픽("오늘 뭐 먹지?") — AI 분석·여행자 점수 가중, 후보 없으면 picked null |
 | GET | `/api/v1/restaurants/public/:placeId` | 공개 |  |  | 공개 맛집 상세 — 네이버·다이닝코드·테이블링 병합 정보 + 리뷰 첫 10건 |
 | GET | `/api/v1/restaurants/public/:placeId/category-tree` | 공개 |  |  | 맛집 언급 메뉴의 카테고리 트리 — 전역 메뉴 분류 전이면 빈 배열 |

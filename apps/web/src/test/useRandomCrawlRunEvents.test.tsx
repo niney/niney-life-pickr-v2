@@ -42,7 +42,7 @@ const KEYS = {
   runs: ['random-crawl', 'runs'],
   config: ['random-crawl', 'config'],
   adminList: ['restaurant', 'list', '', 25, 0, 'recent'],
-  publicList: ['restaurant', 'public', 'list', '', '', '', 'recent', 200, 0],
+  publicList: ['restaurant', 'public', 'list', '', '', '', 'recent', 200, 0, false],
   detail: ['restaurant', 'P1'],
   regions: ['random-crawl', 'regions'],
 } as const;

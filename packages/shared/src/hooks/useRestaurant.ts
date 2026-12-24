@@ -4,6 +4,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query';
 import type {
@@ -97,25 +98,30 @@ const patchSummaryInListCaches = (
   // 정상 fetch 로 합산값 갱신). Naver 이벤트만 안전하게 라이브 갱신한다.
   if (targetPlaceId === null) return;
   const placeId = targetPlaceId;
-  qc.setQueriesData<RestaurantPublicListResultType | undefined>(
-    { queryKey: ['restaurant', 'public', 'list'] },
-    (prevCache) => {
-      if (!prevCache) return prevCache;
-      const items = prevCache.items.map((item) =>
-        item.placeId === placeId
-          ? {
-              ...item,
-              totalReviews: Math.max(0, item.totalReviews + dTotal),
-              summaryPending: Math.max(0, item.summaryPending + dPending),
-              summaryRunning: Math.max(0, item.summaryRunning + dRunning),
-              summaryDone: Math.max(0, item.summaryDone + dDone),
-              summaryFailed: Math.max(0, item.summaryFailed + dFailed),
-            }
-          : item,
-      );
-      return { ...prevCache, items };
-    },
-  );
+  const patchPage = (page: RestaurantPublicListResultType): RestaurantPublicListResultType => ({
+    ...page,
+    items: page.items.map((item) =>
+      item.placeId === placeId
+        ? {
+            ...item,
+            totalReviews: Math.max(0, item.totalReviews + dTotal),
+            summaryPending: Math.max(0, item.summaryPending + dPending),
+            summaryRunning: Math.max(0, item.summaryRunning + dRunning),
+            summaryDone: Math.max(0, item.summaryDone + dDone),
+            summaryFailed: Math.max(0, item.summaryFailed + dFailed),
+          }
+        : item,
+    ),
+  });
+  // 같은 prefix 아래에 한 번에 받는 목록(useRestaurantsPublic)과 이어 받는 목록(useRestaurantsPublicPages)이
+  // 함께 있다 — 모양이 달라 나눠 고친다.
+  qc.setQueriesData<
+    RestaurantPublicListResultType | InfiniteData<RestaurantPublicListResultType> | undefined
+  >({ queryKey: ['restaurant', 'public', 'list'] }, (prevCache) => {
+    if (!prevCache) return prevCache;
+    if ('pages' in prevCache) return { ...prevCache, pages: prevCache.pages.map(patchPage) };
+    return patchPage(prevCache);
+  });
 };
 
 // Crawled-restaurant list. Query is mostly static — invalidate from the
@@ -194,6 +200,7 @@ export const useRestaurantsPublic = (
       query.sort ?? 'recent',
       query.limit ?? 60,
       query.offset ?? 0,
+      query.includeMenus ?? false,
     ],
     queryFn: () => restaurantApi.publicList(query),
     enabled: options.enabled ?? true,
@@ -201,6 +208,103 @@ export const useRestaurantsPublic = (
     staleTime: 30_000,
     refetchOnMount: options.alwaysRefetchOnMount ? 'always' : true,
   });
+
+// 이어 받은 페이지를 목록 하나로 편다. 받는 사이 목록이 바뀌면 같은 가게가 두 페이지에 걸릴 수 있어 걸러 낸다.
+// 모듈 함수라 참조가 고정이고, 데이터가 그대로면 react-query 가 결과를 재사용한다(카드 memo 유지).
+const flattenPublicPages = (
+  data: InfiniteData<RestaurantPublicListResultType, number>,
+): RestaurantPublicListResultType => {
+  const byId = new Map<string, RestaurantPublicListResultType['items'][number]>();
+  for (const page of data.pages) {
+    for (const item of page.items) if (!byId.has(item.placeId)) byId.set(item.placeId, item);
+  }
+  return { items: [...byId.values()], total: data.pages[data.pages.length - 1]?.total ?? 0 };
+};
+
+// useRestaurantsPublic 과 같은 목록을 limit 씩 이어 받는다(웹 맛집 화면의 "더 보기"). data 는 펼친
+// { items, total } 이라 한 번에 받는 훅과 똑같이 읽는다.
+export const useRestaurantsPublicPages = (
+  query: Partial<Omit<RestaurantPublicListQueryType, 'offset'>> = {},
+  options: { enabled?: boolean } = {},
+) => {
+  const limit = query.limit ?? 60;
+  return useInfiniteQuery({
+    queryKey: [
+      'restaurant',
+      'public',
+      'list',
+      'pages',
+      query.q ?? '',
+      query.category ?? '',
+      query.bbox ?? '',
+      query.sort ?? 'recent',
+      limit,
+      query.includeMenus ?? false,
+    ],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => restaurantApi.publicList({ ...query, limit, offset: pageParam }),
+    getNextPageParam: (lastPage, _pages, lastOffset) => {
+      const next = lastOffset + lastPage.items.length;
+      return lastPage.items.length > 0 && next < lastPage.total ? next : undefined;
+    },
+    select: flattenPublicPages,
+    enabled: options.enabled ?? true,
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+  });
+};
+
+export interface RestaurantMapFit {
+  coords: { lat: number; lng: number }[];
+  // coords 가 둘러보던 지도 화면의 두 귀퉁이인지. 그때는 여백 없이 맞춰야 보던 화면 그대로 돌아간다 —
+  // 시트·검색 카드가 가리는 만큼 빼고 맞추면 돌아갈 때마다 멀어진다.
+  isRegion: boolean;
+}
+
+interface RestaurantMapFitState {
+  key: string | null;
+  fit: RestaurantMapFit | null;
+}
+
+const bboxCorners = (bbox: string): { lat: number; lng: number }[] => {
+  const [minLng, minLat, maxLng, maxLat] = bbox.split(',').map(Number) as [number, number, number, number];
+  return [
+    { lat: minLat, lng: minLng },
+    { lat: maxLat, lng: maxLng },
+  ];
+};
+
+// 맛집 지도를 어디에 맞출지(웹·앱 공용). 전체에서 찾은 결과는 보던 지역 밖에 있을 수 있어, 검색 결과가 도착하면
+// 결과가 다 보이게 한 번 맞추고 검색을 지우면 둘러보던 지역으로 되돌린다. 돌려준 객체가 바뀔 때만 지도를 움직이면 된다.
+//   - searchKey: 전체 검색 중이면 그 검색을 가리키는 키, 아니면 null. 같은 키에서는 다시 맞추지 않는다
+//     (정렬을 바꾸거나 더 받아도 사용자가 옮긴 지도를 건드리지 않는다).
+//   - ready: items 가 searchKey 의 결과인지(직전 검색 결과를 보여 주는 동안은 false).
+//   - returnBbox: 검색이 끝났을 때 돌아갈 지역. 지도에서 고른 지역으로 좁힌 경우처럼 움직이면 안 될 때는 null.
+export const useRestaurantMapFit = ({
+  searchKey,
+  ready,
+  items,
+  returnBbox,
+}: {
+  searchKey: string | null;
+  ready: boolean;
+  items: readonly { latitude: number | null; longitude: number | null }[];
+  returnBbox: string | null;
+}): RestaurantMapFit | null => {
+  const [state, setState] = useState<RestaurantMapFitState>({ key: null, fit: null });
+  let next = state;
+  if (searchKey === null) {
+    if (state.key !== null) next = { key: null, fit: returnBbox ? { coords: bboxCorners(returnBbox), isRegion: true } : null };
+  } else if (ready && state.key !== searchKey) {
+    const coords = items.flatMap((it) =>
+      it.latitude !== null && it.longitude !== null ? [{ lat: it.latitude, lng: it.longitude }] : [],
+    );
+    next = { key: searchKey, fit: coords.length > 0 ? { coords, isRegion: false } : null };
+  }
+  // 렌더 중 파생 — effect 로 미루면 새 결과가 옛 지도 위치에 한 번 그려진 뒤 움직인다.
+  if (next !== state) setState(next);
+  return next.fit;
+};
 
 // 공개 식당 상세. placeId 가 null/빈 문자열이면 비활성화 — 패널 닫힘 상태.
 export const useRestaurantPublic = (placeId: string | null) =>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ApiError, useMapPublicConfig, useTheme } from '@repo/shared';
+import { ApiError, useMapPublicConfig, useTheme, type RestaurantMapFit } from '@repo/shared';
 import type { RestaurantPublicListItemType } from '@repo/api-contract';
 import {
   formatBbox,
@@ -35,6 +35,10 @@ interface Props {
   topInset?: number;
   initialCenter: { lat: number; lng: number };
   focusCoord?: { lat: number; lng: number } | null;
+  // 이 좌표들이 다 보이게 맞춘다(useRestaurantMapFit) — 참조가 바뀔 때마다 한 번.
+  fit?: RestaurantMapFit | null;
+  // 지도 아래쪽을 덮는 높이(px, 목록 시트) — 맞출 때 그만큼 비워 둔다. 위쪽은 topInset 을 쓴다.
+  fitBottomInset?: number;
   locationStatus?: UserLocationStatus;
   onRequestLocation?: () => Promise<UserLocationResult>;
   onSelectMarker(placeId: string): void;
@@ -54,6 +58,8 @@ export const PublicRestaurantsWebMap = ({
   topInset = 0,
   initialCenter,
   focusCoord,
+  fit,
+  fitBottomInset = 0,
   locationStatus,
   onRequestLocation,
   onSelectMarker,
@@ -164,6 +170,21 @@ export const PublicRestaurantsWebMap = ({
       '*',
     );
   }, [ready, focusCoord]);
+
+  // 검색 결과(또는 둘러보던 지역)에 맞추기 — 네이티브와 같은 규칙.
+  const fitInsetsRef = useRef({ topInset, bottomInset: fitBottomInset });
+  useEffect(() => {
+    fitInsetsRef.current = { topInset, bottomInset: fitBottomInset };
+  });
+  useEffect(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!ready || !fit || !win) return;
+    setPendingBbox(null);
+    win.postMessage(
+      JSON.stringify({ type: 'fitTo', ...fit, ...fitInsetsRef.current }),
+      '*',
+    );
+  }, [ready, fit]);
 
   // hook 순서 보존을 위해 early return 이전에 선언.
   const handleResearchPress = useCallback(() => {

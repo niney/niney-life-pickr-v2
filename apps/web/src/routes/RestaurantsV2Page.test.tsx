@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
@@ -16,16 +16,31 @@ import { RestaurantsV2Page } from './RestaurantsV2Page';
 //      늦으면 상한(800ms) 뒤 전역 목록으로 폴백, URL 에 bbox 가 있거나 공유 라우트면 즉시
 //   ④ 상세 lazy 청크와 무관하게 페이지가 상세·인사이트 조회를 먼저 건다
 //   ⑤ 식당을 연달아 골라도(경로가 바뀐 뒤에도) 선택 이동이 동작한다
+//   ⑥ 검색어가 있으면 bbox 를 빼고 전체에서(메뉴까지) 찾고 지도를 결과에 맞춘다 — 검색 중에 직접 고른
+//      지역으로만 좁히고, 검색어를 바꾸면 다시 전체, 지우면 둘러보던 지역으로
 // 상세 라우트는 조회를 하지 않는 스텁 — 상세 탭 자체는 이 테스트의 관심사가 아니다.
 
+const mapSpy = vi.hoisted(() => ({
+  fitToCoords: vi.fn(),
+  flyTo: vi.fn(),
+  // 사용자가 지도를 옮긴 것처럼 뷰포트를 알린다.
+  pan: null as ((viewport: unknown) => void) | null,
+}));
 vi.mock('~/components/restaurant/MapCanvas', () => ({
-  MapCanvas: forwardRef(function MockMapCanvas(_props, ref) {
+  MapCanvas: forwardRef(function MockMapCanvas(
+    props: { onViewportChangeEnd?: (viewport: unknown) => void },
+    ref,
+  ) {
     useImperativeHandle(ref, () => ({
-      flyTo: () => {},
+      flyTo: mapSpy.flyTo,
       flyToZoomIn: () => {},
       fitToMarkers: () => {},
-      fitToCoords: () => {},
+      fitToCoords: mapSpy.fitToCoords,
     }));
+    const { onViewportChangeEnd } = props;
+    useEffect(() => {
+      mapSpy.pan = onViewportChangeEnd ?? null;
+    }, [onViewportChangeEnd]);
     return <div data-testid="map-canvas" />;
   }),
 }));
@@ -60,13 +75,16 @@ const listItem = (placeId: string, name: string) => ({
   tour: null,
 });
 
+const defaultList = () => ({ items: [listItem('P1', '서울집'), listItem('P2', '한강집')], total: 2 });
+let listResponse: (url: URL) => { items: ReturnType<typeof listItem>[]; total: number } = defaultList;
+
 const seen = { list: [] as URL[], detail: [] as string[], insights: [] as string[] };
 const useHandlers = () =>
   server.use(
     http.get('/api/v1/settings/map/public', () => HttpResponse.json({ provider: 'vworld', apiKey: 'test-key' })),
     http.get('/api/v1/restaurants/public', ({ request }) => {
       seen.list.push(new URL(request.url));
-      return HttpResponse.json({ items: [listItem('P1', '서울집'), listItem('P2', '한강집')], total: 2 });
+      return HttpResponse.json(listResponse(new URL(request.url)));
     }),
     http.get('/api/v1/restaurants/public/:placeId/insights', ({ params }) => {
       seen.insights.push(String(params.placeId));
@@ -142,6 +160,9 @@ beforeEach(() => {
   seen.list = [];
   seen.detail = [];
   seen.insights = [];
+  listResponse = defaultList;
+  mapSpy.fitToCoords.mockClear();
+  mapSpy.flyTo.mockClear();
   useHandlers();
 });
 
@@ -219,6 +240,137 @@ describe('RestaurantsV2Page (데스크톱)', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('q=abc');
     await waitFor(() => expect(seen.list.some((u) => u.searchParams.get('q') === 'abc')).toBe(true));
     expect(seen.list.map((u) => u.searchParams.get('q'))).toEqual([null, 'abc']);
+  });
+
+  describe('검색 범위', () => {
+    const queries = () =>
+      seen.list.map((u) => [u.searchParams.get('q'), u.searchParams.get('bbox'), u.searchParams.get('includeMenus')]);
+    const type = (value: string) =>
+      fireEvent.change(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), { target: { value } });
+    const fitCalls = () => mapSpy.fitToCoords.mock.calls.map((c) => c[0] as { lat: number; lng: number }[]);
+    const PANNED = { minLng: 129, minLat: 35, maxLng: 129.1, maxLat: 35.1 };
+    const pan = () => act(() => mapSpy.pan?.({ centerLng: 129.05, centerLat: 35.05, zoom: 14, bbox: PANNED }));
+
+    it('검색어가 있으면 지역을 빼고 메뉴까지 전체에서 찾아 지도를 맞추고, 지우면 둘러보던 지역으로 돌아간다', async () => {
+      listResponse = (url) =>
+        url.searchParams.get('q')
+          ? { items: [{ ...listItem('J1', '제주집'), latitude: 33.4, longitude: 126.5 }], total: 1 }
+          : defaultList();
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+      expect(await screen.findByText('이 지역 2곳')).toBeInTheDocument();
+      expect(mapSpy.fitToCoords).not.toHaveBeenCalled();
+
+      type('냉면');
+      expect(await screen.findByText('전체 1곳')).toBeInTheDocument();
+      expect(queries()).toEqual([
+        [null, URL_BBOX, null],
+        ['냉면', null, 'true'],
+      ]);
+      await waitFor(() => expect(fitCalls()).toEqual([[{ lat: 33.4, lng: 126.5 }]]));
+      // 둘러보던 지역은 URL 에 남아 있다.
+      expect(screen.getByTestId('location')).toHaveTextContent(`bbox=${encodeURIComponent(URL_BBOX)}`);
+
+      type('');
+      expect(await screen.findByText('이 지역 2곳')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(fitCalls()[1]).toEqual([
+          { lat: 37.5, lng: 126.9 },
+          { lat: 37.6, lng: 127.0 },
+        ]),
+      );
+      // 결과에는 여백을 두고 맞추고, 지역으로 돌아갈 때는 보던 화면 그대로(여백 없이) 돌아간다.
+      expect(mapSpy.fitToCoords.mock.calls.map((c) => c[1])).toEqual([48, 0]);
+    });
+
+    it('검색 중에 "이 지역에서 재검색" 을 누르면 그 지역으로 좁히고, 검색어를 바꾸면 다시 전체에서 찾는다', async () => {
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}&q=냉면`);
+      expect(await screen.findByText('전체 2곳')).toBeInTheDocument();
+      pan();
+      fireEvent.click(await screen.findByRole('button', { name: /이 지역에서 재검색/ }));
+      expect(await screen.findByText('이 지역 2곳')).toBeInTheDocument();
+      type('국밥');
+      expect(await screen.findByText('전체 2곳')).toBeInTheDocument();
+      await waitFor(() => expect(seen.list).toHaveLength(3));
+      expect(queries()).toEqual([
+        ['냉면', null, 'true'],
+        ['냉면', '129.00000,35.00000,129.10000,35.10000', 'true'],
+        ['국밥', null, 'true'],
+      ]);
+    });
+
+    it('좁힌 검색에서 "전체 영역" 은 좁힌 것만 풀고 둘러보던 지역은 남긴다', async () => {
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}&q=냉면&area=1`);
+      expect(await screen.findByText('이 지역 2곳')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '전체 영역' }));
+      expect(await screen.findByText('전체 2곳')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '전체 영역' })).toBeNull();
+      expect(screen.getByTestId('location')).toHaveTextContent('bbox=');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('area=');
+    });
+
+    it('옮긴 지도에서 검색하면, 옮긴 영역을 가리키던 "이 지역에서 재검색" 은 사라진다', async () => {
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+      await screen.findByText('이 지역 2곳');
+      pan();
+      expect(await screen.findByRole('button', { name: /이 지역에서 재검색/ })).toBeInTheDocument();
+      type('냉면');
+      await waitFor(() => expect(mapSpy.fitToCoords).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('button', { name: /이 지역에서 재검색/ })).toBeNull();
+    });
+
+    it('?q= 로 들어오면 위치를 기다리지 않고 바로 전체에서 1회 조회하고, 늦게 온 위치로 지도를 옮기지 않는다', async () => {
+      let resolvePosition: ((pos: unknown) => void) | null = null;
+      stubNavigator('geolocation', {
+        getCurrentPosition: (ok: (pos: unknown) => void) => {
+          resolvePosition = ok;
+        },
+      });
+      renderPage('/restaurants-v2?q=냉면');
+      expect(await screen.findByText('전체 2곳', {}, { timeout: 600 })).toBeInTheDocument();
+      await waitFor(() => expect(mapSpy.fitToCoords).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        resolvePosition?.({ coords: { latitude: 37.5, longitude: 127.0 } });
+      });
+      // 돌아갈 지역으로만 넣어 둔다.
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('bbox='));
+      await sleep(400);
+      expect(queries()).toEqual([['냉면', null, 'true']]);
+      expect(mapSpy.flyTo).not.toHaveBeenCalled();
+      expect(mapSpy.fitToCoords).toHaveBeenCalledTimes(1);
+    });
+
+    it('공백만 넣은 검색어는 검색으로 치지 않는다', async () => {
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+      await screen.findByText('이 지역 2곳');
+      type('  ');
+      await sleep(400);
+      expect(queries()).toEqual([[null, URL_BBOX, null]]);
+    });
+  });
+
+  it('80곳이 넘으면 "더 보기" 로 이어 받고, 다 받으면 버튼이 사라진다(지도는 다시 맞추지 않는다)', async () => {
+    const all = Array.from({ length: 100 }, (_, i) => listItem(`N${i}`, `가게${i}`));
+    listResponse = (url) => {
+      const offset = Number(url.searchParams.get('offset'));
+      return { items: all.slice(offset, offset + Number(url.searchParams.get('limit'))), total: all.length };
+    };
+    renderPage('/restaurants-v2?q=가게');
+    expect(await screen.findByText('전체 100곳')).toBeInTheDocument();
+    const cards = () => within(screen.getByTestId('public-restaurant-list')).getAllByRole('listitem').length;
+    expect(cards()).toBe(80);
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
+    await waitFor(() => expect(cards()).toBe(100));
+    expect(seen.list.map((u) => u.searchParams.get('offset'))).toEqual(['0', '80']);
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull();
+    expect(mapSpy.fitToCoords).toHaveBeenCalledTimes(1);
+  });
+
+  it('여행자 정렬도 고른 그대로 조회한다', async () => {
+    renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+    await screen.findByText('서울집');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'tourTravelers' } });
+    await waitFor(() => expect(seen.list.at(-1)?.searchParams.get('sort')).toBe('tourTravelers'));
+    expect(screen.getByRole('combobox')).toHaveValue('tourTravelers');
   });
 
   it('식당 선택 → 상세 경로로 이동하고(연달아 골라도 동작), 페이지가 상세·인사이트 조회를 먼저 건다', async () => {

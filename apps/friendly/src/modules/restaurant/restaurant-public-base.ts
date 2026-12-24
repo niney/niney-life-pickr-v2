@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { RestaurantPublicListItemType } from '@repo/api-contract';
 import { getPublicListTourMap } from '../tour/tour-public.service.js';
+import { buildPublicSearchText, type PublicSearchText } from './restaurant-public-search.js';
 import { invalidatePublicPlaceCaches } from './restaurant-public-place-cache.js';
 
 // 가게별 리뷰 요약 집계(상태·감정 분포)와 공개 맛집 베이스 캐시.
@@ -142,9 +143,10 @@ export interface PublicRestaurantBaseRow {
   item: RestaurantPublicListItemType;
   // 네이버 행 자신의 집계(형제 합산 없음) — 스마트픽·랭킹이 기존 의미 그대로 쓴다.
   own: SummaryBucket;
-  // SQLite LIKE 와 같은 ASCII 대소문자 무시 비교용.
-  nameFold: string;
+  // 카테고리 칩 필터용 — SQLite LIKE 와 같은 ASCII 대소문자 무시 비교.
   categoryFold: string;
+  // 검색어(q) 비교용 — 이름 / 카테고리·주소 / 메뉴 이름.
+  search: PublicSearchText;
 }
 
 export interface PublicRestaurantBase {
@@ -172,6 +174,33 @@ const snapField = (path: string, types: string[], real = false) => {
          THEN ${real ? Prisma.sql`CAST(${value} AS REAL)` : value} END END`;
 };
 
+// 검색에 쓸 메뉴 이름을 줄바꿈으로 이은 한 덩어리로 뽑는다. 출처마다 snapshot 모양이 다르다. 배열 항목이
+// 객체가 아니거나 snapshot 이 파손됐으면 건너뛴다(json_extract 는 JSON 이 아닌 값에 오류를 낸다).
+const menuNamesOf = (select: Prisma.Sql) => Prisma.sql`CASE WHEN json_valid(r."snapshotJson") THEN
+  (SELECT group_concat(n."name", char(10)) FROM (${select}) n) END`;
+// 네이버 — 등록 메뉴(menus) + 메뉴 묶음(menuGroups) + 메뉴판 사진에서만 찾은 메뉴. 상세 화면이 보여 주는 메뉴와 같은 범위다.
+const NAVER_MENU_NAMES = menuNamesOf(Prisma.sql`
+  SELECT json_extract(m."value", '$.name') AS "name"
+    FROM json_each(r."snapshotJson", '$.menus') m WHERE m."type" = 'object'
+  UNION
+  SELECT json_extract(m."value", '$.name')
+    FROM json_each(r."snapshotJson", '$.menuGroups') g
+    JOIN json_each(CASE WHEN g."type" = 'object' THEN g."value" ELSE '{}' END, '$.menus') m
+   WHERE m."type" = 'object'
+  UNION
+  SELECT json_extract(m."value", '$.name')
+    FROM json_each(r."snapshotJson", '$.menuBoardMenus') m
+   WHERE m."type" = 'object' AND json_extract(m."value", '$.origin') = 'menu-board'`);
+// 다이닝코드는 menus, 테이블링은 menuCategories[].menus — 네이버에 등록 메뉴가 없는 가게만 쓴다.
+const SIBLING_MENU_NAMES = menuNamesOf(Prisma.sql`
+  SELECT json_extract(m."value", '$.name') AS "name"
+    FROM json_each(r."snapshotJson", '$.menus') m WHERE m."type" = 'object'
+  UNION
+  SELECT json_extract(m."value", '$.name')
+    FROM json_each(r."snapshotJson", '$.menuCategories') c
+    JOIN json_each(CASE WHEN c."type" = 'object' THEN c."value" ELSE '{}' END, '$.menus') m
+   WHERE m."type" = 'object'`);
+
 async function computePublicRestaurantBase(prisma: PrismaClient): Promise<PublicRestaurantBase> {
   const naver = await prisma.$queryRaw<
     Array<{
@@ -188,6 +217,7 @@ async function computePublicRestaurantBase(prisma: PrismaClient): Promise<Public
       longitude: number | null;
       roadAddress: string | null;
       thumbnailUrl: string | null;
+      menuNames: string | null;
       totalReviews: RawInt;
     }>
   >`SELECT r."id", r."canonicalId", r."placeId", r."name", r."category", r."address", r."rating",
@@ -196,6 +226,7 @@ async function computePublicRestaurantBase(prisma: PrismaClient): Promise<Public
            ${snapField('$.longitude', ['integer', 'real'], true)} AS "longitude",
            ${snapField('$.roadAddress', ['text'])} AS "roadAddress",
            ${snapField('$.imageUrls[0]', ['text'])} AS "thumbnailUrl",
+           ${NAVER_MENU_NAMES} AS "menuNames",
            (SELECT COUNT(*) FROM "visitor_reviews" v WHERE v."restaurantId" = r."id") AS "totalReviews"
       FROM "restaurants" r
      WHERE r."source" = 'naver' AND r."placeId" IS NOT NULL
@@ -205,19 +236,21 @@ async function computePublicRestaurantBase(prisma: PrismaClient): Promise<Public
   // 같은 canonical 의 다이닝코드 행 + 테이블링 partner 행(place 행은 리뷰가 없어 합산 의미가 없다 —
   // 상세 융합 경로와 같은 기준). 형제가 둘 이상이면 가장 먼저 수집된 행 하나만(실제로는 1:1).
   const siblings = await prisma.$queryRaw<
-    Array<{ id: string; canonicalId: string; source: string; totalReviews: RawInt }>
+    Array<{ id: string; canonicalId: string; source: string; menuNames: string | null; totalReviews: RawInt }>
   >`SELECT r."id", r."canonicalId", r."source",
+           ${SIBLING_MENU_NAMES} AS "menuNames",
            (SELECT COUNT(*) FROM "visitor_reviews" v WHERE v."restaurantId" = r."id") AS "totalReviews"
       FROM "restaurants" r
      WHERE r."source" = 'diningcode'
         OR (r."source" = 'tabling' AND r."sourceId" NOT LIKE 'place:%')
      ORDER BY r."firstCrawledAt" ASC, r."id" ASC`;
-  const dcByCanonical = new Map<string, { id: string; totalReviews: number }>();
-  const tbByCanonical = new Map<string, { id: string; totalReviews: number }>();
+  type Sibling = { id: string; menuNames: string | null; totalReviews: number };
+  const dcByCanonical = new Map<string, Sibling>();
+  const tbByCanonical = new Map<string, Sibling>();
   for (const s of siblings) {
     const target = s.source === 'diningcode' ? dcByCanonical : tbByCanonical;
     if (!target.has(s.canonicalId)) {
-      target.set(s.canonicalId, { id: s.id, totalReviews: Number(s.totalReviews ?? 0) });
+      target.set(s.canonicalId, { id: s.id, menuNames: s.menuNames, totalReviews: Number(s.totalReviews ?? 0) });
     }
   }
 
@@ -268,8 +301,15 @@ async function computePublicRestaurantBase(prisma: PrismaClient): Promise<Public
       canonicalId: r.canonicalId,
       item,
       own,
-      nameFold: foldAscii(r.name),
       categoryFold: r.category ? foldAscii(r.category) : '',
+      search: buildPublicSearchText({
+        name: r.name,
+        category: r.category,
+        address: r.address,
+        roadAddress: r.roadAddress,
+        // 상세의 메뉴 병합(restaurant.merge 의 mergeMenus)과 같은 순서 — 네이버, 테이블링, 다이닝코드.
+        menuNames: r.menuNames || tb?.menuNames || dc?.menuNames || null,
+      }),
     };
   });
   return { rows, buckets };

@@ -36,6 +36,8 @@ interface Props {
   category: string | null;
   sort: SortKey;
   total: number;
+  // 지도 영역 안에서만 찾은 결과인지 — 전국 결과와 헷갈리지 않게 개수 앞에 범위를 적는다(웹과 같은 문구).
+  areaLimited: boolean;
   onChangeQ(next: string): void;
   onChangeCategory(next: string | null): void;
   onChangeSort(next: SortKey): void;
@@ -49,6 +51,7 @@ export const RestaurantSearchBar = ({
   category,
   sort,
   total,
+  areaLimited,
   onChangeQ,
   onChangeCategory,
   onChangeSort,
@@ -119,7 +122,7 @@ export const RestaurantSearchBar = ({
 
       <View style={styles.bottomRow}>
         <Text style={[styles.totalText, { color: theme.colors.textMuted }]}>
-          총 {total}곳
+          {areaLimited ? '이 지역' : '전체'} {total}곳
         </Text>
         <ScrollView
           horizontal
