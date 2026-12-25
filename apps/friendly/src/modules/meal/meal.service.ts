@@ -46,7 +46,6 @@ import {
   MEAL_SLOT_DEFAULT_TIME,
   formatTimeOfDay,
   knownDayExtras,
-  mealNoExtras,
   mealPortionFactor,
   monthRange,
 } from '@repo/utils';
@@ -62,7 +61,7 @@ import {
   parseMealRecommendationFeedback,
   parseMealRecommendationItems,
 } from '../meal-recommendation/meal-recommendation.feedback.js';
-import { mealExtraDefaultNames, noExtrasToJson, parseNoExtras, pickMealExtraChoices } from './meal-extras.js';
+import { mealExtraDefaultNames, parseNoExtras, pickMealExtraChoices, storedNoExtras } from './meal-extras.js';
 import {
   FREQUENT_SEARCH_WINDOW_DAYS,
   FREQUENT_WINDOW_DAYS,
@@ -172,28 +171,6 @@ export const decodeMealEntryCursor = (cursor: string): DecodedMealEntryCursor | 
   const legacy = new Date(cursor);
   return Number.isNaN(legacy.getTime()) ? null : { eatenAt: legacy, id: null };
 };
-
-// 저장할 '없음' 답(JSON) — 지금 든 음식과 어긋나는 답은 뺀다(김치를 넣었으면 '반찬 없음'은 풀린다).
-const storedNoExtras = (
-  answers: readonly MealExtraKindType[],
-  items: ReadonlyArray<{
-    name: string;
-    dishType?: string | null;
-    mainIngredient?: string | null;
-    isMain?: boolean;
-  }>,
-): string | null =>
-  noExtrasToJson(
-    mealNoExtras(
-      answers,
-      items.map((it) => ({
-        name: it.name,
-        dishType: it.dishType,
-        mainIngredient: it.mainIngredient,
-        isMain: it.isMain ?? true,
-      })),
-    ),
-  );
 
 const toItem = (r: PrismaMealItem): MealItemType => ({
   id: r.id,

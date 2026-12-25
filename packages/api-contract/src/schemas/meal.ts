@@ -288,6 +288,72 @@ export const MealExtrasResult = z.object({
 });
 export type MealExtrasResultType = z.infer<typeof MealExtrasResult>;
 
+// 지난 기록에 한꺼번에 답하기(2026-12-25) — 영양 탭이 '기록상 부족'을 단정하지 않을 때, 평균에 넣은 지난날 가운데 곁들인 것을 다
+// 모르는 날을 모아 '없음'을 한 번에 남긴다. 날을 고르는 셈은 영양소 점검과 같다(오늘은 아직 끝나지 않아 뺀다).
+export const MealExtrasPendingQuery = z.object({
+  days: z.coerce.number().int().min(7).max(28).default(14),
+});
+export type MealExtrasPendingQueryType = z.infer<typeof MealExtrasPendingQuery>;
+
+export const MealExtrasPendingMeal = z.object({
+  id: z.string(),
+  slot: MealSlot,
+  // 끼니에 든 음식 이름(적은 차례) — 어느 끼니인지 알아보게.
+  names: z.array(z.string()),
+});
+export type MealExtrasPendingMealType = z.infer<typeof MealExtrasPendingMeal>;
+
+export const MealExtrasPendingDay = z.object({
+  date: DateString,
+  // 반찬을 모르는 끼니 — 밥·국·찌개를 손으로 적었고 반찬도 '없음' 답도 없다(먹은 시각 순).
+  meals: z.array(MealExtrasPendingMeal),
+  // 그날 아직 모르는 우유·과일(dairy·fruit) — 그 음식도 '없음' 답도 없다.
+  dayKinds: z.array(MealExtraKind),
+  // 우유·과일 답을 남길 기록 — 그날 마지막 끼니. dayKinds 가 비면 null.
+  dayEntryId: z.string().nullable(),
+});
+export type MealExtrasPendingDayType = z.infer<typeof MealExtrasPendingDay>;
+
+export const MealExtrasPendingResult = z.object({
+  from: DateString,
+  to: DateString,
+  // 영양소 점검과 같은 셈 — 평균에 넣은 날, 그중 곁들인 것까지 아는 날, 알아야 하는 날(평균에 넣은 날의 70%).
+  analyzedDays: z.number().int(),
+  extrasKnownDays: z.number().int(),
+  neededDays: z.number().int(),
+  // 평균에 넣은 지난날(오늘 빼고) 가운데 곁들인 것을 다 모르는 날 — 최근 날부터.
+  days: z.array(MealExtrasPendingDay),
+});
+export type MealExtrasPendingResultType = z.infer<typeof MealExtrasPendingResult>;
+
+// 기록 하나에 남기거나 뺄 '없음' 답. 우유·과일(하루에 한 번)은 그날 아무 기록에 남겨도 같다 — 답할 날 목록이 dayEntryId 를 준다.
+export const MealExtrasAnswer = z
+  .object({
+    entryId: z.string().trim().min(1).max(64),
+    kinds: z.array(MealExtraKind).min(1).max(MealExtraKind.options.length),
+  })
+  .strict();
+export type MealExtrasAnswerType = z.infer<typeof MealExtrasAnswer>;
+
+// set 은 답을 더하고(그 종류의 음식이 든 기록에는 남지 않는다 — 음식이 이긴다), clear 는 뺀다. 각각 한 번에 최대 이만큼 기록 —
+// 답할 날 목록(최대 28일)을 통째로 한 번에 보낼 수 있게 하루 기록 상한까지 담는다.
+export const MEAL_EXTRAS_BATCH_MAX = 28 * MEAL_MAX_ENTRIES_PER_DAY;
+export const MealExtrasBatchInput = z
+  .object({
+    set: z.array(MealExtrasAnswer).max(MEAL_EXTRAS_BATCH_MAX).optional(),
+    clear: z.array(MealExtrasAnswer).max(MEAL_EXTRAS_BATCH_MAX).optional(),
+  })
+  .strict();
+export type MealExtrasBatchInputType = z.infer<typeof MealExtrasBatchInput>;
+
+export const MealExtrasBatchResult = z.object({
+  // 이번에 새로 남긴 답(기록마다) — 되돌리기는 이 목록을 clear 로 보낸다(전부터 있던 답은 건드리지 않게).
+  added: z.array(MealExtrasAnswer),
+  // 답을 뺀 기록 수.
+  cleared: z.number().int().nonnegative(),
+});
+export type MealExtrasBatchResultType = z.infer<typeof MealExtrasBatchResult>;
+
 export const MealItemInput = z.object({
   name: z.string().trim().min(1).max(60),
   foodId: z.string().max(64).nullable().optional(),

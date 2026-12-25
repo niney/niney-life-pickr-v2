@@ -5,6 +5,7 @@ import {
   isExtrasKnownDay,
   isMealTableFood,
   mealExtraKindOf,
+  mealNoExtras,
   type MealExtraFood,
   type MealExtrasEntry,
 } from '@repo/utils';
@@ -97,6 +98,28 @@ export const parseNoExtras = (json: string | null | undefined): MealExtraKindTyp
 /** '없음' 답 → 저장값(답한 것이 없으면 null). */
 export const noExtrasToJson = (kinds: readonly MealExtraKindType[]): string | null =>
   kinds.length > 0 ? JSON.stringify(kinds) : null;
+
+/** 저장할 '없음' 답(JSON) — 지금 든 음식과 어긋나는 답은 뺀다(김치를 넣었으면 '반찬 없음'은 풀린다). */
+export const storedNoExtras = (
+  answers: readonly MealExtraKindType[],
+  items: ReadonlyArray<{
+    name: string;
+    dishType?: string | null;
+    mainIngredient?: string | null;
+    isMain?: boolean;
+  }>,
+): string | null =>
+  noExtrasToJson(
+    mealNoExtras(
+      answers,
+      items.map((it) => ({
+        name: it.name,
+        dishType: it.dishType,
+        mainIngredient: it.mainIngredient,
+        isMain: it.isMain ?? true,
+      })),
+    ),
+  );
 
 type ExtrasRow = { eatenDate: string; noExtrasJson: string | null; items: readonly MealExtraFood[] };
 

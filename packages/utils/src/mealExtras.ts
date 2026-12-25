@@ -105,7 +105,8 @@ export const knownDayExtras = (entries: readonly MealExtrasEntry[]): MealExtraKi
     entries.some((e) => e.noExtras.includes(kind) || e.items.some((it) => mealExtraKindOf(it) === kind)),
   );
 
-const isSideKnown = (entry: MealExtrasEntry): boolean =>
+/** 이 끼니의 반찬을 아는가 — 물을 일이 아니거나, 반찬이 들었거나, '반찬 없음'이라고 답했다. */
+export const isMealSideKnown = (entry: MealExtrasEntry): boolean =>
   !asksMealSides(entry.items) ||
   entry.noExtras.includes('side') ||
   entry.items.some((it) => mealExtraKindOf(it) === 'side');
@@ -113,7 +114,7 @@ const isSideKnown = (entry: MealExtrasEntry): boolean =>
 /** 그날 곁들인 것까지 다 아는가 — 밥·국·찌개를 적은 끼니마다 반찬을, 하루에 한 번 우유·과일을 안다. */
 export const isExtrasKnownDay = (entries: readonly MealExtrasEntry[]): boolean =>
   entries.length > 0 &&
-  entries.every(isSideKnown) &&
+  entries.every(isMealSideKnown) &&
   knownDayExtras(entries).length === MEAL_DAY_EXTRA_KINDS.length;
 
 /**

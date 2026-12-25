@@ -358,6 +358,9 @@ export const Meal = {
   frequentItems: `${API_PREFIX}/meals/items/frequent`,
   // 같이 먹은 것 묻기(?date=&exclude=) — 그날 이미 아는 것과 칩으로 낼 반찬·유제품·과일.
   extras: `${API_PREFIX}/meals/extras`,
+  // 지난 기록에 한꺼번에 답하기 — 곁들인 것을 다 모르는 날(?days=) / '없음' 답을 여러 기록에 넣고 빼기(POST { set, clear }).
+  extrasPending: `${API_PREFIX}/meals/extras/pending`,
+  extrasBatch: `${API_PREFIX}/meals/extras/batch`,
   // 끼니별 "내가 보통 먹는 시각" — 시간 입력 프리셋.
   timePresets: `${API_PREFIX}/meals/time-presets`,
   // 식당 메뉴에서 넣기(?placeId=) — 그 집 등록 메뉴를 넣을 음식(표준명·분류·1인분 열량)으로.

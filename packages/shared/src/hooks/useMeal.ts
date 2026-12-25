@@ -15,6 +15,7 @@ import type {
   DeleteMealPhotosInputType,
   DeleteMealDataInputType,
   MealDataBackupType,
+  MealExtrasBatchInputType,
   MealRecommendationFeedbackInputType,
   MealRecommendationEventInputType,
   MealSkipType,
@@ -120,6 +121,12 @@ export const useMealEntry = (id: string | null | undefined) =>
     queryFn: () => mealApi.get(id!),
     enabled: !!id,
   });
+
+/** 기록 한 건 조회 설정 — 화면(useMealEntry)과 이벤트 안의 조회(queryClient.fetchQuery)가 같은 캐시를 쓴다. */
+export const mealEntryQuery = (id: string) => ({
+  queryKey: [...KEY, 'one', id] as const,
+  queryFn: () => mealApi.get(id),
+});
 
 export const useMealCalendar = (month: string, enabled = true) =>
   useQuery({
@@ -313,6 +320,37 @@ export const useMealExtras = (date: string, exclude?: string | null, enabled = t
     gcTime: 0,
     placeholderData: keepPreviousData,
   });
+
+/**
+ * 지난 기록에 한꺼번에 답하기(2026-12-25) — 최근 days 일에서 곁들인 것을 다 모르는 지난날. 영양소 점검과 같은 셈이라 키를
+ * ['meal','nutrition'] 아래에 둔다 — 기록·'안 먹음'을 바꾸면 점검과 함께 다시 받는다.
+ */
+export const useMealExtrasPending = (days: number, enabled = true) =>
+  useQuery({
+    queryKey: [...KEY, 'nutrition', 'extras-pending', days],
+    queryFn: () => mealApi.extrasPending(days),
+    enabled,
+    staleTime: 60_000,
+  });
+
+// '없음' 답을 바꾸면 곁들인 것까지 아는 날이 달라진다 — 점검·조언(지난 조언 판정)·답할 날·통계 한눈에, 기록 상세의 '없음' 줄,
+// 입력 화면의 물음(그날 이미 아는 것).
+const invalidateExtras = (qc: ReturnType<typeof useQueryClient>): void => {
+  void qc.invalidateQueries({ queryKey: [...KEY, 'nutrition'] });
+  void qc.invalidateQueries({ queryKey: [...KEY, 'stats'] });
+  void qc.invalidateQueries({ queryKey: [...KEY, 'list'] });
+  void qc.invalidateQueries({ queryKey: [...KEY, 'one'] });
+  void qc.invalidateQueries({ queryKey: [...KEY, 'extras'] });
+};
+
+/** '없음' 답을 여러 기록에 한 번에 넣고 빼기 — 지난 기록에 한꺼번에 답하기와 그 되돌리기. */
+export const useBatchMealExtras = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: MealExtrasBatchInputType) => mealApi.batchExtras(input),
+    onSuccess: () => invalidateExtras(qc),
+  });
+};
 
 // 서버가 메뉴 설명의 구성(코스·세트·택1)을 읽는 동안(pending) 다시 부르는 간격과 횟수 — 보통 10초 안팎이면 끝난다.
 const PLACE_MENUS_PENDING_INTERVAL_MS = 3000;

@@ -24,6 +24,9 @@ import {
   type MealDataBackupType,
   type MealDataExportType,
   type MealEntryType,
+  type MealExtrasBatchInputType,
+  type MealExtrasBatchResultType,
+  type MealExtrasPendingResultType,
   type MealExtrasResultType,
   type MealNutritionAdviceType,
   type MealNutritionAnalysisType,
@@ -188,6 +191,11 @@ export const mealApi = {
     apiFetch<MealExtrasResultType>(
       `${Routes.Meal.extras}?${new URLSearchParams({ date, ...(exclude ? { exclude } : {}) }).toString()}`,
     ),
+  // 지난 기록에 한꺼번에 답하기 — 최근 days 일에서 곁들인 것을 다 모르는 지난날 / '없음' 답 넣고 빼기.
+  extrasPending: (days: number) =>
+    apiFetch<MealExtrasPendingResultType>(`${Routes.Meal.extrasPending}?days=${days}`),
+  batchExtras: (input: MealExtrasBatchInputType) =>
+    apiFetch<MealExtrasBatchResultType>(Routes.Meal.extrasBatch, { method: 'POST', body: JSON.stringify(input) }),
 
   // 식당 메뉴에서 넣기 — 기록에 정한 식당의 등록 메뉴를 넣을 음식(표준명·분류·1인분 열량)으로 받는다.
   placeMenus: (placeId: string) =>
