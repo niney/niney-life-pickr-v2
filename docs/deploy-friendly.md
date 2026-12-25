@@ -186,6 +186,12 @@ food_items WHERE name='치킨'` 이 `300.0|301.0`, `SELECT kcal FROM meal_items 
 - **같이 먹은 것 묻기(2026-12-22)** — 마이그레이션 `20261222180000_meal_no_extras`(`meal_entries` 에 빈 열 하나를 더하는 추가형)가
   있어 **`./deploy.sh 4`**. 서버 중단은 필요 없다(N). 적재·백필 없음 — 예전 기록은 '답하지 않음'으로 남고, 웹만 먼저 올라가면 묻는 줄이
   나오지 않을 뿐 기록은 그대로 된다.
+- **통계 횟수·두 기준·기록상 기준 안·치킨무(2026-12-25)** — 마이그레이션 없음. 서버·웹을 함께 올린다(`./deploy.sh 4` — 묶음 카드가
+  새 필드 `mainMeals`·`sideMeals` 를 읽어, 웹만 먼저 올라가면 머리가 비어 보인다). 막대·자주 먹은 음식·많이 준 음식의 횟수가 끼니
+  단위로 바뀌는 것은 배포만으로 된다. 배포 뒤 `pnpm --filter friendly load:food-catalog --source=curated` 를 한 번 — 치킨무를
+  김치·절임·채소로 바로잡는다(바로잡기가 열로 는다, 영양 값은 그대로. 로컬 사본: 바로잡기 갱신 10). `SELECT dishType, mainIngredient
+  FROM food_items WHERE name='치킨무'` 가 `kimchi|vegetable` 이면 된 것이다. 이미 적은 기록(운영 1건 — 2026-11-03 저녁)은 저장된 분류라
+  그대로다.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다
