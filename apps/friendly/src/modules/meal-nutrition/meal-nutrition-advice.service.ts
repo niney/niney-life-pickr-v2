@@ -57,6 +57,8 @@ const LLM_TEMPERATURE = 0.3;
 const MAX_ADVICE_ITEMS = 6;
 // 사용자별 보관 이력.
 const HISTORY_LIMIT = 20;
+// 기간별 최근 조언을 찾을 때 훑는 행 — 보관 이력 전부라 빠지는 기간이 없다.
+const LATEST_ADVICE_SCAN = HISTORY_LIMIT;
 // 모델 문장 한 칸의 최대 길이 — 넘으면 잘린 문장 대신 서버 문장을 쓴다.
 const TEXT_MAX = 400;
 
@@ -126,14 +128,29 @@ export class MealNutritionAdviceService {
   async latest(
     userId: string,
     today: string,
+    /**
+     * 그 기간(7·14·28일)으로 받은 조언만 — 화면이 고른 기간과 다른 조언을 지금 조언처럼 보이지 않게(2026-12-25). 기간은
+     * 저장된 점검(analysisJson)에만 있어 보관 중인 행(HISTORY_LIMIT)을 최근 것부터 훑는다. 없으면 기간과 상관없이 가장
+     * 최근 조언(옛 앱).
+     */
+    days?: number,
   ): Promise<{ advice: MealNutritionAdviceType | null; stale: boolean }> {
-    const row = await this.prisma.mealNutritionAdvice.findFirst({
+    const rows = await this.prisma.mealNutritionAdvice.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      take: days === undefined ? 1 : LATEST_ADVICE_SCAN,
     });
-    const advice = row ? toAdvice(row) : null;
-    if (!row || !advice) return { advice, stale: false };
-    if (row.promptVersion !== MEAL_NUTRITION_ADVICE_VERSION) return { advice, stale: true };
+    let advice: MealNutritionAdviceType | null = null;
+    let promptVersion: number | null = null;
+    for (const row of rows) {
+      const parsed = toAdvice(row);
+      if (days !== undefined && parsed?.analysis.days !== days) continue;
+      advice = parsed;
+      promptVersion = row.promptVersion;
+      break;
+    }
+    if (!advice || promptVersion === null) return { advice: null, stale: false };
+    if (promptVersion !== MEAL_NUTRITION_ADVICE_VERSION) return { advice, stale: true };
     const current = await this.nutrition.analyze(userId, today, advice.analysis.days);
     return { advice, stale: adviceVerdict(current) !== adviceVerdict(advice.analysis) };
   }

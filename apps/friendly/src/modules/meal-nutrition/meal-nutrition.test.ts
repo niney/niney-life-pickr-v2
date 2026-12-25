@@ -1122,6 +1122,23 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     expect((await svc.latest('nut-stale', '2026-08-22')).stale).toBe(true);
   });
 
+  it('최근 조언을 기간으로 고른다 — 그 기간으로 받은 조언만, 없으면 null, 기간을 빼면 가장 최근 것(옛 앱)', async () => {
+    // 화면이 기간을 7일·28일로 바꿔도 14일 조언이 옆에 남아 지금 점검의 조언처럼 읽혔다(2026-12-25).
+    await seedAuthUsers(app, [{ id: 'nut-days', role: 'USER' }]);
+    await seedDays('nut-days', '2026-08-22', 5);
+    provider.fail = true;
+    const svc = build();
+    const fortnight = (await svc.create('nut-days', { days: 14, force: false }, '2026-08-22')).advice;
+    const week = (await svc.create('nut-days', { days: 7, force: false }, '2026-08-22')).advice;
+    // 같은 ms 에 저장돼 차례가 흔들리지 않게 시각을 정해 둔다(14일 → 7일 순).
+    await app.prisma.mealNutritionAdvice.update({ where: { id: fortnight.id }, data: { createdAt: new Date('2026-08-22T01:00:00Z') } });
+    await app.prisma.mealNutritionAdvice.update({ where: { id: week.id }, data: { createdAt: new Date('2026-08-22T02:00:00Z') } });
+    expect(await svc.latest('nut-days', '2026-08-22', 14)).toMatchObject({ advice: { id: fortnight.id }, stale: false });
+    expect((await svc.latest('nut-days', '2026-08-22', 7)).advice?.id).toBe(week.id);
+    expect(await svc.latest('nut-days', '2026-08-22', 28)).toEqual({ advice: null, stale: false });
+    expect((await svc.latest('nut-days', '2026-08-22')).advice?.id).toBe(week.id);
+  });
+
   it('어드민 추론을 켜면 kimi 에 그 단계와 늘린 출력 예산을 보낸다', async () => {
     await setPurposeRow({ enabled: true, thinking: 'high' });
     try {
@@ -1362,6 +1379,13 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
       headers: authFor('nut-route'),
     });
     expect(latest.json()).toMatchObject({ advice: { id: created.json().id }, stale: false });
+    // 기간을 주면 그 기간의 조언만 — 14일로 받은 조언은 28일 화면에 나오지 않는다.
+    const sameDays = await app.inject({ method: 'GET', url: '/api/v1/meals/nutrition/advice?days=14', headers: authFor('nut-route') });
+    expect(sameDays.json()).toMatchObject({ advice: { id: created.json().id } });
+    const otherDays = await app.inject({ method: 'GET', url: '/api/v1/meals/nutrition/advice?days=28', headers: authFor('nut-route') });
+    expect(otherDays.json()).toEqual({ advice: null, stale: false });
+    const badDays = await app.inject({ method: 'GET', url: '/api/v1/meals/nutrition/advice?days=3', headers: authFor('nut-route') });
+    expect(badDays.statusCode).toBe(400);
 
     await app.prisma.mealDailyQuota.upsert({
       where: { userId_date_purpose: { userId: 'nut-route', date: kstToday(), purpose: 'supplement' } },

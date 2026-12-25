@@ -1155,6 +1155,13 @@ export const CreateMealNutritionAdviceInput = z.object({
 });
 export type CreateMealNutritionAdviceInputType = z.infer<typeof CreateMealNutritionAdviceInput>;
 
+// 최근 조언 조회 — days 를 주면 그 기간(7·14·28일)으로 받은 조언 가운데 가장 최근 것만 본다. 화면이 기간을 7일·28일로
+// 바꿔도 14일 조언이 옆에 남아 지금 점검의 조언처럼 읽혔다(2026-12-25). 없으면 기간과 상관없이 가장 최근 조언(옛 앱).
+export const LatestMealNutritionAdviceQuery = z.object({
+  days: z.coerce.number().int().min(7).max(28).optional(),
+});
+export type LatestMealNutritionAdviceQueryType = z.infer<typeof LatestMealNutritionAdviceQuery>;
+
 export const LatestMealNutritionAdviceResult = z.object({
   advice: MealNutritionAdvice.nullable(),
   // 조언 방식(프롬프트 버전)이 바뀌었거나, 같은 기간을 지금 다시 점검하면 판정(부족·조금 부족…)이 달라진 조언 —

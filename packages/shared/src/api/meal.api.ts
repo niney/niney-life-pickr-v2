@@ -259,8 +259,11 @@ export const mealApi = {
       `${Routes.Meal.nutrition}${days !== undefined ? `?days=${days}` : ''}`,
     ),
 
-  latestNutritionAdvice: () =>
-    apiFetch<LatestMealNutritionAdviceResultType>(Routes.Meal.nutritionAdvice),
+  // days 를 주면 그 기간으로 받은 조언만(없으면 advice=null) — 빼면 기간과 상관없이 가장 최근 조언.
+  latestNutritionAdvice: (days?: number) =>
+    apiFetch<LatestMealNutritionAdviceResultType>(
+      `${Routes.Meal.nutritionAdvice}${days !== undefined ? `?days=${days}` : ''}`,
+    ),
 
   createNutritionAdvice: (input: Partial<CreateMealNutritionAdviceInputType> = {}) =>
     apiFetch<MealNutritionAdviceType>(Routes.Meal.nutritionAdvice, {

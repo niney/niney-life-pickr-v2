@@ -589,10 +589,12 @@ export const useMealNutrition = (days = 14, enabled = true, opts: { keepPrevious
     placeholderData: opts.keepPrevious ? keepPreviousData : undefined,
   });
 
-export const useLatestMealNutritionAdvice = (enabled = true) =>
+// days: 그 기간(7·14·28일)으로 받은 조언만 — 화면이 고른 기간과 다른 조언을 지금 조언처럼 보이지 않게(2026-12-25).
+// 빼면 기간과 상관없이 가장 최근 조언.
+export const useLatestMealNutritionAdvice = (days?: number, enabled = true) =>
   useQuery({
-    queryKey: [...KEY, 'nutrition', 'advice'],
-    queryFn: mealApi.latestNutritionAdvice,
+    queryKey: [...KEY, 'nutrition', 'advice', days ?? 'any'],
+    queryFn: () => mealApi.latestNutritionAdvice(days),
     enabled,
   });
 
@@ -602,8 +604,11 @@ export const useCreateMealNutritionAdvice = () => {
     mutationFn: (input: Partial<CreateMealNutritionAdviceInputType> = {}) =>
       mealApi.createNutritionAdvice(input),
     onSuccess: (advice) => {
-      // 방금 만든 조언은 지금 점검 그대로라 stale 이 아니다(서버 GET 의 stale 계산을 기다리지 않는다).
-      qc.setQueryData([...KEY, 'nutrition', 'advice'], { advice, stale: false });
+      // 방금 만든 조언은 지금 점검 그대로라 stale 이 아니다(서버 GET 의 stale 계산을 기다리지 않는다). 그 기간의 조회와
+      // 기간을 가리지 않는 조회 모두 이 조언이 가장 최근이다.
+      const fresh = { advice, stale: false };
+      qc.setQueryData([...KEY, 'nutrition', 'advice', advice.analysis.days], fresh);
+      qc.setQueryData([...KEY, 'nutrition', 'advice', 'any'], fresh);
     },
   });
 };

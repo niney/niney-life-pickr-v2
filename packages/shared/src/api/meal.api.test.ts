@@ -85,15 +85,17 @@ describe('mealApi 영양소 점검·영양제 조언', () => {
     await mealApi.nutrition(28);
     await mealApi.nutrition();
     await mealApi.latestNutritionAdvice();
+    await mealApi.latestNutritionAdvice(7);
     await mealApi.createNutritionAdvice({ days: 14, force: true });
 
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/v1/meals/nutrition?days=28',
       '/api/v1/meals/nutrition',
       '/api/v1/meals/nutrition/advice',
+      '/api/v1/meals/nutrition/advice?days=7',
       '/api/v1/meals/nutrition/advice',
     ]);
-    const post = fetchMock.mock.calls[3]?.[1] as RequestInit;
+    const post = fetchMock.mock.calls[4]?.[1] as RequestInit;
     expect(post.method).toBe('POST');
     expect(post.body).toBe(JSON.stringify({ days: 14, force: true }));
   });
