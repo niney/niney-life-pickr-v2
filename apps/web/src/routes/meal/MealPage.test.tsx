@@ -2068,8 +2068,9 @@ describe('MealPage — 영양 탭', () => {
     expect(within(review).getAllByRole('checkbox')).toHaveLength(3);
   });
 
-  it('점검을 모자란 순으로 보여 주고, 조언 받기는 force=false·다시 쓰기는 force=true, 기간을 바꾸면 days 로 다시 조회한다', async () => {
+  it('점검을 판정 묶음으로(먼저 볼 것만 펼침·줄은 눌러야 펼침), 조언은 고른 기간으로 묻고 단추는 하나 — 받기 force=false, 받은 뒤 다시 쓰기 force=true', async () => {
     const asked: number[] = [];
+    const adviceDays: Array<string | null> = [];
     const posted: unknown[] = [];
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
@@ -2078,7 +2079,10 @@ describe('MealPage — 영양 탭', () => {
         asked.push(days);
         return HttpResponse.json(analysis(days));
       }),
-      http.get(ADVICE_URL, () => HttpResponse.json({ advice: null })),
+      http.get(ADVICE_URL, ({ request }) => {
+        adviceDays.push(new URL(request.url).searchParams.get('days'));
+        return HttpResponse.json({ advice: null });
+      }),
       http.post(ADVICE_URL, async ({ request }) => {
         posted.push(await request.json());
         return HttpResponse.json(advice);
@@ -2087,11 +2091,34 @@ describe('MealPage — 영양 탭', () => {
     renderPage(undefined, '/meal/nutrition');
 
     expect(await screen.findByText('260mg / 권장섭취량 700mg (37%)', { exact: false })).toBeInTheDocument();
-    const rows = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
-    expect(rows.findIndex((t) => t.startsWith('칼슘'))).toBeLessThan(rows.findIndex((t) => t.startsWith('단백질')));
-    expect(screen.getByText(/한 끼로는 순두부찌개/)).toBeInTheDocument();
+    expect(screen.getByText('맞춤 영양 조언')).toBeInTheDocument();
+    expect(screen.getByText('막대의 세로선이 기준(100%)이에요.')).toBeInTheDocument();
+    // 판정 묶음 — 먼저 볼 것(칼슘)만 펼쳐 두고, 충분한 것(단백질)은 접힌 머리에 이름만.
+    const focus = screen.getByRole('region', { name: '먼저 볼 영양소' });
+    const fine = screen.getByRole('region', { name: '충분하거나 기준 안' });
+    expect(focus.compareDocumentPosition(fine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(focus).getByRole('button', { name: /^먼저 볼 영양소/ })).toHaveAttribute('aria-expanded', 'true');
+    const fineHead = within(fine).getByRole('button', { name: /^충분하거나 기준 안/ });
+    expect(fineHead).toHaveAttribute('aria-expanded', 'false');
+    expect(fineHead).toHaveTextContent('1개 · 단백질');
+    expect(within(fine).queryByRole('button', { name: /^단백질/ })).not.toBeInTheDocument();
+    // 처음 펼친 묶음의 첫 줄(칼슘)은 채우는 법까지 — 문장이 아니라 이름 · 음식 표.
+    expect(within(focus).getByRole('button', { name: /^칼슘/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(focus).getByText('한 끼로').nextElementSibling).toHaveTextContent('순두부찌개');
+    expect(within(focus).getByText('많이 든 음식').nextElementSibling).toHaveTextContent('우유·요거트·치즈, 두부');
+    // 접힌 묶음을 펼치고 줄을 누르면 주로 먹은 음식이 펼쳐진다.
+    fireEvent.click(fineHead);
+    const protein = within(fine).getByRole('button', { name: /^단백질/ });
+    expect(protein).toHaveAttribute('aria-expanded', 'false');
+    expect(within(fine).queryByText('주로 된장찌개에서')).not.toBeInTheDocument();
+    fireEvent.click(protein);
+    expect(within(fine).getByText('주로 된장찌개에서')).toBeInTheDocument();
     expect(screen.getByText(/판단하지 않는 영양소: 마그네슘, 아연/)).toBeInTheDocument();
 
+    // 조언 — 고른 기간(14일)으로 묻는다. 아직 없으면 받기 단추 하나.
+    expect(await screen.findByText('최근 14일로 받은 조언은 아직 없어요.')).toBeInTheDocument();
+    expect(adviceDays).toContain('14');
+    expect(screen.queryByRole('button', { name: '다시 쓰기' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '최근 14일로 조언 받기' }));
     expect(await screen.findByText('칼슘부터 음식으로 챙겨 보세요.')).toBeInTheDocument();
     expect(posted[0]).toEqual({ days: 14, force: false });
@@ -2102,15 +2129,22 @@ describe('MealPage — 영양 탭', () => {
     expect(screen.queryByText('영양제를 고른다면')).not.toBeInTheDocument();
     expect(screen.getByText(/진단이 아니에요/)).toBeInTheDocument();
 
+    // 지금 점검과 같은 조언이 생기면 단추는 '다시 쓰기' 하나.
+    expect(screen.queryByRole('button', { name: '최근 14일로 조언 받기' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '다시 쓰기' }));
     await waitFor(() => expect(posted).toHaveLength(2));
     expect(posted[1]).toEqual({ days: 14, force: true });
 
+    // 기간을 바꾸면 점검도 조언도 그 기간으로 — 14일 조언을 28일 화면에 두지 않는다.
     fireEvent.click(screen.getByRole('button', { name: '28일' }));
     await waitFor(() => expect(asked).toContain(28));
+    expect(await screen.findByText('최근 28일로 받은 조언은 아직 없어요.')).toBeInTheDocument();
+    expect(adviceDays).toContain('28');
+    expect(screen.queryByText('칼슘부터 음식으로 챙겨 보세요.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '최근 28일로 조언 받기' })).toBeInTheDocument();
   });
 
-  it("채우면 닿는 영양소는 '양이 적어서', 지킨 나트륨 기준은 '기준 안', 곁들임 후보·설정 링크를 보이고, 판정이 바뀐 지난 조언은 흐리게 두고 다시 받기를 권한다", async () => {
+  it("채우면 닿는 영양소는 '양이 적어서'(양이 늘면 채워지는 묶음), 지킨 나트륨 기준은 '기준 안', 곁들임 후보·설정 링크를 보이고, 판정이 바뀐 지난 조언은 접어 두고 다시 받기를 권한다", async () => {
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
       http.get(NUTRITION_URL, () =>
@@ -2161,27 +2195,43 @@ describe('MealPage — 영양 탭', () => {
     );
     renderPage(undefined, '/meal/nutrition');
 
-    const zinc = (await screen.findByText('아연')).closest('li')!;
+    const focus = await screen.findByRole('region', { name: '먼저 볼 영양소' });
+    const amountGroup = screen.getByRole('region', { name: '먹는 양이 늘면 채워지는 영양소' });
+    const fine = screen.getByRole('region', { name: '충분하거나 기준 안' });
+    // 진짜 부족(비타민 C)이 '양이 적어서'(아연)보다 위 — 묶음 차례.
+    expect(focus.compareDocumentPosition(amountGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 비타민 C 는 첫 줄이라 채우는 법이 펼쳐져 있다 — 곁들임만(한 끼 후보는 없다).
+    expect(within(focus).getByText('곁들임').nextElementSibling).toHaveTextContent('파프리카·키위');
+    expect(within(focus).queryByText('한 끼로')).not.toBeInTheDocument();
+    // 양이 늘면 채워지는 묶음 — 펼치면 뜻을 한 줄로 말하고, 칩은 그대로 '양이 적어서'.
+    fireEvent.click(within(amountGroup).getByRole('button', { name: /^먹는 양이 늘면/ }));
+    expect(
+      within(amountGroup).getByText('먹은 것의 구성이 아니라 양이 적어 낮게 나왔어요. 끼니가 늘면 따라와요.'),
+    ).toBeInTheDocument();
+    const zinc = within(amountGroup).getByRole('button', { name: /^아연/ });
     // 예전 '기록 더 필요' — '안 먹음'을 다 표시한 사람에게는 빠진 기록이 없어 '양이 적어서'로 바꿨다(2026-11-27).
     expect(within(zinc).getByText('양이 적어서')).toBeInTheDocument();
     expect(within(zinc).queryByText('부족')).not.toBeInTheDocument();
-    expect(within(zinc).getByText(/끼니가 늘면 기준에 닿는 수준이에요/)).toBeInTheDocument();
+    fireEvent.click(zinc);
+    expect(within(amountGroup).getByText(/끼니가 늘면 기준에 닿는 수준이에요/)).toBeInTheDocument();
     // 나트륨은 '이보다 적게'인 기준이라 지켰을 때 '충분'이 아니라 '기준 안'(색은 그대로 초록).
-    const sodium = screen.getByText('나트륨').closest('li')!;
+    fireEvent.click(within(fine).getByRole('button', { name: /^충분하거나 기준 안/ }));
+    const sodium = within(fine).getByRole('button', { name: /^나트륨/ });
     expect(within(sodium).getByText('기준 안')).toHaveClass('meal-flag', 'meal-ok');
     expect(within(sodium).queryByText('충분')).not.toBeInTheDocument();
-    // 진짜 부족(비타민 C)이 '양이 적어서'(아연)보다 위.
-    const rows = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
-    expect(rows.findIndex((t) => t.startsWith('비타민 C'))).toBeLessThan(rows.findIndex((t) => t.startsWith('아연')));
-    expect(screen.getByText(/곁들임으로는 파프리카·키위/)).toBeInTheDocument();
-    expect(screen.queryByText(/한 끼로는/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '설정에서 성별·출생연도 넣기' })).toHaveAttribute(
       'href',
       '/meal/settings',
     );
 
-    expect(await screen.findByText(/지금 점검과 다를 수 있어요/)).toBeInTheDocument();
-    expect(screen.getByText('칼슘부터 음식으로 챙겨 보세요.').closest('.opacity-60')).not.toBeNull();
+    // 판정이 바뀐 지난 조언 — 흐리게 펼쳐 두지 않고 접는다(열면 흐리지 않게 읽힌다). 단추는 다시 받기 하나.
+    expect(await screen.findByText(/지난 조언은 지금 점검과 다를 수 있어 접어 뒀어요/)).toBeInTheDocument();
+    const fold = screen.getByText('지난 조언 보기 · 2026-10-04 · 최근 14일 기준').closest('details')!;
+    expect(fold).not.toHaveAttribute('open');
+    expect(fold).toHaveTextContent('칼슘부터 음식으로 챙겨 보세요.');
+    expect(fold.closest('.opacity-60')).toBeNull();
+    expect(screen.getByRole('button', { name: '최근 14일로 조언 받기' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '다시 쓰기' })).not.toBeInTheDocument();
   });
 
   it("기록 열량이 필요량의 60%에 못 미치면 '부족' 대신 '기록상 부족', 조언은 모자란 양·추천 칩 없이 영양제 이야기를 접어 둔다", async () => {
@@ -2226,7 +2276,8 @@ describe('MealPage — 영양 탭', () => {
     expect(chip).toHaveClass('meal-flag', 'meal-short');
     expect(chip).toHaveAttribute('data-dashed', 'true');
     expect(screen.queryByText('부족')).not.toBeInTheDocument();
-    // 나트륨도 초록 '기준 안'이 아니라 점선 '기록상 기준 안'.
+    // 나트륨도 초록 '기준 안'이 아니라 점선 '기록상 기준 안'(충분하거나 기준 안 묶음 — 펼쳐서 본다).
+    fireEvent.click(screen.getByRole('button', { name: /^충분하거나 기준 안/ }));
     const sodium = screen.getByText('기록상 기준 안');
     expect(sodium).toHaveClass('meal-flag', 'meal-faint');
     expect(sodium).toHaveAttribute('data-dashed', 'true');
@@ -2237,7 +2288,7 @@ describe('MealPage — 영양 탭', () => {
     expect(screen.getByText(/열량을 모르는 음식 5개/)).not.toHaveClass('font-semibold');
     // 무엇을 하면 분명해지는지 — 9일의 70% 는 7일.
     expect(
-      screen.getByText('반찬·우유·과일까지 답한 날은 9일 중 2일이에요. 7일쯤 되면 진짜 부족인지 분명하게 말할 수 있어요.'),
+      screen.getByText('반찬·우유·과일까지 답한 날은 9일 중 2일이에요. 7일쯤 되면 부족인지 더 정확하게 볼 수 있어요.'),
     ).toBeInTheDocument();
 
     expect(await screen.findByText(/얼마나 모자란지는 계산하지 않았어요/)).toBeInTheDocument();

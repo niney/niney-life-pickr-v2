@@ -945,6 +945,12 @@ html.dark:has(.meal-app) {
   .meal-nline-group { padding-top: 0.75rem; border-top: 1px solid var(--border); }
   .meal-nline-more { display: flex; flex-wrap: wrap; width: 100%; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; margin-top: 0.35rem; padding: 0.4rem 0; font-size: 0.8125rem; font-weight: 700; text-align: left; }
   .meal-nline-detail { margin: 0.25rem 0 0.6rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 6px; }
+  /* 영양 탭 줄을 펼치면 보이는 채우는 법(2026-12-25) — 한 문장으로 잇던 '한 끼로는 … · 곁들임으로는 … · 많이 든 음식: …'을
+     이름 · 음식 두 칸 표로. */
+  .meal-nfill { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.2rem 0.75rem; font-size: 0.75rem; line-height: 1.45; }
+  .meal-nfill > div { display: contents; }
+  .meal-nfill dt { font-weight: 700; white-space: nowrap; }
+  .meal-nfill dd { color: var(--muted-foreground); }
   /* 범위 막대 — 가는 바탕선 위에 적정 범위 띠(옅은 먹), 내 비율만큼 가는 먹 막대. 기준 대비 막대(굵은 막대·회색 바탕)와 모양을 갈라
      '열량 중 %'를 '기준의 %'로 읽지 않게 한다. */
   .meal-range { position: relative; display: block; height: 0.6rem; }

@@ -122,6 +122,8 @@ describe('그날 곁들인 것까지 다 아는가', () => {
   it('안내와 상세 한 줄', () => {
     expect(mealExtrasProgressText(0, 13)).toContain('13일 중 10일쯤');
     expect(mealExtrasProgressText(3, 13)).toContain('13일 중 3일이에요. 10일쯤 되면');
+    // '진짜 부족인지 분명하게'는 단정하는 말투라 누그러뜨렸다(2026-12-25).
+    expect(mealExtrasProgressText(0, 13)).toMatch(/부족인지 더 정확하게 볼 수 있어요.$/);
     expect(mealNoExtrasText(['fruit', 'dairy', 'side'])).toBe('반찬 없음 · 이날 우유·과일 없음');
     expect(mealNoExtrasText(['fruit'])).toBe('이날 과일 없음');
     expect(mealNoExtrasText([])).toBeNull();

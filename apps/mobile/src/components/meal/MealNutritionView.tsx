@@ -8,17 +8,26 @@ import type {
   MealNutritionAnalysisType,
 } from '@repo/api-contract';
 import {
+  MEAL_NUTRIENT_METER_LEGEND,
+  MEAL_NUTRITION_ADVICE_STALE_NOTE,
+  MEAL_NUTRITION_ADVICE_TITLE,
   SegmentedControl,
+  mealNutrientFillRows,
+  mealNutritionAdviceAction,
+  mealNutritionAdviceEmptyText,
+  mealNutritionAdviceFoldLabel,
+  mealNutritionGroupNames,
+  mealNutritionGroups,
   useCreateMealNutritionAdvice,
   useLatestMealNutritionAdvice,
   useMealNutrition,
   useTheme,
+  type MealNutritionGroup,
   type Theme,
 } from '@repo/shared';
 import {
   MEAL_NUTRIENT_DATA_SOURCES,
   MEAL_NUTRIENT_REFERENCE_LABEL,
-  MEAL_NUTRIENT_STATUS_ORDER,
   formatNutrientAmount,
   mealExtrasProgressText,
   mealNutrientDisplayStatus,
@@ -37,6 +46,8 @@ import { mealFont, mealRadius } from './mealTokens';
 // 영양 — 웹 MealNutritionTab 과 같은 구성. 최근 기록의 하루 평균을 한국인 영양소 섭취기준(2020)과 견주고(서버 계산),
 // 모자란 영양소를 음식·영양제(성분·형태, 제품명 없음)로 채우는 조언을 받는다. 조언은 LLM 이라 누를 때만 만들고,
 // 같은 날·같은 기록이면 서버가 저장본을 준다("다시 쓰기"만 새로). 막대는 View 폭 계산으로 그린다.
+// 2026-12-25(웹과 같이): 점검 줄을 판정의 성격으로 묶고(먼저 볼 것만 펼침) 줄의 덧말·채우는 법은 눌러야 펼친다. 조언은 고른
+// 기간으로 받은 것만 보이고, 판정이 달라진 지난 조언은 접는다. 묶음·글은 @repo/shared meal/nutritionGroups.
 
 const MEAL_NUTRITION_PERIODS = [7, 14, 28] as const;
 export type MealNutritionPeriod = (typeof MEAL_NUTRITION_PERIODS)[number];
@@ -115,7 +126,6 @@ const AnalysisBody = ({
 }) => {
   const theme = useTheme();
   const router = useRouter();
-  const [showUnknown, setShowUnknown] = useState(false);
   // 한 끼만 적혀 평균에서 빠진 지난날. 정리하면 '기록 부족'이 '점검'으로 바뀔 수 있다 — 두 갈래 모두 둘째 자리에 둬야
   // 이 부품이 살아남아 방금 표시한 것을 되돌릴 수 있다.
   const review = (
@@ -134,12 +144,7 @@ const AnalysisBody = ({
       </View>
     );
   }
-  const sorted = [...data.nutrients].sort(
-    (a, b) =>
-      MEAL_NUTRIENT_STATUS_ORDER[mealNutrientDisplayStatus(a)] - MEAL_NUTRIENT_STATUS_ORDER[mealNutrientDisplayStatus(b)],
-  );
-  const measured = sorted.filter((n) => n.status !== 'unknown');
-  const unknown = sorted.filter((n) => n.status === 'unknown');
+  const groups = mealNutritionGroups(data.nutrients);
   return (
     <View style={styles.body}>
       <Text style={styles.meta}>
@@ -165,96 +170,161 @@ const AnalysisBody = ({
           <MaterialCommunityIcons name="chevron-right" size={16} color={theme.colors.primary} />
         </Pressable>
       ) : null}
-      {measured.map((n) => (
-        <NutrientRow key={n.key} n={n} styles={styles} />
-      ))}
-      {/* 판단 보류(값이 없는 영양소)는 빈 막대만 늘어놓아 화면 절반을 차지했다 — 접어 두고 눌러야 편다. */}
-      {unknown.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: showUnknown }}
-          onPress={() => setShowUnknown((v) => !v)}
-          style={styles.moreRow}
-        >
-          <Text style={styles.moreText}>
-            판단 보류 {unknown.length}개 {showUnknown ? '접기' : '보기'}
-          </Text>
-          <MaterialCommunityIcons
-            name={showUnknown ? 'chevron-up' : 'chevron-down'}
-            size={18}
-            color={theme.colors.textMuted}
-          />
-        </Pressable>
-      ) : null}
-      {showUnknown ? unknown.map((n) => <NutrientRow key={n.key} n={n} styles={styles} />) : null}
+      <Text style={styles.small}>{MEAL_NUTRIENT_METER_LEGEND}</Text>
+      {/* 처음엔 첫 묶음(대개 '먼저 볼 영양소')만 펼친다. 판단 보류도 맨 뒤 묶음으로 접힌다. */}
+      <View>
+        {groups.map((g, i) => (
+          <NutrientGroup key={g.key} group={g} defaultOpen={i === 0} styles={styles} />
+        ))}
+      </View>
       <Text style={styles.small}>식단 데이터에 값이 없어 판단하지 않는 영양소: {data.notMeasured.join(', ')}</Text>
       <Text style={styles.small}>{MEAL_NUTRIENT_DATA_SOURCES}</Text>
     </View>
   );
 };
 
-const NutrientRow = ({ n, styles }: { n: MealNutrientResultType; styles: Styles }) => {
+// 판정 묶음 하나 — 머리를 누르면 펼치고 접는다. 접혀 있으면 머리에 든 영양소 이름을 보인다. 처음 펼친 묶음은 첫 줄의
+// 채우는 법까지 펼쳐 둔다(웹과 같다).
+const NutrientGroup = ({ group, defaultOpen, styles }: { group: MealNutritionGroup; defaultOpen: boolean; styles: Styles }) => {
+  const theme = useTheme();
+  const [open, setOpen] = useState(defaultOpen);
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(
+    () => new Set(defaultOpen && group.rows[0] ? [group.rows[0].key] : []),
+  );
+  const toggleRow = (key: string) =>
+    setOpenRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const count = `${group.rows.length}개`;
+  return (
+    <View style={styles.group}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${group.title} ${count}`}
+        onPress={() => setOpen((v) => !v)}
+        style={styles.groupHead}
+      >
+        <Text style={styles.groupTitle}>{group.title}</Text>
+        <Text style={styles.groupSum} numberOfLines={1}>
+          {open ? count : `${count} · ${mealNutritionGroupNames(group.rows)}`}
+        </Text>
+        <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.textMuted} />
+      </Pressable>
+      {open ? (
+        <View style={styles.groupBody}>
+          {group.note ? <Text style={styles.small}>{group.note}</Text> : null}
+          {group.rows.map((n) => (
+            <NutrientRow key={n.key} n={n} open={openRows.has(n.key)} onToggle={() => toggleRow(n.key)} styles={styles} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+// 줄 하나 — 이름·판정·양·막대는 늘 보이고, 기준 이름·덧말·채우는 법·주로 먹은 음식은 눌러야 펼친다. 건강식단 이야기 링크는
+// 접어도 보인다(맞는 이야기가 있을 때만).
+const NutrientRow = ({
+  n,
+  open,
+  onToggle,
+  styles,
+}: {
+  n: MealNutrientResultType;
+  open: boolean;
+  onToggle: () => void;
+  styles: Styles;
+}) => {
+  const theme = useTheme();
   const shown = mealNutrientDisplayStatus(n);
   // 지킨 나트륨은 '충분'이 아니라 '기준 안' — 넘지 말아야 할 기준이라 더 먹어도 된다는 말로 읽히면 안 된다(웹과 같다).
   const statusText = mealNutrientStatusText(shown, n.reference.kind);
-  const short = n.status === 'low' || n.status === 'borderline';
+  const fill = mealNutrientFillRows(n);
+  const sources = fill.length === 0 && n.status !== 'unknown' ? n.topSources : [];
   return (
-    <View style={styles.row} accessibilityLabel={`${n.label} ${statusText}`}>
-      <MealNutrientLine
-        label={n.label}
-        status={shown}
-        statusLabel={statusText}
-        value={`${n.intakePerDay !== null ? amount(n.intakePerDay, n.unit) : '-'} / ${amount(n.reference.amount, n.unit)}${n.percent !== null ? ` (${n.percent}%)` : ''}`}
-      />
-      <MealNutrientMeter percent={n.percent} status={shown} />
-      <Text style={styles.small}>
-        {MEAL_NUTRIENT_REFERENCE_LABEL[n.reference.kind]} 기준
-        {n.note ? ` · ${n.note}` : ''}
-      </Text>
-      {short && (n.foodSuggestions.length > 0 || n.sideSuggestions.length > 0 || n.typicalFoods.length > 0) ? (
-        <Text style={styles.small}>
-          {n.foodSuggestions.length > 0 ? `한 끼로는 ${n.foodSuggestions.join('·')} · ` : ''}
-          {n.sideSuggestions.length > 0 ? `곁들임으로는 ${n.sideSuggestions.join('·')} · ` : ''}많이 든 음식:{' '}
-          {n.typicalFoods.join(', ')}
-        </Text>
+    <View style={styles.row}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${n.label} ${statusText}`}
+        onPress={onToggle}
+        style={styles.rowPress}
+      >
+        <View style={styles.rowHead}>
+          <View style={styles.rowLine}>
+            <MealNutrientLine
+              label={n.label}
+              status={shown}
+              statusLabel={statusText}
+              value={`${n.intakePerDay !== null ? amount(n.intakePerDay, n.unit) : '-'} / ${amount(n.reference.amount, n.unit)}${n.percent !== null ? ` (${n.percent}%)` : ''}`}
+            />
+          </View>
+          <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={theme.colors.textMuted} />
+        </View>
+        <MealNutrientMeter percent={n.percent} status={shown} />
+      </Pressable>
+      {open ? (
+        <View style={styles.rowDetail}>
+          <Text style={styles.small}>
+            {MEAL_NUTRIENT_REFERENCE_LABEL[n.reference.kind]} 기준
+            {n.note ? ` · ${n.note}` : ''}
+          </Text>
+          {fill.map((r) => (
+            <View key={r.label} style={styles.fillRow}>
+              <Text style={styles.fillLabel}>{r.label}</Text>
+              <Text style={styles.fillValue}>{r.value}</Text>
+            </View>
+          ))}
+          {sources.length > 0 ? <Text style={styles.small}>주로 {sources.join('·')}에서</Text> : null}
+        </View>
       ) : null}
       <MealNutrientStoryLink nutrient={n.key} status={n.status} />
     </View>
   );
 };
 
+// 조언 — 고른 기간으로 받은 것만 보이고(없으면 받기 단추만), 판정이 달라진 지난 조언은 접어 둔다. 단추는 하나 — 받기 또는,
+// 지금과 같은 조언이 있으면 다시 쓰기(웹과 같다).
 const AdviceCard = ({ days, ready, styles }: { days: MealNutritionPeriod; ready: boolean; styles: Styles }) => {
-  const latest = useLatestMealNutritionAdvice();
+  const theme = useTheme();
+  const latest = useLatestMealNutritionAdvice(days);
   const create = useCreateMealNutritionAdvice();
   const advice = latest.data?.advice ?? null;
-  // 조언 방식이 바뀌었거나 지금 점검의 판정이 조언 때와 달라졌다 — 옛 조언을 흐리게 두고 다시 받기를 권한다.
   const stale = !!advice && latest.data?.stale === true;
+  const action = mealNutritionAdviceAction(latest.data);
+  const [showStale, setShowStale] = useState(false);
   const request = (force: boolean) => create.mutate({ days, force });
 
   return (
     <MealSection>
       <MealSectionTitle
-        title="나에게 맞는 영양제"
+        title={MEAL_NUTRITION_ADVICE_TITLE}
         sub="모자란 영양소를 음식으로 먼저 채우는 법과, 영양제를 고른다면 어떤 성분·형태가 좋은지 알려 드려요. 제품은 추천하지 않아요."
       />
       <View style={styles.actionRow}>
-        <MealButton
-          label={`최근 ${days}일로 조언 받기`}
-          onPress={() => request(false)}
-          loading={create.isPending}
-          disabled={!ready}
-          style={styles.actionButton}
-        />
-        {advice ? (
+        {action === 'rewrite' ? (
           <MealButton
             label="다시 쓰기"
             variant="secondary"
             icon="refresh"
             onPress={() => request(true)}
-            disabled={create.isPending || !ready}
+            loading={create.isPending}
+            disabled={!ready}
             style={styles.actionButton}
           />
-        ) : null}
+        ) : (
+          <MealButton
+            label={`최근 ${days}일로 조언 받기`}
+            onPress={() => request(false)}
+            loading={create.isPending}
+            disabled={!ready}
+            style={styles.actionButton}
+          />
+        )}
       </View>
       {!ready ? (
         <Text style={styles.small}>기록이 더 쌓이면 조언을 받을 수 있어요.</Text>
@@ -264,15 +334,32 @@ const AdviceCard = ({ days, ready, styles }: { days: MealNutritionPeriod; ready:
       {create.error ? (
         <Note tone="warn">{create.error instanceof Error ? create.error.message : '조언을 받지 못했어요.'}</Note>
       ) : null}
-      {stale && !create.isPending ? (
-        <Note tone="warn">기록이나 점검 방식이 바뀌어 아래 조언이 지금 점검과 다를 수 있어요. 위 단추로 새로 받아 보세요.</Note>
-      ) : null}
+      {stale && !create.isPending ? <Note tone="warn">{MEAL_NUTRITION_ADVICE_STALE_NOTE}</Note> : null}
       {latest.isLoading ? (
         <StateBlock kind="loading" />
+      ) : advice && stale ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showStale }}
+            onPress={() => setShowStale((v) => !v)}
+            style={styles.moreRow}
+          >
+            <Text style={styles.moreText}>
+              {mealNutritionAdviceFoldLabel(mealDateTitle(advice.targetDate, toLocalDateKey(new Date())), advice.analysis.days)}
+            </Text>
+            <MaterialCommunityIcons
+              name={showStale ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={theme.colors.textMuted}
+            />
+          </Pressable>
+          {showStale ? <AdviceBody advice={advice} styles={styles} /> : null}
+        </>
       ) : advice ? (
-        <View style={stale ? styles.dim : undefined}>
-          <AdviceBody advice={advice} styles={styles} />
-        </View>
+        <AdviceBody advice={advice} styles={styles} />
+      ) : ready && !create.isPending ? (
+        <Text style={styles.small}>{mealNutritionAdviceEmptyText(days)}</Text>
       ) : null}
     </MealSection>
   );
@@ -362,7 +449,17 @@ const AdviceLine = ({ label, text, styles }: { label: string; text: string; styl
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
     body: { gap: 12 },
-    dim: { opacity: 0.6 },
+    group: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border },
+    groupHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 },
+    groupTitle: { fontSize: mealFont.body, fontWeight: '800', color: theme.colors.text },
+    groupSum: { flex: 1, textAlign: 'right', fontSize: mealFont.caption, color: theme.colors.textMuted },
+    groupBody: { gap: 10, paddingBottom: 10 },
+    rowPress: { gap: 5, paddingVertical: 2 },
+    rowLine: { flex: 1 },
+    rowDetail: { gap: 4, paddingTop: 2 },
+    fillRow: { flexDirection: 'row', gap: 8 },
+    fillLabel: { width: 64, fontSize: mealFont.caption, fontWeight: '700', color: theme.colors.text },
+    fillValue: { flex: 1, fontSize: mealFont.caption, lineHeight: 17, color: theme.colors.textMuted },
     linkRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 2 },
     linkText: { fontSize: mealFont.footnote, fontWeight: '600', color: theme.colors.primary },
     moreRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },

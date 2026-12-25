@@ -132,5 +132,5 @@ export const areMealExtrasKnown = (knownDays: number, days: number): boolean =>
 /** 기록이 적어 부족을 단정하지 않을 때, 무엇을 하면 분명해지는지 — 영양소 점검 안내 아래 한 줄(웹·앱). */
 export const mealExtrasProgressText = (knownDays: number, days: number): string =>
   knownDays > 0
-    ? `반찬·우유·과일까지 답한 날은 ${days}일 중 ${knownDays}일이에요. ${mealExtrasDaysNeeded(days)}일쯤 되면 진짜 부족인지 분명하게 말할 수 있어요.`
-    : `식단을 적을 때 반찬·우유·과일을 묻는 칸에 답해 주세요(안 먹었으면 ‘없음’). ${days}일 중 ${mealExtrasDaysNeeded(days)}일쯤 답하면 진짜 부족인지 분명하게 말할 수 있어요.`;
+    ? `반찬·우유·과일까지 답한 날은 ${days}일 중 ${knownDays}일이에요. ${mealExtrasDaysNeeded(days)}일쯤 되면 부족인지 더 정확하게 볼 수 있어요.`
+    : `식단을 적을 때 반찬·우유·과일을 묻는 칸에 답해 주세요(안 먹었으면 ‘없음’). ${days}일 중 ${mealExtrasDaysNeeded(days)}일쯤 답하면 부족인지 더 정확하게 볼 수 있어요.`;
