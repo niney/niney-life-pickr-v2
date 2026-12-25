@@ -1,0 +1,305 @@
+{
+  "slug": "kcal-bibim-noodle-swaps",
+  "status": "draft",
+  "title": "있는 재료로 비빔국수 열량 줄이기",
+  "summary": "소면 반에 곤약면 반. 집에 없는 재료는 냉장고에 있는 것으로 바꿔 보고, 한 그릇이 어떻게 달라지는지 같이 봐요.",
+  "topic": { "nutrient": "kcal", "direction": "reduce" },
+  "look": "fridge",
+  "publishedAt": "2026-12-25",
+  "reviewedAt": null,
+  "sources": [
+    {
+      "id": "rda-fct-10",
+      "label": "농촌진흥청 국가표준식품성분표 제10개정판(국가표준식품성분 DB 10.4)",
+      "url": "https://www.nics.go.kr/food/kfi/fct/fctIntro/list?menuId=PS03562"
+    },
+    {
+      "id": "mfds-processed-full",
+      "label": "식약처 식품영양성분 데이터베이스 가공식품 전체판(2026-10-29, 329,378건) — 제품들의 중앙값(두부로 만든 두부면은 22개 제품)",
+      "url": "https://various.foodsafetykorea.go.kr/nutrient/general/down/list.do"
+    }
+  ],
+  "foods": [
+    { "id": "somen-dry", "label": "소면(마른 것)", "ref": { "db": "raw", "code": "R101-018010002-0000" } },
+    { "id": "somen", "label": "소면(삶은 것)", "ref": { "db": "raw", "code": "R101-018010083-0000" } },
+    { "id": "soba", "label": "메밀국수(삶은 것)", "ref": { "db": "raw", "code": "R101-005000083-0000" } },
+    { "id": "udon", "label": "우동면(삶은 것)", "ref": { "db": "raw", "code": "R101-018020046-0000" } },
+    { "id": "spaghetti", "label": "스파게티(삶은 것)", "ref": { "db": "raw", "code": "R101-024020083-0000" } },
+    { "id": "rice-noodle", "label": "쌀국수(삶은 것)", "ref": { "db": "raw", "code": "R101-010000083-0000" } },
+    { "id": "glass-noodle", "label": "당면(삶은 것)", "ref": { "db": "raw", "code": "R102-007010046-0000" } },
+    { "id": "konjac-noodle", "label": "곤약면", "ref": { "db": "raw", "code": "R102-009010047-0000" } },
+    { "id": "noodle-squash", "label": "국수호박(데친 것)", "ref": { "db": "raw", "code": "R106-198020047-0000" } },
+    { "id": "cabbage", "label": "양배추(삶은 것)", "ref": { "db": "raw", "code": "R106-129000046-0000" } },
+    {
+      "id": "tofu-noodle",
+      "label": "두부면(두부로 만든 것)",
+      "manual": {
+        "per100": { "kcal": 169.5, "carbG": 3.9, "proteinG": 16, "fatG": 10, "sugarG": 0 },
+        "source": "mfds-processed-full",
+        "note": "식품분류 두부·가공두부, 이름에 두부면·면두부, 요리 제품 빼고 제조사·값이 같은 것은 한 번만"
+      }
+    },
+    {
+      "id": "tofu-noodle-konjac",
+      "label": "두부면(곤약을 섞은 것)",
+      "group": { "db": "processed-full", "category": "두부류 또는 묵류", "sub": "묵류", "all": ["두부면"] }
+    },
+    {
+      "id": "tofu-noodle-wheat",
+      "label": "두부면(밀가루 면)",
+      "group": { "db": "processed-full", "category": "면류", "sub": "숙면", "all": ["두부면"], "none": ["맛"] }
+    },
+    { "id": "pot-noodle-janchi", "label": "잔치국수", "ref": { "db": "dish", "code": "D103-142410000-0001" } },
+    { "id": "pot-noodle-naengmyeon", "label": "물냉면", "ref": { "db": "dish", "code": "D103-144180000-0001" } },
+    { "id": "pot-noodle-bibim", "label": "비빔국수", "ref": { "db": "dish", "code": "D103-142270000-0001" } },
+    { "id": "pot-noodle-kalguksu", "label": "칼국수", "ref": { "db": "dish", "code": "D103-174000000-0001" } },
+    { "id": "pot-noodle-kongguksu", "label": "콩국수", "ref": { "db": "dish", "code": "D103-175000000-0001" } },
+    { "id": "pot-noodle-jjolmyeon", "label": "쫄면", "ref": { "db": "dish", "code": "D103-173000000-0001" } },
+    { "id": "rice", "label": "흰쌀밥", "ref": { "db": "raw", "code": "R101-013000300-0000" } },
+    { "id": "boiled-egg", "label": "삶은 달걀", "ref": { "db": "raw", "code": "R210-003000046-0000" } },
+    { "id": "tofu", "label": "두부(모두부·부침두부)", "group": { "db": "processed-full", "rep": "두부", "all": ["두부"], "none": ["순두부", "연두부", "면", "유부"] } },
+    { "id": "chicken-breast", "label": "닭가슴살(삶은 것)", "ref": { "db": "raw", "code": "R209-008000546-0000" } },
+    { "id": "tuna", "label": "참치 통조림(기름 담금)", "ref": { "db": "raw", "code": "R211-059014029-0000" } },
+    { "id": "cucumber", "label": "오이", "ref": { "db": "raw", "code": "R106-148050001-0000" } },
+    { "id": "carrot", "label": "당근", "ref": { "db": "raw", "code": "R106-041007601-0000" } },
+    {
+      "id": "perilla",
+      "label": "깻잎",
+      "manual": {
+        "per100": { "kcal": 38, "carbG": 6.94, "proteinG": 3.69, "fatG": 0.56, "sugarG": 0, "fiberG": 5, "sodiumMg": 1, "potassiumMg": 422, "calciumMg": 241, "vitaminCMg": 15.18 },
+        "source": "rda-fct-10",
+        "note": "DB 10.4 '들깻잎, 생것'(색인 853). 식약처 원재료 표준데이터에 깻잎이 없다"
+      }
+    },
+    { "id": "lettuce", "label": "상추", "ref": { "db": "raw", "code": "R106-101173701-0000" } },
+    {
+      "id": "gochujang",
+      "label": "고추장",
+      "manual": {
+        "per100": { "kcal": 205, "carbG": 51.76, "proteinG": 3.66, "fatG": 1.38, "sugarG": 21.84, "fiberG": 5.2, "sodiumMg": 2486, "potassiumMg": 422, "calciumMg": 25 },
+        "source": "rda-fct-10",
+        "note": "DB 10.4 '고추장, 개량'(색인 3020). 식약처 원재료 표준데이터에 고추장이 없다"
+      }
+    },
+    {
+      "id": "soy",
+      "label": "진간장",
+      "manual": {
+        "per100": { "kcal": 103, "carbG": 16.54, "proteinG": 9.15, "fatG": 0, "sugarG": 0, "fiberG": 0.8, "sodiumMg": 4783, "potassiumMg": 480, "calciumMg": 25, "vitaminCMg": 0 },
+        "source": "rda-fct-10",
+        "note": "DB 10.4 '간장, 개량, 양조'(색인 3011). 원재료 표준데이터의 간장은 재래간장뿐이다"
+      }
+    },
+    {
+      "id": "vinegar",
+      "label": "양조식초",
+      "manual": {
+        "per100": { "kcal": 1, "carbG": 0.34, "proteinG": 0.02, "fatG": 0, "sugarG": 0, "fiberG": 0, "sodiumMg": 1, "potassiumMg": 2, "calciumMg": 3 },
+        "source": "rda-fct-10",
+        "note": "DB 10.4 '식초, 양조'(색인 3072). 식약처 원재료 표준데이터에 식초가 없다"
+      }
+    },
+    { "id": "sesame-oil", "label": "참기름", "ref": { "db": "raw", "code": "R114-020000000-0000" } },
+    { "id": "perilla-oil", "label": "들기름", "ref": { "db": "raw", "code": "R114-003000000-0000" } },
+    { "id": "sesame-seed", "label": "볶은 참깨", "ref": { "db": "raw", "code": "R105-026020058-0000" } }
+  ],
+  "recipe": {
+    "name": "반반 비빔국수",
+    "servings": 1,
+    "dishType": "noodle",
+    "cuisine": "korean",
+    "ingredients": [
+      { "food": "somen", "grams": 145, "label": "삶은 소면", "note": "마른 면 50g을 삶은 것", "icon": "somen" },
+      { "food": "konjac-noodle", "grams": 150, "label": "곤약면", "note": "물기 뺀 무게", "icon": "konjac" },
+      { "food": "boiled-egg", "grams": 50, "label": "삶은 달걀 1개", "icon": "egg" },
+      { "food": "cucumber", "grams": 50, "label": "오이 1/4개", "icon": "cucumber" },
+      { "food": "lettuce", "grams": 30, "label": "상추 4장", "icon": "leaf" },
+      { "food": "gochujang", "grams": 15, "label": "고추장 1큰술 조금 못 되게", "part": "sauce", "icon": "gochujang" },
+      { "food": "vinegar", "grams": 10, "label": "식초 2작은술", "part": "sauce" },
+      { "food": "sesame-oil", "grams": 4, "label": "참기름 1작은술", "part": "sauce", "icon": "sesame" },
+      { "food": "sesame-seed", "grams": 2, "label": "깨 조금", "icon": "sesameseed" }
+    ],
+    "steps": [
+      {
+        "text": "곤약면은 체에 밭쳐 찬물에 헹군 뒤 끓는 물에 1분 데쳐 건져요. 같은 물에 소면 50g을 넣어 3~4분 삶아요.",
+        "tip": "곤약면 특유의 냄새는 헹구고 데치면 줄어요.",
+        "icon": "pot"
+      },
+      {
+        "text": "삶은 소면은 찬물에 비벼 씻어 물기를 꼭 짜요. 오이는 채 썰고 상추는 한입 크기로 뜯어요.",
+        "tip": "전분기를 씻어 내야 면이 붇지 않아요.",
+        "icon": "cucumber"
+      },
+      {
+        "text": "고추장·식초·참기름을 섞은 양념에 두 가지 면과 채소를 넣어 비비고, 삶은 달걀과 깨를 올려요.",
+        "tip": "양념은 조금 남겼다가 싱거우면 더해요.",
+        "icon": "bibimnoodle"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "type": "cover",
+      "kicker": "국수 열량 줄이기",
+      "title": "있는 재료로 비빔국수 열량 줄이기",
+      "subtitle": "소면 반에 곤약면 반. 없는 재료는 냉장고에 있는 것으로 바꿔 봐요"
+    },
+    {
+      "type": "bars",
+      "title": "국수 한 그릇, 밥 한 공기",
+      "bars": [
+        { "label": "소면 한 그릇(마른 면 100g)", "value": { "food": "somen-dry", "nutrient": "kcal", "grams": 100 }, "highlight": true },
+        { "label": "밥 한 공기(210g)", "value": { "food": "rice", "nutrient": "kcal", "grams": 210 } }
+      ],
+      "note": "면만 센 값이에요. 국물과 양념은 여기에 더해져요."
+    },
+    {
+      "type": "lineup",
+      "title": "면끼리는 비슷해요",
+      "basis": "삶은 면 100g",
+      "rows": [
+        { "label": "쌀국수", "value": { "food": "rice-noodle", "nutrient": "kcal", "grams": 100 }, "icon": "ricenoodle" },
+        { "label": "우동", "value": { "food": "udon", "nutrient": "kcal", "grams": 100 }, "icon": "udon" },
+        { "label": "스파게티", "value": { "food": "spaghetti", "nutrient": "kcal", "grams": 100 }, "icon": "spaghetti" },
+        { "label": "소면", "value": { "food": "somen", "nutrient": "kcal", "grams": 100 }, "icon": "somen", "highlight": true },
+        { "label": "당면", "value": { "food": "glass-noodle", "nutrient": "kcal", "grams": 100 }, "icon": "glassnoodle" },
+        { "label": "메밀국수", "value": { "food": "soba", "nutrient": "kcal", "grams": 100 }, "icon": "soba" }
+      ],
+      "note": "메밀이나 쌀로 만든 면으로 바꿔도 열량은 크게 달라지지 않아요."
+    },
+    {
+      "type": "lineup",
+      "title": "국수마다 한 그릇은 달라요",
+      "basis": "집에서 만든 한 그릇",
+      "rows": [
+        { "label": "잔치국수", "sub": "한 그릇 700g", "value": { "dish": "pot-noodle-janchi", "nutrient": "kcal" } },
+        { "label": "물냉면", "sub": "한 그릇 700g", "value": { "dish": "pot-noodle-naengmyeon", "nutrient": "kcal" } },
+        { "label": "비빔국수", "sub": "한 그릇 500g", "value": { "dish": "pot-noodle-bibim", "nutrient": "kcal" } },
+        { "label": "칼국수", "sub": "한 그릇 700g", "value": { "dish": "pot-noodle-kalguksu", "nutrient": "kcal" } },
+        { "label": "콩국수", "sub": "한 그릇 800g", "value": { "dish": "pot-noodle-kongguksu", "nutrient": "kcal" } },
+        { "label": "쫄면", "sub": "한 그릇 550g", "value": { "dish": "pot-noodle-jjolmyeon", "nutrient": "kcal" } }
+      ],
+      "note": "집에서 만든 한 그릇을 잰 값이라 그릇마다 양이 달라요. 집집마다 달라요."
+    },
+    {
+      "type": "bars",
+      "title": "흔한 비빔국수와 반반 비빔국수",
+      "bars": [
+        { "label": "집에서 만든 비빔국수 한 그릇", "value": { "dish": "pot-noodle-bibim", "nutrient": "kcal" } },
+        { "label": "반반 비빔국수 1인분", "value": { "recipe": "kcal" }, "aside": { "recipe": "proteinG" }, "highlight": true }
+      ],
+      "note": "소면을 반만 넣고 곤약면으로 그릇을 채웠어요. 만드는 법은 아래에 있어요."
+    },
+    {
+      "type": "swap",
+      "title": "냉장고에 없는 건 바꿔요",
+      "basis": "반반 비빔국수 1인분",
+      "shelves": [
+        {
+          "shelf": "top",
+          "items": [
+            { "ingredient": "somen", "item": "somen" },
+            { "ingredient": "konjac-noodle", "item": "konjac" }
+          ]
+        },
+        { "shelf": "middle", "items": [{ "ingredient": "boiled-egg", "label": "삶은 달걀", "item": "egg" }] },
+        {
+          "shelf": "drawer",
+          "items": [
+            { "ingredient": "cucumber", "label": "오이", "item": "cucumber" },
+            { "ingredient": "lettuce", "label": "상추", "item": "lettuce" }
+          ]
+        },
+        {
+          "shelf": "door",
+          "items": [
+            { "ingredient": "gochujang", "label": "고추장", "item": "gochujang" },
+            { "ingredient": "vinegar", "label": "식초", "item": "vinegar" },
+            { "ingredient": "sesame-oil", "label": "참기름", "item": "sesameoil" },
+            { "ingredient": "sesame-seed", "label": "깨", "item": "sesame" }
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "ingredient": "konjac-noodle",
+          "missing": "곤약면이 없으면",
+          "options": [
+            { "food": "cabbage", "grams": 150, "label": "데친 양배추", "item": "cabbage" },
+            { "food": "noodle-squash", "grams": 150, "label": "국수호박", "item": "squash" }
+          ]
+        },
+        {
+          "ingredient": "boiled-egg",
+          "missing": "달걀이 없으면",
+          "options": [
+            { "food": "tofu", "grams": 80, "label": "두부", "item": "tofu" },
+            { "food": "chicken-breast", "grams": 50, "label": "닭가슴살", "sub": "삶은 것", "item": "chicken" },
+            { "food": "tuna", "grams": 50, "label": "참치캔", "item": "tuna" }
+          ]
+        },
+        {
+          "ingredient": "cucumber",
+          "missing": "오이가 없으면",
+          "options": [
+            { "food": "carrot", "grams": 50, "label": "당근", "item": "carrot" },
+            { "food": "perilla", "grams": 20, "label": "깻잎", "sub": "10장", "item": "perilla" }
+          ]
+        },
+        {
+          "ingredient": "gochujang",
+          "missing": "고추장이 없으면",
+          "options": [{ "food": "soy", "grams": 15, "label": "진간장", "sub": "1큰술", "item": "soy" }]
+        },
+        {
+          "ingredient": "sesame-oil",
+          "missing": "참기름이 없으면",
+          "options": [{ "food": "perilla-oil", "grams": 4, "label": "들기름", "sub": "1작은술", "item": "perillaoil" }]
+        }
+      ],
+      "courses": [
+        { "name": "기본", "say": "소면 반에 곤약면 반", "picks": {} },
+        { "name": "곤약면이 없을 때", "say": "그릇은 데친 양배추로 채워요", "picks": { "konjac-noodle": "cabbage" } },
+        { "name": "단백질을 더", "say": "달걀 대신 닭가슴살을 얹어요", "picks": { "boiled-egg": "chicken-breast" } },
+        { "name": "고추장이 없을 때", "say": "진간장은 짜요 — 양을 줄여요", "picks": { "gochujang": "soy" } }
+      ],
+      "note": "대신 넣는 재료는 대부분 같은 무게로 셌어요. 두부는 한 번 먹는 양, 깻잎은 열 장이에요."
+    },
+    {
+      "type": "bars",
+      "title": "이름이 같아도 다른 두부면",
+      "bars": [
+        { "label": "두부로 만든 것", "value": { "food": "tofu-noodle", "nutrient": "kcal", "grams": 100 } },
+        { "label": "곤약을 섞은 것", "value": { "food": "tofu-noodle-konjac", "nutrient": "kcal", "grams": 100 } },
+        { "label": "밀가루 면에 두부를 섞은 것", "value": { "food": "tofu-noodle-wheat", "nutrient": "kcal", "grams": 100 } }
+      ],
+      "note": "같은 무게로 견줬어요. 두부면을 살 때는 원재료명과 영양성분표를 먼저 봐요."
+    },
+    {
+      "type": "list",
+      "title": "그래서 이렇게 먹어요",
+      "items": [
+        { "title": "반반 섞기", "text": "소면 반에 곤약면이나 데친 양배추 반. 씹는 맛은 남고 그릇은 그대로 차요", "icon": "konjac" },
+        { "title": "단백질 얹기", "text": "곤약면에는 단백질이 거의 없어요. 달걀·닭가슴살·두부를 올려요", "icon": "egg" },
+        { "title": "기름과 양념은 한 숟갈씩", "text": "참기름은 조금만 넣어도 채소보다 열량이 많아요. 양념은 맛을 보며 더해요", "icon": "sesame" },
+        { "title": "너무 적게 먹지는 않기", "text": "곤약면만으로 끼니를 대신하지 않아요. 배고프면 밥 반 공기를 곁들여요", "icon": "rice" }
+      ]
+    },
+    { "type": "ingredients", "title": "재료" },
+    { "type": "step", "step": 1 },
+    { "type": "step", "step": 2 },
+    { "type": "step", "step": 3 },
+    {
+      "type": "nutrition",
+      "title": "영양정보",
+      "nutrients": ["kcal", "carbG", "proteinG", "fiberG", "sodiumMg"],
+      "note": "냉장고에서 재료를 바꿨다면 위의 한 그릇 값을 보세요."
+    },
+    {
+      "type": "outro",
+      "title": "오늘 국수는 반반으로",
+      "text": "고른 대로 기록해 두면 통계에서 하루 열량이 어떻게 달라지는지 보여요.",
+      "actions": ["record", "recipe", "share"]
+    }
+  ]
+}

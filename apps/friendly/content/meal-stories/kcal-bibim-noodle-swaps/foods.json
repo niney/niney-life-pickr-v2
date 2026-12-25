@@ -1,0 +1,555 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "somen-dry": {
+      "per100": {
+        "kcal": 370,
+        "carbG": 74.88,
+        "proteinG": 10.36,
+        "fatG": 1.27,
+        "sugarG": 1.93,
+        "fiberG": 1.9,
+        "sodiumMg": 1274,
+        "potassiumMg": 125,
+        "calciumMg": 19,
+        "vitaminCMg": 0.34
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-018010002-0000 '국수_소면_말린것'",
+      "source": "mfds-raw"
+    },
+    "somen": {
+      "per100": {
+        "kcal": 126,
+        "carbG": 25.36,
+        "proteinG": 3.55,
+        "fatG": 0.48,
+        "sugarG": 0,
+        "fiberG": 1.5,
+        "sodiumMg": 68,
+        "potassiumMg": 5,
+        "calciumMg": 7,
+        "vitaminCMg": 0.08
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-018010083-0000 '국수_소면_말린것을 삶은것'",
+      "source": "mfds-raw"
+    },
+    "soba": {
+      "per100": {
+        "kcal": 114,
+        "carbG": 22.65,
+        "proteinG": 4.28,
+        "fatG": 0.4,
+        "sugarG": 0,
+        "fiberG": 1.5,
+        "sodiumMg": 35,
+        "potassiumMg": 9,
+        "calciumMg": 12,
+        "vitaminCMg": 0.18
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-005000083-0000 '메밀 국수_말린것을 삶은것'",
+      "source": "mfds-raw"
+    },
+    "udon": {
+      "per100": {
+        "kcal": 131,
+        "carbG": 27.3,
+        "proteinG": 2.85,
+        "fatG": 0.46,
+        "sugarG": 0.27,
+        "fiberG": 1.6,
+        "sodiumMg": 78,
+        "potassiumMg": 8,
+        "calciumMg": 8,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-018020046-0000 '국수_우동_삶은것'",
+      "source": "mfds-raw"
+    },
+    "spaghetti": {
+      "per100": {
+        "kcal": 129,
+        "carbG": 26.9,
+        "proteinG": 3.8,
+        "fatG": 0,
+        "sugarG": null,
+        "fiberG": null,
+        "sodiumMg": 7,
+        "potassiumMg": 29,
+        "calciumMg": 5,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-024020083-0000 '파스타_스파게티_말린것을 삶은것'",
+      "source": "mfds-raw"
+    },
+    "rice-noodle": {
+      "per100": {
+        "kcal": 132,
+        "carbG": 28.37,
+        "proteinG": 2.59,
+        "fatG": 0.29,
+        "sugarG": 0,
+        "fiberG": 0.5,
+        "sodiumMg": 23,
+        "potassiumMg": 5,
+        "calciumMg": 5,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-010000083-0000 '멥쌀 국수_말린것을 삶은것'",
+      "source": "mfds-raw"
+    },
+    "glass-noodle": {
+      "per100": {
+        "kcal": 123,
+        "carbG": 30.38,
+        "proteinG": 0.03,
+        "fatG": 0.04,
+        "sugarG": 0,
+        "fiberG": 1.4,
+        "sodiumMg": 3,
+        "potassiumMg": 2,
+        "calciumMg": 35,
+        "vitaminCMg": 0.06
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R102-007010046-0000 '당면_고구마_삶은것'",
+      "source": "mfds-raw"
+    },
+    "konjac-noodle": {
+      "per100": {
+        "kcal": 7,
+        "carbG": 3.58,
+        "proteinG": 0.01,
+        "fatG": 0.01,
+        "sugarG": 0,
+        "fiberG": 2.6,
+        "sodiumMg": 2,
+        "potassiumMg": 14,
+        "calciumMg": 36,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R102-009010047-0000 '곤약(구약나물)_국수형_데친것'",
+      "source": "mfds-raw"
+    },
+    "noodle-squash": {
+      "per100": {
+        "kcal": 16,
+        "carbG": 3.8,
+        "proteinG": 0.5,
+        "fatG": 0.1,
+        "sugarG": null,
+        "fiberG": 2.1,
+        "sodiumMg": 1,
+        "potassiumMg": 256,
+        "calciumMg": 18,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-198020047-0000 '호박_국수호박_데친것'",
+      "source": "mfds-raw"
+    },
+    "cabbage": {
+      "per100": {
+        "kcal": 19,
+        "carbG": 4.52,
+        "proteinG": 0.8,
+        "fatG": 0.1,
+        "sugarG": 2.79,
+        "fiberG": 1.6,
+        "sodiumMg": 7,
+        "potassiumMg": 148,
+        "calciumMg": 46,
+        "vitaminCMg": 16.93
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-129000046-0000 '양배추_삶은것'",
+      "source": "mfds-raw"
+    },
+    "tofu-noodle-konjac": {
+      "per100": {
+        "kcal": 14,
+        "carbG": 4.38,
+        "proteinG": 0.63,
+        "fatG": 0.26,
+        "sugarG": 0,
+        "fiberG": 4,
+        "sodiumMg": 2,
+        "potassiumMg": null,
+        "calciumMg": null,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '묵류 · 두부면 (두부류 또는 묵류)' 제품 7개의 중앙값 · 포장 무게 중앙값 180g · 1회 섭취참고량 80g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 7,
+        "names": [
+          "담백한 두부면",
+          "발효곤약 두부면",
+          "발효곤약 두부면 국시",
+          "빼빼곤약 발효곤약 두부면",
+          "조선두부 양배추 두부면",
+          "조선두부 호박두부면",
+          "청년곤약 순두부면"
+        ],
+        "counts": {
+          "fiberG": 6
+        }
+      }
+    },
+    "tofu-noodle-wheat": {
+      "per100": {
+        "kcal": 245,
+        "carbG": 53.75,
+        "proteinG": 3.89,
+        "fatG": 1.13,
+        "sugarG": 1.06,
+        "fiberG": null,
+        "sodiumMg": 147,
+        "potassiumMg": null,
+        "calciumMg": null,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '숙면 · 두부면 (면류)' 제품 11개의 중앙값 · 포장 무게 중앙값 160g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 11,
+        "names": [
+          "3단압출 쫄깃 넓은 두부면",
+          "3단압출 쫄깃 얇은 국산두부면",
+          "3단압출 쫄깃 얇은 두부면",
+          "가루쌀이 두부면",
+          "국내산 콩으로 만든 쫄깃 두부면",
+          "쫄깃 국산두부면",
+          "콩나물이 두부면",
+          "한둘 두부면",
+          "한둘 쫄깃 두부면",
+          "한둘 쫄깃 생두부면"
+        ]
+      }
+    },
+    "pot-noodle-janchi": {
+      "per100": {
+        "kcal": 44,
+        "carbG": 8.05,
+        "proteinG": 1.93,
+        "fatG": 0.49,
+        "sugarG": 0.04,
+        "fiberG": 0.8,
+        "sodiumMg": 216,
+        "potassiumMg": 38,
+        "calciumMg": 8,
+        "vitaminCMg": 2.18
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-142410000-0001 '국수_잔치국수' · 가정식(분석 함량) · 한 그릇 700g",
+      "source": "mfds-dish",
+      "servingG": 700
+    },
+    "pot-noodle-naengmyeon": {
+      "per100": {
+        "kcal": 55,
+        "carbG": 10.31,
+        "proteinG": 1.96,
+        "fatG": 0.64,
+        "sugarG": 4.52,
+        "fiberG": 0.3,
+        "sodiumMg": 161,
+        "potassiumMg": 49,
+        "calciumMg": 7,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-144180000-0001 '냉면_물냉면' · 가정식(분석 함량) · 한 그릇 700g",
+      "source": "mfds-dish",
+      "servingG": 700
+    },
+    "pot-noodle-bibim": {
+      "per100": {
+        "kcal": 102,
+        "carbG": 20.47,
+        "proteinG": 3.01,
+        "fatG": 0.95,
+        "sugarG": 4.11,
+        "fiberG": 1.4,
+        "sodiumMg": 239,
+        "potassiumMg": 112,
+        "calciumMg": 20,
+        "vitaminCMg": 2.33
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-142270000-0001 '국수_비빔국수' · 가정식(분석 함량) · 한 그릇 500g",
+      "source": "mfds-dish",
+      "servingG": 500
+    },
+    "pot-noodle-kalguksu": {
+      "per100": {
+        "kcal": 77,
+        "carbG": 14.9,
+        "proteinG": 3.3,
+        "fatG": 0.49,
+        "sugarG": 0,
+        "fiberG": 1.6,
+        "sodiumMg": 220,
+        "potassiumMg": 87,
+        "calciumMg": 7,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-174000000-0001 '칼국수' · 가정식(분석 함량) · 한 그릇 700g",
+      "source": "mfds-dish",
+      "servingG": 700
+    },
+    "pot-noodle-kongguksu": {
+      "per100": {
+        "kcal": 81,
+        "carbG": 8.92,
+        "proteinG": 3.9,
+        "fatG": 3.35,
+        "sugarG": 0.24,
+        "fiberG": 1.9,
+        "sodiumMg": 67,
+        "potassiumMg": 109,
+        "calciumMg": 22,
+        "vitaminCMg": 1.36
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-175000000-0001 '콩국수' · 가정식(분석 함량) · 한 그릇 800g",
+      "source": "mfds-dish",
+      "servingG": 800
+    },
+    "pot-noodle-jjolmyeon": {
+      "per100": {
+        "kcal": 129,
+        "carbG": 23.26,
+        "proteinG": 3.21,
+        "fatG": 2.52,
+        "sugarG": 3.51,
+        "fiberG": 1.6,
+        "sodiumMg": 250,
+        "potassiumMg": 130,
+        "calciumMg": 23,
+        "vitaminCMg": 2.03
+      },
+      "basis": "100g",
+      "provenance": "식약처 음식 표준데이터 D103-173000000-0001 '쫄면' · 가정식(분석 함량) · 한 그릇 550g",
+      "source": "mfds-dish",
+      "servingG": 550
+    },
+    "rice": {
+      "per100": {
+        "kcal": 146,
+        "carbG": 31.71,
+        "proteinG": 2.65,
+        "fatG": 0.33,
+        "sugarG": 0.01,
+        "fiberG": 0.9,
+        "sodiumMg": 0,
+        "potassiumMg": 20,
+        "calciumMg": 2,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-013000300-0000 '멥쌀밥_백미'",
+      "source": "mfds-raw"
+    },
+    "boiled-egg": {
+      "per100": {
+        "kcal": 145,
+        "carbG": 1.37,
+        "proteinG": 13.49,
+        "fatG": 8.69,
+        "sugarG": 0.13,
+        "fiberG": 0,
+        "sodiumMg": 128,
+        "potassiumMg": 115,
+        "calciumMg": 52,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R210-003000046-0000 '달걀_삶은것'",
+      "source": "mfds-raw"
+    },
+    "tofu": {
+      "per100": {
+        "kcal": 90,
+        "carbG": 3,
+        "proteinG": 8,
+        "fatG": 4.8,
+        "sugarG": 0.03,
+        "fiberG": 0.9,
+        "sodiumMg": 5,
+        "potassiumMg": 111,
+        "calciumMg": 51,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '두부 · 두부' 제품 756개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 80g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 756,
+        "names": [
+          "[두부두모]두부",
+          "100% 국산콩 두부",
+          "100% 안동콩을 사용해 전통방식 그대로 만든 고소한 두부는 배민이지",
+          "1등급 국산콩 두부",
+          "1등급 콩으로 만든 100% 국산콩 두부",
+          "1등급 콩으로 만든 100% 국산콩 촌두부",
+          "1등급 콩으로 만든 100% 제주콩 두부",
+          "60두부",
+          "가마솥 국산콩 요리두부(부침용)",
+          "가마솥 국산콩 요리두부(찌개용)"
+        ],
+        "counts": {
+          "fiberG": 45,
+          "potassiumMg": 15,
+          "calciumMg": 50,
+          "vitaminCMg": 17
+        }
+      }
+    },
+    "chicken-breast": {
+      "per100": {
+        "kcal": 127,
+        "carbG": 0,
+        "proteinG": 28.09,
+        "fatG": 0.93,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 40,
+        "potassiumMg": 324,
+        "calciumMg": 4,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-008000546-0000 '닭고기_가슴(껍질 제거)_삶은것'",
+      "source": "mfds-raw"
+    },
+    "tuna": {
+      "per100": {
+        "kcal": 205,
+        "carbG": 0,
+        "proteinG": 22.31,
+        "fatG": 10.6,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 157,
+        "potassiumMg": 247,
+        "calciumMg": 8,
+        "vitaminCMg": 0.34
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R211-059014029-0000 '다랑어류_가다랑어_육_기름담금 통조림_대표_평균'",
+      "source": "mfds-raw"
+    },
+    "cucumber": {
+      "per100": {
+        "kcal": 13,
+        "carbG": 2.81,
+        "proteinG": 1.15,
+        "fatG": 0.03,
+        "sugarG": 1.47,
+        "fiberG": 0.5,
+        "sodiumMg": 2,
+        "potassiumMg": 161,
+        "calciumMg": 34,
+        "vitaminCMg": 1.52
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-148050001-0000 '오이_취청_생것'",
+      "source": "mfds-raw"
+    },
+    "carrot": {
+      "per100": {
+        "kcal": 31,
+        "carbG": 7.03,
+        "proteinG": 1.02,
+        "fatG": 0.13,
+        "sugarG": 6.23,
+        "fiberG": 3.1,
+        "sodiumMg": 23,
+        "potassiumMg": 299,
+        "calciumMg": 24,
+        "vitaminCMg": 3.02
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-041007601-0000 '당근_뿌리_생것'",
+      "source": "mfds-raw"
+    },
+    "lettuce": {
+      "per100": {
+        "kcal": 19,
+        "carbG": 3.69,
+        "proteinG": 1.42,
+        "fatG": 0.28,
+        "sugarG": 1.17,
+        "fiberG": 2.7,
+        "sodiumMg": 6,
+        "potassiumMg": 488,
+        "calciumMg": 77,
+        "vitaminCMg": 0.17
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-101173701-0000 '상추_잎상추_적상추_생것'",
+      "source": "mfds-raw"
+    },
+    "sesame-oil": {
+      "per100": {
+        "kcal": 920,
+        "carbG": 0.13,
+        "proteinG": 0,
+        "fatG": 99.84,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 0,
+        "potassiumMg": 0,
+        "calciumMg": 0,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R114-020000000-0000 '참기름'",
+      "source": "mfds-raw"
+    },
+    "perilla-oil": {
+      "per100": {
+        "kcal": 920,
+        "carbG": 0.08,
+        "proteinG": 0,
+        "fatG": 99.92,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 0,
+        "potassiumMg": 0,
+        "calciumMg": 0,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R114-003000000-0000 '들기름'",
+      "source": "mfds-raw"
+    },
+    "sesame-seed": {
+      "per100": {
+        "kcal": 557,
+        "carbG": 21.83,
+        "proteinG": 25.96,
+        "fatG": 45.11,
+        "sugarG": 0,
+        "fiberG": 14.1,
+        "sodiumMg": 2,
+        "potassiumMg": 459,
+        "calciumMg": 854,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R105-026020058-0000 '참깨_흰깨_볶은것'",
+      "source": "mfds-raw"
+    }
+  }
+}
