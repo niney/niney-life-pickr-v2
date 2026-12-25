@@ -32,6 +32,7 @@ import {
   type DeleteMealDataInputType,
   type DeleteMealDataResultType,
   type MealDataBackupType,
+  type MealDataExportEntryType,
   type MealDataExportPhotoType,
   type MealDataExportType,
   type MealPhotoRetentionPreviewType,
@@ -139,6 +140,18 @@ const toExportPhoto = (photo: {
   sortOrder: photo.sortOrder,
   createdAt: photo.createdAt.toISOString(),
 });
+
+/**
+ * 내보내기의 기록 한 건 — 사진 메타데이터(createdAt 포함)까지. 로컬 동기화(meal-sync.ts)도 이 함수로 로컬 기록을 같은 모양으로
+ * 만들어 서버 내보내기와 견준다(한쪽만 바뀌면 같은 기록도 늘 '바뀜'으로 보인다).
+ */
+export const toMealDataExportEntry = (
+  row: Prisma.MealEntryGetPayload<{ include: { items: true; photos: true } }>,
+): MealDataExportEntryType =>
+  MealDataExportEntry.parse({
+    ...toMealEntry(row, { withRecognition: true, withPhotos: true }),
+    photos: [...row.photos].sort((a, b) => a.sortOrder - b.sortOrder).map(toExportPhoto),
+  });
 
 const toSeoulDayStart = (date: string): Date => new Date(`${date}T00:00:00+09:00`);
 
@@ -380,11 +393,7 @@ export class MealDataService {
         });
       let out = '';
       for (const row of page) {
-        const entry = MealDataExportEntry.parse({
-          ...toMealEntry(row, { withRecognition: true, withPhotos: true }),
-          photos: [...row.photos].sort((a, b) => a.sortOrder - b.sortOrder).map(toExportPhoto),
-        });
-        out += `${first ? '' : ','}${JSON.stringify(entry)}`;
+        out +=`${first ? '' : ','}${JSON.stringify(toMealDataExportEntry(row))}`;
         first = false;
       }
       if (out) yield out;
