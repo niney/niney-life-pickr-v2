@@ -192,6 +192,26 @@ for oi in z.infolist():                                        # 27개 대분류
 
 자세한 절차는 [deploy-friendly.md](deploy-friendly.md).
 
+### 운영 내 식단 → 로컬 (2026-12-25~)
+
+로컬 `prod.db` 는 운영 DB 를 통째로 받아 온 사본이라, 그 뒤에 휴대폰으로 남긴 식단은 없고 사진 파일도 따라오지 않는다.
+내 식단만 맞추려면 4.7GB 를 다시 받지 말고:
+
+```bash
+pnpm --filter friendly sync:my-meals --dry   # 바뀔 것만(새로 생김·고쳐짐·지움·사진) — 먼저 이것
+pnpm --filter friendly sync:my-meals         # 반영 + 로컬에 없는 사진 받기
+```
+
+- ninelife.kr 에 그 계정으로 로그인해 **내보내기**(`/meals/data/export`)와 사진을 읽기만 한다. 서버 승인·배포가 필요 없다.
+  비밀번호는 실행할 때마다 묻고 남기지 않는다. 로그아웃은 부르지 않는다(이 서버의 로그아웃은 모든 기기 토큰을 끊는다).
+- 서버 → 로컬 한 방향, `.env` 의 DB 에서 **같은 이메일** 계정을 서버와 똑같게: 서버에 없는 로컬 기록은 지운다.
+  범위는 기록·사진·안 먹음·식단 설정(추천 이력은 그대로). 규칙은 `src/modules/meal/meal-sync.ts`.
+- 기존 백업·복원(`/meals/data/backup`)은 쓰지 않는다 — 복원은 덧붙이기만 하고 백업마다 새 번호라 두 번째부터 기록이 겹치고,
+  사진 100장·25MB 를 넘으면 백업이 거절된다.
+- 반영 전 그 계정 식단을 `data/meal-sync/<시각>-before.json` 에 남긴다. 되돌리기:
+  `sync:my-meals --from-file data/meal-sync/<시각>-before.json --email <이메일>`. 결과는 `data/meal-sync/last-run.txt` 에도 적힌다.
+- 서버 음식 id 가 로컬 카탈로그에 없으면(따로 적재하면 cuid 가 다르다) 같은 이름의 로컬 음식으로 맞추고, 없으면 그대로 둔다.
+
 > 테스트는 `.env` 의 `DATABASE_URL`(= prod.db)을 쓰지 않는다(2026-12-23~). `vitest.config.ts` 가 실행마다 임시 파일을
 > 정하고 `src/test-utils/global-db.ts` 가 현재 스키마로 빈 DB 를 만들었다 지운다 — 셸에서 준 `DATABASE_URL` 도 무시한다.
 > 한 실행의 테스트 파일들은 이 DB 하나를 함께 쓰므로, 표 전체를 집계하는 테스트는 여전히 `useIsolatedDatabase()` 나
