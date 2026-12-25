@@ -19,6 +19,7 @@ export type MealAnalysisFocus = 'nutrition' | 'skips';
 // 위 섹션(한눈에)이 데이터를 받아 늘어나면 영양소 점검 자리도 내려가므로, 사용자가 직접 끌기 전까지는 자리가
 // 바뀔 때마다 다시 맞춘다. 탭을 오갈 때마다 이 화면은 새로 그려지므로 focus 는 처음 그릴 때만 본다.
 // onOpenRecommend — 조언의 '다음 끼니 추천 보기'가 같은 화면의 추천 탭으로 넘긴다(추천 카드의 '영양 보기'와 반대 방향).
+// 한눈에의 '지난 기록에 한꺼번에 답하기'(2026-12-25) — 영양소 점검으로 내려가 그 안의 답하기를 펼친다(웹은 영양 탭 ?extras=open).
 export const MealAnalysisView = ({
   focus = null,
   onOpenRecommend,
@@ -29,8 +30,11 @@ export const MealAnalysisView = ({
   const { contentBottom } = useMealFabInsets();
   const [rangeKey, setRangeKey] = useState<MealStatsRangeKey>('30');
   const [nutritionDays, setNutritionDays] = useState<MealNutritionPeriod>(14);
+  // 한눈에의 '지난 기록에 한꺼번에 답하기'를 누른 횟수 — 영양소 점검의 답하기가 이것이 바뀌면 펼친다.
+  const [extrasSignal, setExtrasSignal] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   const followNutrition = useRef(focus !== null);
+  const nutritionY = useRef(0);
 
   return (
     <ScrollView
@@ -41,9 +45,17 @@ export const MealAnalysisView = ({
         followNutrition.current = false;
       }}
     >
-      <MealDietGlance rangeKey={rangeKey} onChangeRange={setRangeKey} />
+      <MealDietGlance
+        rangeKey={rangeKey}
+        onChangeRange={setRangeKey}
+        onOpenExtras={() => {
+          setExtrasSignal((n) => n + 1);
+          scrollRef.current?.scrollTo({ y: Math.max(0, nutritionY.current - 12), animated: true });
+        }}
+      />
       <View
         onLayout={(e) => {
+          nutritionY.current = e.nativeEvent.layout.y;
           if (!followNutrition.current) return;
           // 위 여백은 섹션 사이 간격(gap 12)만큼 남긴다.
           scrollRef.current?.scrollTo({ y: Math.max(0, e.nativeEvent.layout.y - 12), animated: false });
@@ -53,6 +65,7 @@ export const MealAnalysisView = ({
           days={nutritionDays}
           onChangeDays={setNutritionDays}
           openSkips={focus === 'skips'}
+          extrasSignal={extrasSignal}
         />
       </View>
       <MealStatsDetails rangeKey={rangeKey} />

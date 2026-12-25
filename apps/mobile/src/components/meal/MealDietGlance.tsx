@@ -52,9 +52,12 @@ import { mealFont, mealRadius } from './mealTokens';
 export const MealDietGlance = ({
   rangeKey,
   onChangeRange,
+  onOpenExtras,
 }: {
   rangeKey: MealStatsRangeKey;
   onChangeRange: (key: MealStatsRangeKey) => void;
+  /** '기록상 부족' 안내의 '지난 기록에 한꺼번에 답하기' — 같은 화면 아래 영양소 점검의 답하기를 펼친다. 없으면 두지 않는다. */
+  onOpenExtras?: () => void;
 }) => {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -89,7 +92,13 @@ export const MealDietGlance = ({
       ) : (
         // 기간을 바꾸는 동안은 앞 기간 값이 남아 있다 — 흐리게 둬 새 기간 값으로 읽히지 않게 한다.
         <View style={isPlaceholderData ? styles.dim : undefined}>
-          <GlanceBody data={data} previous={comparable ? before.data : undefined} rangeLabel={label} styles={styles} />
+          <GlanceBody
+            data={data}
+            previous={comparable ? before.data : undefined}
+            rangeLabel={label}
+            onOpenExtras={onOpenExtras}
+            styles={styles}
+          />
         </View>
       )}
     </MealSection>
@@ -102,14 +111,17 @@ const GlanceBody = ({
   data,
   previous,
   rangeLabel,
+  onOpenExtras,
   styles,
 }: {
   data: MealStatsNutrientsResultType;
   /** 직전 같은 길이 기간 — 견주지 않거나 아직이면 undefined. */
   previous: MealStatsNutrientsResultType | undefined;
   rangeLabel: string;
+  onOpenExtras?: () => void;
   styles: Styles;
 }) => {
+  const theme = useTheme();
   // 펼친 묶음(축 key · 'others' · 'energy')과 흐름을 펼친 영양소 — 기간을 바꿔도 보던 것은 펼친 채 둔다.
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [openNutrient, setOpenNutrient] = useState<MealStatsNutrientKeyType | null>(null);
@@ -182,12 +194,28 @@ const GlanceBody = ({
           ) : null}
         </View>
       ) : null}
-      {/* 단정하지 않은 모자람 — 왜 그런지와, 무엇을 하면 분명해지는지. */}
+      {/* 단정하지 않은 모자람 — 왜 그런지와, 무엇을 하면 분명해지는지. 지난 기록은 아래 영양소 점검에서 한꺼번에 답한다. */}
       {summary.axes.some((axis) => axis.tentative) ? (
-        <Text style={styles.small}>
-          <Text style={styles.strong}>기록상 부족</Text> {MEAL_DIET_TENTATIVE_NOTE}{' '}
-          {mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}
-        </Text>
+        <View style={styles.tentative}>
+          <Text style={styles.small}>
+            <Text style={styles.strong}>기록상 부족</Text> {MEAL_DIET_TENTATIVE_NOTE}{' '}
+            {mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}
+          </Text>
+          {onOpenExtras ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                hapticSelection();
+                onOpenExtras();
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [styles.extrasLink, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Text style={styles.extrasLinkText}>지난 기록에 한꺼번에 답하기</Text>
+              <MaterialCommunityIcons name="chevron-down" size={15} color={theme.colors.primary} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
       {summary.lowByAmount.length > 0 ? (
         <Text style={styles.small}>
@@ -323,6 +351,9 @@ const createStyles = (theme: Theme) =>
     head: { gap: 4 },
     small: { fontSize: mealFont.caption, lineHeight: 17, color: theme.colors.textMuted },
     strong: { fontWeight: '700', color: theme.colors.text },
+    tentative: { gap: 4 },
+    extrasLink: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 28 },
+    extrasLinkText: { fontSize: mealFont.footnote, fontWeight: '600', color: theme.colors.primary },
     headline: { fontSize: mealFont.headline, lineHeight: 24, fontWeight: '700', color: theme.colors.text },
     group: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border },
     groupHead: { paddingVertical: 11, gap: 3, minHeight: 44, justifyContent: 'center' },

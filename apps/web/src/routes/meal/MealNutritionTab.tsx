@@ -46,6 +46,7 @@ import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
 import { useMealOpen } from './mealPanel';
 import { MEAL_PATH } from './mealPaths';
 import { NutrientStoryLink } from './MealStoryLink';
+import { MealExtrasReview } from './MealExtrasReview';
 import { MealSkipReview } from './MealSkip';
 
 // 영양 — 최근 기록의 하루 평균을 한국인 영양소 섭취기준(2020)과 견주고(서버 계산), 모자란 영양소를 음식·영양제
@@ -79,9 +80,13 @@ export const MealNutritionTab = () => {
     prepareMealEntry({ slot, date });
     open(MEAL_PATH.new);
   };
-  // 홈의 '한 번에 정리'(?skips=open)로 오면 빠진 날 정리를 펼친 채 연다.
+  // 홈의 '한 번에 정리'(?skips=open)로 오면 빠진 날 정리를, 통계 한눈에의 '한꺼번에 답하기'(?extras=open)로 오면 곁들인 것
+  // 답하기를 펼친 채 연다.
   const [params] = useSearchParams();
   const openSkips = params.get('skips') === 'open';
+  const openExtras = params.get('extras') === 'open';
+  // 곁들인 것 답하기의 '먹은 것 넣기' — 그 기록의 수정 화면(같이 먹은 것 물음이 칩과 함께 나온다).
+  const addExtras = (entryId: string) => open(MEAL_PATH.edit(entryId));
 
   // 데스크톱은 점검과 조언을 나란히 — 조언(이 탭의 결론)이 점검 목록 아래(1,440px)로 밀리지 않게.
   return (
@@ -121,6 +126,8 @@ export const MealNutritionTab = () => {
               dim={analysis.isPlaceholderData}
               onRecord={recordMissing}
               openSkips={openSkips}
+              onAddExtras={addExtras}
+              openExtras={openExtras}
             />
           )}
         </CardContent>
@@ -132,17 +139,21 @@ export const MealNutritionTab = () => {
 };
 
 // dim: 기간 전환 중 이전 기간 결과를 보여 주는 동안(재조회가 끝나면 풀린다). onRecord: 빠진 날 정리의 [기록하기].
-// openSkips: 빠진 날 정리를 펼친 채 연다(홈 링크).
+// openSkips: 빠진 날 정리를 펼친 채 연다(홈 링크). onAddExtras·openExtras: 곁들인 것 답하기의 '먹은 것 넣기'와 펼친 채 열기.
 const NutritionAnalysisView = ({
   data,
   dim,
   onRecord,
   openSkips,
+  onAddExtras,
+  openExtras,
 }: {
   data: MealNutritionAnalysisType;
   dim?: boolean;
   onRecord: (date: string, slot: MealSkipSlotType) => void;
   openSkips: boolean;
+  onAddExtras: (entryId: string) => void;
+  openExtras: boolean;
 }) => {
   // 한 끼만 적혀 평균에서 빠진 지난날 — 판단을 미룰 때가 가장 쓸모 있어 이유 바로 아래, 점검이 나올 때는 요약 줄 아래.
   const review = <MealSkipReview from={data.from} to={data.to} onRecord={onRecord} defaultExpanded={openSkips} />;
@@ -194,6 +205,8 @@ const NutritionAnalysisView = ({
           ) : null}
         </div>
       ) : null}
+      {/* 위 안내의 마지막 줄(반찬·우유·과일까지 답한 날)을 여기서 바로 채운다 — 판정을 미룰 때만 보인다. */}
+      <MealExtrasReview days={data.days} sparse={data.energy.sparse} onAdd={onAddExtras} defaultExpanded={openExtras} />
       <div>
         <p className="text-xs text-muted-foreground">{MEAL_NUTRIENT_METER_LEGEND}</p>
         {/* 처음엔 첫 묶음(대개 '먼저 볼 영양소')만 펼친다. */}

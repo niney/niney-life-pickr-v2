@@ -15,7 +15,7 @@ import {
 import { mealExtrasProgressText } from '@repo/utils';
 import { cn } from '~/lib/utils';
 import { DIET_VERDICT_TONE } from './mealDiet';
-import { MEAL_STORY_PATH } from './mealPaths';
+import { MEAL_EXTRAS_REVIEW_PATH, MEAL_STORY_PATH } from './mealPaths';
 
 // 통계 한눈에(2026-11-27) — 영양소 스물한 줄을 읽기 전에 "그래서 내 식단이 어떤가"를 한 표로. 다섯 축(짠맛·기름·채소과일·
 // 칼슘·단백질)마다 판정 + 영양으로 본 근거 + 먹은 것으로 본 근거(끼니 단위 횟수), 위에 한 줄 결론, 아래에 먼저 해볼 것 하나.
@@ -121,11 +121,15 @@ export const MealDietGlance = ({
             ) : null}
           </div>
         ) : null}
-        {/* 단정하지 않은 모자람 — 왜 그런지와, 무엇을 하면 분명해지는지(영양 탭의 안내와 같은 글). */}
+        {/* 단정하지 않은 모자람 — 왜 그런지와, 무엇을 하면 분명해지는지(영양 탭의 안내와 같은 글). 지난 기록은 영양 탭에서
+            한꺼번에 답한다(2026-12-25). */}
         {summary.axes.some((axis) => axis.tentative) ? (
           <p className="meal-glance-fine">
             <b className="text-foreground">기록상 부족</b> {MEAL_DIET_TENTATIVE_NOTE}{' '}
-            {mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}
+            {mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}{' '}
+            <Link to={MEAL_EXTRAS_REVIEW_PATH} className="font-bold text-foreground underline underline-offset-4">
+              지난 기록에 한꺼번에 답하기
+            </Link>
           </p>
         ) : null}
         {summary.lowByAmount.length > 0 ? (

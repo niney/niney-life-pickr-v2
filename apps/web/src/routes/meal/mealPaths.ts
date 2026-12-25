@@ -14,6 +14,9 @@ export const MEAL_PATH = {
   edit: (id: string) => `/meal/${id}/edit`,
 } as const;
 
+/** 영양 탭 '지난 기록에 한꺼번에 답하기'를 펼친 채 여는 주소(통계 한눈에의 '기록상 부족' 안내, 2026-12-25). */
+export const MEAL_EXTRAS_REVIEW_PATH = `${MEAL_PATH.nutrition}?extras=open`;
+
 // 건강식단 스토리(2026-11-09) — 이야기 한 편(story)과 레시피(recipe)는 로그인 없이 누구나 보는 전체 화면이라 식단 셸 밖에서
 // 띄운다(App 의 /meal/stories/:slug/* 가 /meal/* 보다 먼저 잡힌다). 목록(list)은 로그인하면 식단 셸 안의 한 구역이고 로그인
 // 전에는 공개 목록이다(MealEntry 가 가른다 — 2026-11-10: 건강식단을 별도 메뉴로 두지 않는다).

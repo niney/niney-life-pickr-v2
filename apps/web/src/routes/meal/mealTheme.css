@@ -1049,6 +1049,9 @@ html.dark:has(.meal-app) {
   .meal-skip-day { min-width: 0; margin: 0; padding: 0; border: 0; }
   .meal-skip-day > legend { padding: 0; margin-bottom: 0.15rem; }
   .meal-skip-check { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2rem; font-size: 0.875rem; font-weight: 700; cursor: pointer; }
+  /* 지난 기록에 한꺼번에 답하기(2026-12-25) — 빠진 날 정리와 같은 틀에, 반찬 칸의 끼니 음식(어느 끼니인지)을 체크 줄 아래 한 줄로
+     (이름이 길면 '먹은 것 넣기'가 이름 뒤로 밀려 떨어졌다). 체크 상자(1rem)+간격만큼 들여 글자와 줄을 맞춘다. */
+  .meal-extras-names { order: 1; flex-basis: 100%; min-width: 0; margin-top: -0.45rem; padding-left: 1.45rem; font-size: 0.8125rem; color: var(--muted-foreground); overflow-wrap: anywhere; }
 
   @media (prefers-reduced-motion: no-preference) {
     .meal-bar > span, .meal-week-bar { transition: height 0.3s ease, width 0.3s ease; }

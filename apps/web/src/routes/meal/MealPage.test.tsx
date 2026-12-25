@@ -821,6 +821,11 @@ describe('MealPage', () => {
     expect(within(glance).getByText('기록상 부족', { selector: 'b' }).closest('p')).toHaveTextContent(
       '안 적은 반찬·과일·우유가 있을 수 있어 단정하지 않았어요. 식단을 적을 때 반찬·우유·과일을 묻는 칸에 답해 주세요(안 먹었으면 ‘없음’). 4일 중 3일쯤 답하면',
     );
+    // 지난 기록은 영양 탭에서 한꺼번에 답한다 — 펼친 채 여는 주소.
+    expect(within(glance).getByRole('link', { name: '지난 기록에 한꺼번에 답하기' })).toHaveAttribute(
+      'href',
+      '/meal/nutrition?extras=open',
+    );
     // 아래 영양소 묶음의 머리도 같은 글자 — 줄('기록상 부족')과 어긋나지 않는다.
     const card = screen.getByRole('region', { name: '영양소 자세히 · 1달' });
     const head = within(card).getByRole('button', { name: /^칼슘/ });
@@ -1921,11 +1926,22 @@ describe('MealPage — 영양 탭', () => {
       isGuest: false,
     });
     // 빠진 날 정리는 점검 기간의 달력·'안 먹음'을 함께 받는다 — 기본은 빈 기록(정리할 날 없음). 테스트가 덮어쓴다.
+    // 판정을 미루는 점검(sparse)이면 곁들인 것 답할 날도 받는다 — 기본은 답할 날 없음.
     server.use(
       http.get(CALENDAR_URL, ({ request }) =>
         HttpResponse.json({ month: new URL(request.url).searchParams.get('month'), days: [] }),
       ),
       http.get(SKIPS_URL, () => HttpResponse.json({ skips: [] })),
+      http.get('/api/v1/meals/extras/pending', () =>
+        HttpResponse.json({
+          from: '2026-09-21',
+          to: '2026-10-04',
+          analyzedDays: 0,
+          extrasKnownDays: 0,
+          neededDays: 0,
+          days: [],
+        }),
+      ),
     );
   });
 
@@ -2066,6 +2082,156 @@ describe('MealPage — 영양 탭', () => {
     expect(backend.batches[1]).toEqual({ clear: backend.batches[0]!.set });
     expect(within(review).queryByText(/칸을 ‘안 먹음’으로 표시했어요/)).not.toBeInTheDocument();
     expect(within(review).getAllByRole('checkbox')).toHaveLength(3);
+  });
+
+  it('지난 기록에 한꺼번에 답하기 — 판정을 미룰 때만, 모두 체크한 채 먹은 것만 풀어 한 번에 남기고, 되돌리기는 방금 남긴 답만, 먹은 것 넣기는 그 기록 수정으로', async () => {
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return toLocalDateKey(d);
+    };
+    const today = day(0);
+    const pendingDays = [
+      {
+        date: day(-1),
+        meals: [{ id: 'e1', slot: 'lunch', names: ['김치찌개', '공기밥'] }],
+        dayKinds: ['dairy', 'fruit'],
+        dayEntryId: 'e2',
+      },
+      { date: day(-3), meals: [], dayKinds: ['fruit'], dayEntryId: 'e5' },
+    ];
+    let answered = false;
+    const batches: unknown[] = [];
+    const pendingAsked: Array<string | null> = [];
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(NUTRITION_URL, () =>
+        HttpResponse.json({
+          ...analysis(14),
+          from: day(-13),
+          to: today,
+          extrasKnownDays: answered ? 3 : 1,
+          energy: { intakePerDay: 900, requirement: 1900, percent: 47, sparse: !answered },
+          notes: ['기록한 음식만 본 결과예요. 반찬·과일을 빼고 적었다면 실제보다 낮게 나와요.'],
+        }),
+      ),
+      http.get(ADVICE_URL, () => HttpResponse.json({ advice: null })),
+      http.get('/api/v1/meals/extras/pending', ({ request }) => {
+        pendingAsked.push(new URL(request.url).searchParams.get('days'));
+        return HttpResponse.json({
+          from: day(-13),
+          to: today,
+          analyzedDays: 9,
+          extrasKnownDays: answered ? 3 : 1,
+          neededDays: 7,
+          days: answered ? [] : pendingDays,
+        });
+      }),
+      http.post('/api/v1/meals/extras/batch', async ({ request }) => {
+        const body = (await request.json()) as { set?: unknown[]; clear?: unknown[] };
+        batches.push(body);
+        answered = !!body.set;
+        return HttpResponse.json({ added: body.set ?? [], cleared: body.clear?.length ?? 0 });
+      }),
+    );
+    renderPage(undefined, '/meal/nutrition');
+
+    const review = await screen.findByRole('region', { name: '지난 기록에 한꺼번에 답하기' });
+    expect(pendingAsked).toEqual(['14']);
+    // 접어 둔 채 날 수만.
+    expect(review).toHaveTextContent('반찬·우유·과일을 아직 모르는 지난날 2일');
+    expect(within(review).queryAllByRole('checkbox')).toHaveLength(0);
+    fireEvent.click(within(review).getByRole('button', { name: '한꺼번에 답하기' }));
+
+    const dayGroup = (date: string) =>
+      within(review).getByRole('group', { name: new RegExp(mealDateTitle(date, today).replace(/[()]/g, '\\$&')) });
+    const checks = (date: string) =>
+      within(dayGroup(date))
+        .getAllByRole('checkbox')
+        .map((c) => `${c.closest('label')?.textContent}:${(c as HTMLInputElement).checked}`);
+    // 최근 날부터, 모든 칸이 체크된 채 — 반찬 칸 옆에는 그 끼니 음식.
+    expect(checks(day(-1))).toEqual(['점심 반찬 없음:true', '우유·유제품 없음:true', '과일 없음:true']);
+    expect(checks(day(-3))).toEqual(['과일 없음:true']);
+    expect(within(dayGroup(day(-1))).getByText('김치찌개·공기밥')).toBeInTheDocument();
+    const submit = () => within(review).getByRole('button', { name: /^선택한 \d+개를/ });
+    expect(submit()).toHaveTextContent('선택한 4개를 ‘없음’으로 남기기 (2일)');
+
+    // 어제 과일은 먹었다 — 체크를 풀고 나머지를 한 번에.
+    fireEvent.click(within(dayGroup(day(-1))).getByRole('checkbox', { name: '과일 없음' }));
+    expect(submit()).toHaveTextContent('선택한 3개를 ‘없음’으로 남기기 (2일)');
+    fireEvent.click(submit());
+    await waitFor(() =>
+      expect(batches).toEqual([
+        {
+          set: [
+            { entryId: 'e1', kinds: ['side'] },
+            { entryId: 'e2', kinds: ['dairy'] },
+            { entryId: 'e5', kinds: ['fruit'] },
+          ],
+        },
+      ]),
+    );
+    // 판정이 풀려도(sparse 가 꺼져도) 방금 남긴 답과 되돌리기는 남는다.
+    expect(
+      await within(review).findByText(
+        '2일에 ‘없음’ 3개를 남겼어요. 4일 더 답하면 부족인지 더 정확하게 볼 수 있어요.',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(review).toHaveTextContent('지난날은 모두 답했어요.'));
+    fireEvent.click(within(review).getByRole('button', { name: '되돌리기' }));
+    await waitFor(() => expect(batches[1]).toEqual({ clear: (batches[0] as { set: unknown[] }).set }));
+    await waitFor(() => expect(review).toHaveTextContent('반찬·우유·과일을 아직 모르는 지난날 2일'));
+    expect(within(review).queryByText(/남겼어요/)).not.toBeInTheDocument();
+
+    // 먹은 것 넣기 — 그 끼니 기록의 수정 화면(같이 먹은 것 물음이 칩과 함께 나온다). 입력 화면은 로그인 주체를 확인한 뒤 열린다.
+    await setMealDraftPrincipal('u1');
+    server.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(useAuthStore.getState().user)),
+      http.get('/api/v1/meal-stories', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/meals/e1', () =>
+        HttpResponse.json(entry({ id: 'e1', eatenDate: day(-1), eatenAt: `${day(-1)}T03:10:00.000Z` })),
+      ),
+      http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
+      http.get('/api/v1/meals/items/frequent', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/meals/extras', () =>
+        HttpResponse.json({ date: day(-1), known: [], choices: { side: [], dairy: [], fruit: [] } }),
+      ),
+    );
+    fireEvent.click(within(dayGroup(day(-1))).getByRole('button', { name: '점심 반찬 — 먹은 것 넣기' }));
+    // 입력 화면은 따로 받는 조각이라 처음 열 때 조금 걸린다.
+    expect(await screen.findByRole('heading', { name: '식단 수정' }, { timeout: 4000 })).toBeInTheDocument();
+    await waitFor(() => expect(useMealDraftStore.getState().entryId).toBe('e1'));
+    useMealDraftStore.getState().clear();
+  });
+
+  it('지난 기록에 한꺼번에 답하기 — 판정을 미루지 않으면 묻지도 보이지도 않고, 통계 한눈에의 링크(?extras=open)로 오면 펼친 채 보인다', async () => {
+    let pendingAsked = 0;
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(NUTRITION_URL, () => HttpResponse.json(analysis(14))),
+      http.get(ADVICE_URL, () => HttpResponse.json({ advice: null })),
+      http.get('/api/v1/meals/extras/pending', () => {
+        pendingAsked += 1;
+        return HttpResponse.json({
+          from: '2026-09-21',
+          to: '2026-10-04',
+          analyzedDays: 9,
+          extrasKnownDays: 1,
+          neededDays: 7,
+          days: [{ date: '2026-10-02', meals: [], dayKinds: ['dairy'], dayEntryId: 'e9' }],
+        });
+      }),
+    );
+    const first = renderPage(undefined, '/meal/nutrition');
+    expect(await screen.findByText('260mg / 권장섭취량 700mg (37%)', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '지난 기록에 한꺼번에 답하기' })).not.toBeInTheDocument();
+    expect(pendingAsked).toBe(0);
+    first.unmount();
+
+    renderPage(undefined, '/meal/nutrition?extras=open');
+    const review = await screen.findByRole('region', { name: '지난 기록에 한꺼번에 답하기' });
+    expect(within(review).getByRole('button', { name: '접기' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(review).getByRole('checkbox', { name: '우유·유제품 없음' })).toBeChecked();
   });
 
   it('점검을 판정 묶음으로(먼저 볼 것만 펼침·줄은 눌러야 펼침), 조언은 고른 기간으로 묻고 단추는 하나 — 받기 force=false, 받은 뒤 다시 쓰기 force=true', async () => {

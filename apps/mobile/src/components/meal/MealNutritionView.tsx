@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import type {
   MealNutrientResultType,
   MealNutritionAdviceType,
@@ -21,10 +22,13 @@ import {
   mealNutritionAdviceFoldLabel,
   mealNutritionAdviceReasonsLabel,
   mealNutritionAdviceSupplementLabel,
+  mealDraftInitFromEntry,
+  mealEntryQuery,
   mealNutritionGroupNames,
   mealNutritionGroups,
   useCreateMealNutritionAdvice,
   useLatestMealNutritionAdvice,
+  useMealDraftStore,
   useMealNutrition,
   useTheme,
   type MealNutritionGroup,
@@ -42,6 +46,7 @@ import {
   toLocalDateKey,
 } from '@repo/utils';
 import { Note, StateBlock } from '~/components/common/Cards';
+import { MealExtrasReview } from './MealExtrasReview';
 import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
 import { MealSkipReview } from './MealSkip';
 import { MealNutrientStoryLink } from './MealStoryLink';
@@ -74,11 +79,14 @@ export const MealNutritionCheck = ({
   days,
   onChangeDays,
   openSkips = false,
+  extrasSignal = 0,
 }: {
   days: MealNutritionPeriod;
   onChangeDays: (days: MealNutritionPeriod) => void;
   /** '빠진 날 정리'를 펼친 채 연다(홈의 '한 번에 정리'). */
   openSkips?: boolean;
+  /** 한눈에의 '지난 기록에 한꺼번에 답하기'를 누른 횟수 — 바뀌면 곁들인 것 답하기를 펼친다. */
+  extrasSignal?: number;
 }) => {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -105,7 +113,7 @@ export const MealNutritionCheck = ({
           retrying={analysis.isFetching}
         />
       ) : (
-        <AnalysisBody data={analysis.data} openSkips={openSkips} styles={styles} />
+        <AnalysisBody data={analysis.data} openSkips={openSkips} extrasSignal={extrasSignal} styles={styles} />
       )}
     </MealSection>
   );
@@ -132,14 +140,28 @@ type Styles = ReturnType<typeof createStyles>;
 const AnalysisBody = ({
   data,
   openSkips,
+  extrasSignal,
   styles,
 }: {
   data: MealNutritionAnalysisType;
   openSkips: boolean;
+  extrasSignal: number;
   styles: Styles;
 }) => {
   const theme = useTheme();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  // 곁들인 것 답하기의 '먹은 것 넣기' — 그 기록을 받아 draft 로 옮긴 뒤 상세를 수정으로 연다(?edit=1, 상세의 '수정'과 같은
+  // 시작). 못 받으면 상세만 연다.
+  const openEdit = (entryId: string) => {
+    void queryClient
+      .fetchQuery(mealEntryQuery(entryId))
+      .then((entry) => {
+        useMealDraftStore.getState().start(mealDraftInitFromEntry(entry));
+        router.push(`/meal/${entryId}?edit=1` as never);
+      })
+      .catch(() => router.push(`/meal/${entryId}` as never));
+  };
   // 한 끼만 적혀 평균에서 빠진 지난날. 정리하면 '기록 부족'이 '점검'으로 바뀔 수 있다 — 두 갈래 모두 둘째 자리에 둬야
   // 이 부품이 살아남아 방금 표시한 것을 되돌릴 수 있다.
   const review = (
@@ -174,10 +196,12 @@ const AnalysisBody = ({
           {note}
         </Note>
       ))}
-      {/* 부족을 단정하지 않을 때 — 무엇을 하면 분명해지는지. */}
+      {/* 부족을 단정하지 않을 때 — 무엇을 하면 분명해지는지, 그리고 지난 기록은 여기서 바로 답한다. '먹은 것 넣기'는 그 기록의
+          수정 화면으로(상세가 ?edit=1 을 보고 수정으로 연다). */}
       {data.energy.sparse ? (
         <Text style={styles.small}>{mealExtrasProgressText(data.extrasKnownDays, data.analyzedDays)}</Text>
       ) : null}
+      <MealExtrasReview days={data.days} sparse={data.energy.sparse} openSignal={extrasSignal} onAdd={openEdit} />
       {data.profile.basis === 'default' ? (
         <Pressable accessibilityRole="link" onPress={() => router.push('/meal/settings' as never)} style={styles.linkRow}>
           <Text style={styles.linkText}>설정에서 성별·출생연도 넣기</Text>

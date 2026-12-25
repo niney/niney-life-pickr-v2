@@ -71,7 +71,7 @@ const timeText = (iso: string): string => {
   return `${`${d.getHours()}`.padStart(2, '0')}:${`${d.getMinutes()}`.padStart(2, '0')}`;
 };
 export default function MealDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
@@ -81,7 +81,9 @@ export default function MealDetailScreen() {
   const remove = useDeleteMealEntry();
   const authToken = useAuthStore((state) => state.token);
   const draft = useMealDraftStore();
-  const [editing, setEditing] = useState(false);
+  // 영양 탭 '지난 기록에 한꺼번에 답하기'의 '먹은 것 넣기'(?edit=1) — 그쪽이 이 기록을 draft 로 옮겨 두고 오므로 곧바로 수정으로
+  // 연다. draft 가 이 기록이 아니면(주소만 남은 경우) 보기부터.
+  const [editing, setEditing] = useState(() => edit === '1' && useMealDraftStore.getState().entryId === id);
   // 영양은 값이 있는 항목만 더한 합계다(카탈로그 커버리지가 100% 가 아니다) — 몇 개가 반영됐는지 같이 보여 준다.
   const nutrition = useMemo(() => summarizeMealNutrition(data?.items ?? []), [data?.items]);
 
