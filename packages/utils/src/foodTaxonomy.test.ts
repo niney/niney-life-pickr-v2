@@ -88,6 +88,15 @@ describe('foodTaxonomy — 이름 규칙', () => {
     expect(guessMainIngredientFromName('잔치국수')).toBe('grain');
     expect(guessMainIngredientFromName('딸기주스')).toBe('fruit');
   });
+  it("절임 무는 이름에 '치킨'이 들어도 절임·채소 — '무한리필'은 아니다", () => {
+    for (const name of ['치킨무', '치킨무 추가', '쌈무', '단무지', '무피클']) {
+      expect(guessDishTypeFromName(name), name).toBe('kimchi');
+      expect(guessMainIngredientFromName(name), name).toBe('vegetable');
+    }
+    expect(guessDishTypeFromName('치킨무한리필')).toBe('fried');
+    expect(guessMainIngredientFromName('치킨무한리필')).toBe('chicken');
+    expect(guessDishTypeFromName('후라이드치킨')).toBe('fried');
+  });
   it('요리 계통', () => {
     expect(guessCuisineFromName('짜장면')).toBe('chinese');
     expect(guessCuisineFromName('연어초밥')).toBe('japanese');

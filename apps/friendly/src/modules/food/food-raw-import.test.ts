@@ -155,7 +155,7 @@ describe('curatedSeeds', () => {
     // 1인분 값은 100g당 값을 한 컵으로 환산한다 — 칼슘은 100g당 118mg 그대로 둔다(영양소 점검이 먹은 양으로 곱한다).
     expect(milk.nutrition).toEqual({ kcal: 134, carbG: 9.7, proteinG: 6.2, fatG: 7.7, sodiumMg: 80, sugarG: 9.6 });
     expect(milk.nutrientsPer100g?.calciumMg).toBe(118);
-    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨', '닭갈비', '북엇국', '참치김밥', '칠리새우', '양념치킨', '등심돈가스', '소시지']);
+    expect([...curatedOverrideNames()]).toEqual(['우유', '치킨', '닭갈비', '북엇국', '참치김밥', '칠리새우', '양념치킨', '등심돈가스', '치킨무', '소시지']);
 
     for (const name of ['요구르트(호상)', '요구르트(액상)', '치즈']) {
       const s = seeds.find((x) => x.name === name)!;
@@ -232,6 +232,13 @@ describe('curatedSeeds', () => {
     expect(sausage.kcalPer100g).toBeGreaterThan(200);
     expect(curatedOverrideNames().has('소시지')).toBe(true);
     for (const name of ['햄', '베이컨', '어묵', '두부']) expect(curatedOverrideNames().has(name), name).toBe(false);
+  });
+
+  it('치킨무는 값 없이 분류만 바로잡는다 — 절임·채소(튀김·닭고기가 아니다)', () => {
+    const radish = curatedSeeds().find((s) => s.name === '치킨무')!;
+    expect(radish).toMatchObject({ dishType: 'kimchi', mainIngredient: 'vegetable', nutrition: null, kcalPer100g: null, servingG: null });
+    expect(radish.nutrientsPer100g).toBeNull();
+    expect(curatedOverrideNames().has('치킨무')).toBe(true);
   });
 });
 

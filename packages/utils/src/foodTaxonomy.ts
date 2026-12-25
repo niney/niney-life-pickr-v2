@@ -262,7 +262,13 @@ export const menuCanonicalRootHint = (categoryPath: string | null | undefined): 
 
 // ── 이름 규칙(키워드) — 결정적 1차 추정. LLM 배치 분류 전에 채우고, 맞지 않으면 LLM 이 덮는다. ──
 // 순서가 우선순위다(앞의 규칙이 먼저 매칭). 한 단어가 여러 재료를 암시하면 더 구체적인 것을 앞에.
+// 절임 무 — 이름에 '치킨'·'쌈'이 들어도 곁들이는 절임이다. 맨 앞에 둔다(치킨무가 '튀김·닭고기'로 짐작돼 식단 통계의 튀김
+// 횟수에 들었다 — 2026-12-25). 아래 주재료 규칙도 같은 이름을 채소로 먼저 잡는다.
+// '무한리필'(치킨무한리필)은 빼야 해서 '무' 뒤에 '한'이 오면 아니다.
+const PICKLED_RADISH = /((치킨|쌈)무(?!한)|단무지|무피클|초절임무)/u;
+
 const NAME_DISH_TYPE_RULES: ReadonlyArray<readonly [RegExp, FoodDishType]> = [
+  [PICKLED_RADISH, 'kimchi'],
   [/(초밥|스시|사시미|회덮밥|물회|육회|\b회$|회$)/u, 'raw_fish'],
   [/(찌개|전골|부대|샤브|훠궈|마라탕|순두부)/u, 'stew'],
   [/(탕$|탕\s|국$|국\s|국밥|설렁탕|곰탕|갈비탕|삼계탕|매운탕|지리|해장국|육개장|떡국|만둣국|미역국|북엇국|콩나물국|계란국|어묵탕|해물탕|감자탕|추어탕|보신탕|추탕|짬뽕탕)/u, 'soup'],
@@ -291,6 +297,7 @@ export const guessDishTypeFromName = (name: string): FoodDishType | null => {
 };
 
 const NAME_MAIN_INGREDIENT_RULES: ReadonlyArray<readonly [RegExp, FoodMainIngredient]> = [
+  [PICKLED_RADISH, 'vegetable'],
   [/(한우|소고기|쇠고기|소갈비|차돌|등심|안심|채끝|갈빗살|육회|불고기|설렁탕|곰탕|갈비탕|육개장|스테이크|우삼겹|양지|사골|소머리|도가니|꼬리|우족|우거지갈비)/u, 'beef'],
   [/(돼지|삼겹|목살|제육|돈까스|돈카츠|족발|보쌈|수육|항정|갈매기살|등갈비|돼지갈비|탕수육|김치찌개|부대찌개|햄|소시지|베이컨|순대|감자탕|뼈해장국|돈부리|돈코츠)/u, 'pork'],
   [/(닭|치킨|삼계|찜닭|닭갈비|닭볶음|계육|닭발|닭강정|윙|너겟|통닭|백숙)/u, 'chicken'],

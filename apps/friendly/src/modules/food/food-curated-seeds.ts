@@ -199,6 +199,10 @@ const CURATED: Curated[] = [
       riboflavinMg: 0.157, niacinMg: 4.144, vitaminCMg: 0.06,
     },
   },
+  // ── 분류만 바로잡기(2026-12-25) — 값(per100·nutrients) 없이 override 하면 적재가 조리형태·주재료만 덮고 영양은 그대로 둔다.
+  // 외식 어휘 '치킨무'(반찬 > 치킨무)가 이름 규칙의 '치킨'에 걸려 튀김·닭고기로 들어가, 치킨과 함께 적은 끼니가 통계에서 튀김
+  // 주식 둘로 셌다. 이름 규칙(@repo/utils guessDishTypeFromName)도 고쳤지만 이미 들어간 행은 이것으로 고친다.
+  { name: '치킨무', category: '반찬', dishType: 'kimchi', mainIngredient: 'vegetable', override: true, aliases: [] },
   // ── 가공식품(100g당 제품 중앙값, 1인분 = 1회 섭취참고량) — food-processed-seeds.ts ──
   ...PROCESSED_FOOD_REPS.map(
     (p): Curated => ({

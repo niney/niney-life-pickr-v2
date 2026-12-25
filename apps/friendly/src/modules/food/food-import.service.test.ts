@@ -326,6 +326,37 @@ describe('upsertFoodSeeds + FoodService (격리 DB)', () => {
     await app.prisma.foodItem.delete({ where: { nameNorm: '분류소시지' } });
   });
 
+  it('값 없이 분류만 바로잡는 시드(치킨무)는 조리형태·주재료만 고치고 영양 값은 그대로 둔다', async () => {
+    // 운영의 '치킨무'는 외식 어휘(반찬 > 치킨무)인데 이름 규칙의 '치킨'에 걸려 튀김·닭고기였다(2026-12-25).
+    await upsertFoodSeeds(app.prisma, [
+      {
+        name: '분류치킨무',
+        source: 'menu-canonical',
+        sourceId: '분류치킨무',
+        dishType: 'fried',
+        mainIngredient: 'chicken',
+        servingG: 50,
+        nutrition: { kcal: 20, carbG: null, proteinG: null, fatG: null, sodiumMg: 300, sugarG: null },
+        kcalPer100g: 40,
+      },
+    ]);
+    await upsertFoodSeeds(
+      app.prisma,
+      [{ name: '분류치킨무', source: 'curated' as const, dishType: 'kimchi' as const, mainIngredient: 'vegetable' as const }],
+      { refreshNutrition: true, overwriteClassification: true },
+    );
+    expect(await app.prisma.foodItem.findUnique({ where: { nameNorm: '분류치킨무' } })).toMatchObject({
+      dishType: 'kimchi',
+      mainIngredient: 'vegetable',
+      source: 'menu-canonical',
+      servingG: 50,
+      kcal: 20,
+      sodiumMg: 300,
+      kcalPer100g: 40,
+    });
+    await app.prisma.foodItem.delete({ where: { nameNorm: '분류치킨무' } });
+  });
+
   it('비타민·무기질은 새 행에 쓰고, 기존 행은 비어 있을 때만 채운다(빌려 온 행엔 빌려준 행 값을 채운다)', async () => {
     await upsertFoodSeeds(app.prisma, [
       { name: '나물비빔밥', source: 'mfds-nutrition', sourceId: 'N1', kcalPer100g: 140, nutrientsPer100g: { calciumMg: 31, vitaminCMg: 2 } },
