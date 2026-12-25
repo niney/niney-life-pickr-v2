@@ -104,7 +104,24 @@ const round = (v: number, digits: number): number => {
 const pct = (ratio: number): string => `${Math.round(ratio * 100)}%`;
 /** '약 2배'·'약 1.3배' — 소수 첫째까지, 정수면 정수로. */
 const times = (ratio: number): string => `약 ${String(round(ratio, 1)).replace(/\.0$/, '')}배`;
+/** 기준 대비 — 1.1배부터 배수('약 1.7배'), 그 아래는 %('104%' — '약 1배'로 뭉개지지 않게). */
+const vsRef = (ratio: number): string => (ratio >= 1.1 ? times(ratio) : pct(ratio));
 const sharePct = (share: number): string => `${Math.round(share * 100)}%`;
+
+// 근거 줄은 두 기준을 함께 쓴다(2026-12-25) — 판정은 먹은 양 대비(이대로 하루 필요 열량만큼 먹으면)인데, 같은 화면 아래 영양소 줄은
+// 기록한 하루 평균으로 판정한다. 하루 한두 끼만 적은 주에 위는 '짠맛 많음 · 약 1.7배', 아래는 '나트륨 기준 안 · 53%'로 보여
+// 서로 어긋나 보였다 — 한 줄에 두 숫자를 이름 붙여 두면 어느 쪽도 틀리지 않았음이 보인다.
+/**
+ * 먹은 양 대비(영양 점검의 byEnergyRatio) — 줄일 축은 넘으면 '하루 필요 열량만큼 먹으면 기준의 약 1.7배', 아니면 '…먹어도 기준 안'.
+ * 채울 축은 채우면 '…먹으면 기준의 약 1.9배', 모자라면 '…먹어도 기준의 59%'.
+ */
+const byEnergyText = (density: number, kind: 'limit' | 'need'): string => {
+  const reached = kind === 'limit' ? density > 1 : density >= 1;
+  if (kind === 'limit' && !reached) return '하루 필요 열량만큼 먹어도 기준 안';
+  return `하루 필요 열량만큼 ${reached ? '먹으면' : '먹어도'} 기준의 ${vsRef(density)}`;
+};
+/** '기록한 하루 평균은 53%' — 영양소 줄의 숫자와 같다. */
+const byDayText = (percent: number | null): string | null => (percent === null ? null : `기록한 하루 평균은 ${percent}%`);
 /** '과일 2번' · '과일 안 먹은 날 10일' · '과일 기록 없음' — 적힌 것이 없다고 안 먹었다고 하지 않는다. */
 const eatenNote = (label: string, count: number, unit: string, noneDays = 0): string =>
   count > 0 ? `${label} ${count}${unit}` : noneDays > 0 ? `${label} 안 먹은 날 ${noneDays}일` : `${label} 기록 없음`;
@@ -134,17 +151,27 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
   };
   const topFoods = (key: MealStatsNutrientKeyType): MealStatsNutrientRowType['topFoods'] =>
     (rowOf(key)?.topFoods ?? []).slice(0, FOCUS_FOODS);
+  // 많이 준 음식의 횟수 — 그 음식이 든 끼니 수(통계 막대·자주 먹은 음식과 같은 단위).
   const topCount = (key: MealStatsNutrientKeyType): string | null => {
     const f = rowOf(key)?.topFoods[0];
-    return f ? `${f.name} ${f.count}번` : null;
+    return f ? `${f.name} ${f.count}끼` : null;
   };
   const join = (parts: Array<string | null>): string | null => {
     const kept = parts.filter((p): p is string => p !== null && p !== '');
     return kept.length > 0 ? kept.join(' · ') : null;
   };
 
-  const built = new Map<MealDietAxisKeyType, { verdict: MealDietVerdictType; ratio: number | null; nutrientNote: string | null; foodNote: string | null }>();
-  const unknown = { verdict: 'unknown' as const, ratio: null, nutrientNote: null, foodNote: null };
+  const built = new Map<
+    MealDietAxisKeyType,
+    {
+      verdict: MealDietVerdictType;
+      ratio: number | null;
+      nutrientNote: string | null;
+      foodNote: string | null;
+      lead: MealStatsNutrientKeyType | null;
+    }
+  >();
+  const unknown = { verdict: 'unknown' as const, ratio: null, nutrientNote: null, foodNote: null, lead: null };
 
   if (input.judged) {
     // ── 짠맛 ──
@@ -158,17 +185,19 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
         built.set('salt', {
           verdict,
           ratio: round(ratio, 2),
-          nutrientNote: join([verdict === 'ok' ? '먹은 양에 비해서도 기준 안' : `먹은 양에 비해 기준의 ${times(ratio)}`, over]),
+          nutrientNote: join([byEnergyText(density, 'limit'), byDayText(row.percent), over]),
           foodNote: join([counts.soupNoodle > 0 ? `국·찌개·면 ${counts.soupNoodle}끼` : null, topCount('sodium')]),
+          lead: 'sodium',
         });
       }
     }
     // ── 기름 — 포화지방(성인 7% 미만)·지방(적정 범위 위쪽)의 열량 중 비율 가운데 더 넘친 쪽 ──
     {
-      const parts: Array<{ ratio: number; note: string }> = [];
+      const parts: Array<{ key: MealStatsNutrientKeyType; ratio: number; note: string }> = [];
       const sat = rowOf('saturatedFat');
       if (known(sat) && sat.energyShare !== null && sat.energyRange?.max) {
         parts.push({
+          key: 'saturatedFat',
           ratio: sat.energyShare / sat.energyRange.max,
           note: `포화지방이 열량의 ${energyShareText(sat.energyShare, sat.energyRange.max)} (${sharePct(sat.energyRange.max)} 미만 권장)`,
         });
@@ -177,6 +206,7 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
       if (known(fat) && fat.energyShare !== null && fat.energyRange?.max) {
         const min = fat.energyRange.min;
         parts.push({
+          key: 'fat',
           ratio: fat.energyShare / fat.energyRange.max,
           note: `지방이 열량의 ${energyShareText(fat.energyShare, fat.energyRange.max)} (적정 ${min !== null ? `${Math.round(min * 100)}~` : ''}${sharePct(fat.energyRange.max)})`,
         });
@@ -188,6 +218,7 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
           ratio: round(worst.ratio, 2),
           nutrientNote: worst.note,
           foodNote: join([counts.fried > 0 ? `튀김 ${counts.fried}끼` : null, topCount('saturatedFat') ?? topCount('fat')]),
+          lead: worst.key,
         });
       }
     }
@@ -195,36 +226,44 @@ export const summarizeDiet = (input: DietSummaryInput): MealDietSummaryType => {
     {
       const members = DIET_AXES.find((a) => a.key === 'produce')!.judged.flatMap((key) => {
         const ratio = needRatio(key);
-        return ratio === null ? [] : [{ label: rowOf(key)!.label, ratio }];
+        const density = ratios.get(key) ?? null;
+        return ratio === null || density === null ? [] : [{ key, label: rowOf(key)!.label, ratio, density }];
       });
       if (members.length >= MIN_PRODUCE_MEMBERS) {
         const ratio = members.reduce((sum, m) => sum + Math.min(1, m.ratio), 0) / members.length;
-        const short = members.filter((m) => m.ratio < 1).sort((a, b) => a.ratio - b.ratio).slice(0, 2);
+        const lowest = [...members].sort((a, b) => a.ratio - b.ratio);
+        const short = lowest.filter((m) => m.ratio < 1).slice(0, 2);
         built.set('produce', {
           verdict: needVerdict(ratio),
           ratio: round(ratio, 2),
+          // 숫자는 문구 그대로의 값(먹은 양 대비) — 하루 양이 더 높아 판정에 그쪽을 쓴 영양소도 여기서는 먹은 양 대비로 적는다.
           nutrientNote:
-            short.length > 0 ? `${short.map((m) => `${m.label} ${pct(m.ratio)}`).join(' · ')} (먹은 양 대비)` : '비타민 A·C·엽산·칼륨·식이섬유가 고르게 들어 있어요',
+            short.length > 0
+              ? `하루 필요 열량만큼 먹어도 ${short.map((m) => `${m.label} ${pct(m.density)}`).join(' · ')}`
+              : '비타민 A·C·엽산·칼륨·식이섬유가 고르게 들어 있어요',
           foodNote:
             counts.vegSide === 0 && counts.fruit === 0 && counts.noFruitDays === 0
               ? '채소 반찬·과일 기록 없음'
               : `${eatenNote('채소 반찬', counts.vegSide, '끼')} · ${eatenNote('과일', counts.fruit, '번', counts.noFruitDays)}`,
+          // 가장 낮은 영양소 — 판정을 끌어내린 것.
+          lead: lowest[0]!.key,
         });
       }
     }
     // ── 칼슘 · 단백질 ──
     for (const key of ['calcium', 'protein'] as const) {
       const ratio = needRatio(key);
-      if (ratio === null) continue;
+      const density = ratios.get(key) ?? null;
+      if (ratio === null || density === null) continue;
       const row = rowOf(key)!;
       const sources = row.topFoods.slice(0, FOCUS_FOODS).map((f) => f.name);
-      // 구성은 넉넉한데 하루 양이 기준에 못 미치면 그 사실을 같은 줄에 둔다(축은 '충분', 영양소 줄은 '양이 적어서').
-      const byAmount = ratio >= 1 && row.percent !== null && row.percent < 100 ? `하루 양은 ${row.percent}%` : null;
       built.set(key, {
         verdict: needVerdict(ratio),
         ratio: round(ratio, 2),
-        nutrientNote: join([ratio >= 1 ? `먹은 양 대비 기준의 ${times(ratio)}` : `먹은 양 대비 기준의 ${pct(ratio)}`, byAmount]),
+        // 두 기준을 함께 — 구성은 넉넉한데 하루 양이 못 미치면(축은 '충분', 영양소 줄은 '양이 적어서') 두 숫자가 그 까닭이다.
+        nutrientNote: join([byEnergyText(density, 'need'), byDayText(row.percent)]),
         foodNote: key === 'calcium' ? eatenNote('유제품', counts.dairy, '번', counts.noDairyDays) : sources.length > 0 ? `주로 ${sources.join('·')}에서` : null,
+        lead: key,
       });
     }
   }

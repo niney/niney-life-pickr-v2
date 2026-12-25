@@ -8,6 +8,8 @@ export const MEAL_NUTRIENT_TONE: Record<MealNutrientDisplayKey, string> = {
   lowTentative: 'meal-short',
   borderline: 'meal-short',
   recordGap: 'meal-faint',
+  // 기록이 적어 단정하지 않는 '기준 안' — 지켰다는 초록으로 안심시키지 않는다(점선 칩, 2026-12-25).
+  okTentative: 'meal-faint',
   ok: 'meal-ok',
   unknown: 'meal-faint',
 };

@@ -11,7 +11,7 @@ import {
   useMealEntries,
   useMealStatsNutrients,
 } from '@repo/shared';
-import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus, type MealNutrientDisplayKey } from '@repo/utils';
+import { mealNutrientDisplayStatus, mealNutrientStatusText, type MealNutrientDisplayKey } from '@repo/utils';
 import type { MotionMine } from './motion/types';
 
 // 스토리의 '내 최근 2주 하루 평균' — 글 장면(MealStoryFigure)과 영상(MealStoryMotion)이 같은 요청을 나눠 쓴다.
@@ -74,11 +74,16 @@ export const useStoryEaten = (nutrient: MealStatsNutrientKeyType | null): StoryE
  * 2026-11-27 부터 영양 탭·통계·홈도 같은 글자다(@repo/utils mealNutrientStatusText).
  */
 export const storyStatus = (
-  row: Pick<MealStatsNutrientRowType, 'status' | 'recordGap' | 'tentative' | 'reference'>,
+  row: Pick<MealStatsNutrientRowType, 'status' | 'recordGap' | 'tentative' | 'okTentative' | 'reference'>,
 ): { key: MealNutrientDisplayKey; label: string } | null => {
   if (!row.status) return null;
-  const key = mealNutrientDisplayStatus({ status: row.status, recordGap: row.recordGap, tentative: row.tentative });
-  return { key, label: key === 'ok' && row.reference?.kind === 'cdrr' ? '기준 안' : MEAL_NUTRIENT_STATUS_LABEL[key] };
+  const key = mealNutrientDisplayStatus({
+    status: row.status,
+    recordGap: row.recordGap,
+    tentative: row.tentative,
+    okTentative: row.okTentative,
+  });
+  return { key, label: mealNutrientStatusText(key, row.reference?.kind) };
 };
 
 /**

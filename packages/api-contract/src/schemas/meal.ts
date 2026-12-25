@@ -553,11 +553,14 @@ export const MealStatsResult = z.object({
   recordedDays: z.number().int(),
   totalDays: z.number().int(),
   bySlot: z.array(CountBucket),
+  // 분류 분포(주식만) — 그 분류의 주식이 든 끼니 수. 한 끼에 튀김 주식이 둘(오징어튀김+치킨)이어도 한 끼다(2026-12-25 — 전에는
+  // 주식 항목 수라 막대 이름 '끼니 수'와 어긋났다).
   byDishType: z.array(CountBucket),
   byMainIngredient: z.array(CountBucket),
   byCuisine: z.array(CountBucket),
   byMealType: z.array(CountBucket),
-  // 자주 먹은 음식(주식 기준) — 이 기간에 두 번 이상 먹은 것만, 이름 정규화로 묶는다.
+  // 자주 먹은 음식(주식 기준) — 이 기간에 두 번 이상 먹은 것만, 이름 정규화로 묶는다. count 는 그 음식을 주식으로 먹은 끼니 수
+  // (같은 날 점심·저녁이면 둘 — 2026-12-25, 전에는 먹은 날 수였다).
   topFoods: z.array(
     z.object({ name: z.string(), count: z.number().int(), lastEatenDate: DateString }),
   ),
@@ -633,9 +636,12 @@ export type MealMacroCompositionType = z.infer<typeof MealMacroComposition>;
 export const MealGroupNutrition = z.object({
   key: z.string(),
   label: z.string(),
-  // 주식·반찬으로 먹은 횟수(항목 수). 통계 막대의 '끼니 수'는 mainCount 와 같은 셈이다.
+  // 주식·반찬으로 먹은 횟수(항목 수) — 기록 수(카드 맨 아래 '기록 N개 중')와 정렬에 쓴다.
   mainCount: z.number().int(),
   sideCount: z.number().int(),
+  // 이 묶음이 주식·반찬으로 든 끼니 수 — 카드 머리의 '주식 N끼'. mainMeals 는 통계 막대의 '끼니 수'와 같은 셈이다(2026-12-25).
+  mainMeals: z.number().int(),
+  sideMeals: z.number().int(),
   // 열량을 아는 항목 수 / 탄수화물·지방을 어림한 항목 수.
   knownCount: z.number().int(),
   macroKnownCount: z.number().int(),
@@ -645,7 +651,7 @@ export const MealGroupNutrition = z.object({
   nutrients: z.array(MealGroupNutrient),
   // 비타민·무기질 중 이 묶음이 열량 몫보다 크게 채운 것(최대 3, 몫이 큰 순).
   highlights: z.array(MealGroupNutrient),
-  // 많이 먹은 음식(최대 4).
+  // 많이 먹은 음식(최대 4) — count 는 그 음식이 든 끼니 수(2026-12-25 전에는 항목 수).
   foods: z.array(z.object({ name: z.string(), count: z.number().int() })),
   // 이 묶음의 열량 구성 — 셋을 다 아는 기록이 없으면 null.
   composition: MealMacroComposition.nullable(),
@@ -861,6 +867,10 @@ export const MealNutrientResult = z.object({
   recordGap: z.boolean().default(false),
   // low 이고 recordGap 도 아닌데 기록 열량이 너무 적어(energy.sparse) 단정하지 않는다 — 화면은 '기록상 부족'(2026-12-22).
   tentative: z.boolean().default(false),
+  // 그 짝 — 줄일 영양소(나트륨, 기준 cdrr)가 기준 안(ok)인데 기록 열량이 너무 적어(energy.sparse) 단정하지 않는다. 안 적은 끼니·반찬이
+  // 더해지면 넘을 수 있어서다 — 화면은 '기록상 기준 안'(2026-12-25). 판정(status)·영양제 조언·추천은 이 값을 보지 않는다.
+  // 저장된 옛 점검 스냅샷에는 없어 기본 false.
+  okTentative: z.boolean().default(false),
   // 내 기록에서 이 영양소를 가장 많이 준 음식.
   topSources: z.array(z.string()),
   // 흔한 한 끼 중 열량에 비해 이 영양소가 많은 음식(1인분이 기준의 25% 이상, 알레르기·제외 음식, 짜고 무거운 음식 뺀다).
@@ -952,10 +962,13 @@ export const MealStatsNutrientRow = z.object({
   status: MealNutrientStatus.nullable(),
   recordGap: z.boolean(),
   tentative: z.boolean(),
+  // 영양 탭과 같은 '기록상 기준 안'(MealNutrientResult.okTentative). 옛 응답에는 없어 기본 false.
+  okTentative: z.boolean().default(false),
   note: z.string().nullable(),
   // dates 와 같은 순서의 그날 합계 — 그날 값을 아는 기록이 없으면 null. 한 끼만 기록한 날도 값을 준다(평균에는 안 든다).
   daily: z.array(z.number().nullable()),
-  // 기간의 모든 기록에서 이 영양소를 많이 준 음식(최대 5) — share 는 기간 합 중 몫, count 는 먹은 횟수.
+  // 기간의 모든 기록에서 이 영양소를 많이 준 음식(최대 5) — share 는 기간 합 중 몫, count 는 그 음식이 든 끼니 수(2026-12-25 전에는
+  // 항목 수).
   topFoods: z.array(z.object({ name: z.string(), share: z.number(), count: z.number().int() })),
 });
 export type MealStatsNutrientRowType = z.infer<typeof MealStatsNutrientRow>;
@@ -990,13 +1003,17 @@ export const MealDietAxis = z.object({
   tentative: z.boolean().default(false),
   // 먹은 양 대비 기준의 배수(1 = 기준) — 하루 양이 이미 기준을 넘거나 채웠으면 그 배수. 판정하지 않았으면 null.
   ratio: z.number().nullable(),
-  // 영양으로 본 근거 한 줄('먹은 양에 비해 기준의 약 2배 · 기준을 넘은 날 12일').
+  // 영양으로 본 근거 한 줄 — 두 기준을 함께 쓴다('이대로 하루 필요 열량만큼 먹으면 기준의 약 2배 · 기록한 하루 평균은 기준의 87%').
+  // 같은 화면의 영양소 줄은 하루 양으로 판정해 '기준 안'이 될 수 있어서다(2026-12-25).
   nutrientNote: z.string().nullable(),
-  // 먹은 것으로 본 근거 한 줄('국·찌개·면 32끼 · 라면 5번') — 끼니 단위로 센다. 없는 것은 '0번'이 아니라 '기록 없음'이고,
+  // 먹은 것으로 본 근거 한 줄('국·찌개·면 32끼 · 라면 5끼') — 끼니 단위로 센다. 없는 것은 '0끼'가 아니라 '기록 없음'이고,
   // '없음'이라고 답한 날이 있으면 그 날 수('과일 안 먹은 날 10일').
   foodNote: z.string().nullable(),
   // 이 축 아래로 묶는 영양소 줄(rows 의 key, 보이는 차례).
   nutrients: z.array(MealStatsNutrientKey),
+  // 판정을 정한 영양소 — 줄을 누르면 이 영양소의 흐름을 연다(기름은 지방·포화지방 중 더 넘친 쪽, 채소·과일은 가장 낮은 것 —
+  // 2026-12-25, 전에는 묶음의 첫 줄이라 포화지방 탓인 '기름'이 지방을 열었다). 판정하지 않았으면 null.
+  lead: MealStatsNutrientKey.nullable().default(null),
 });
 export type MealDietAxisType = z.infer<typeof MealDietAxis>;
 

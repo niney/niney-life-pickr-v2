@@ -23,6 +23,8 @@ const nutrient = (key: MealGroupNutrientType['key'], label: string, share: numbe
 const group = (over: Partial<MealGroupNutritionType> & Pick<MealGroupNutritionType, 'key' | 'label'>): MealGroupNutritionType => ({
   mainCount: 3,
   sideCount: 0,
+  mainMeals: 3,
+  sideMeals: 0,
   knownCount: 3,
   macroKnownCount: 2,
   kcalPerItem: 500,
@@ -92,8 +94,9 @@ describe('묶음 카드', () => {
   });
 
   it('횟수와 어림의 바탕', () => {
-    expect(mealGroupCountText({ mainCount: 12, sideCount: 3 })).toBe('주식 12번 · 반찬 3번');
-    expect(mealGroupCountText({ mainCount: 12, sideCount: 0 })).toBe('주식 12번');
+    // 머리는 끼니 수(막대의 '끼니 수'와 같은 셈), 맨 아래 바탕은 기록(항목) 수.
+    expect(mealGroupCountText({ mainMeals: 12, sideMeals: 3 })).toBe('주식 12끼 · 반찬 3끼');
+    expect(mealGroupCountText({ mainMeals: 12, sideMeals: 0 })).toBe('주식 12끼');
     expect(mealGroupBasisText(soup)).toBe('기록 3개 중 열량 3개 · 탄수화물·지방 2개 반영 · 표준 영양값으로 어림');
   });
 });

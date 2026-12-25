@@ -66,6 +66,8 @@ const statsNutrition = {
       label: '찌개·전골',
       mainCount: 2,
       sideCount: 0,
+      mainMeals: 2,
+      sideMeals: 0,
       knownCount: 2,
       macroKnownCount: 2,
       kcalPerItem: 300,
@@ -85,6 +87,8 @@ const statsNutrition = {
       label: '밥·죽',
       mainCount: 1,
       sideCount: 0,
+      mainMeals: 1,
+      sideMeals: 0,
       knownCount: 1,
       macroKnownCount: 0,
       kcalPerItem: 750,
@@ -97,6 +101,8 @@ const statsNutrition = {
       label: '김치·절임·젓갈',
       mainCount: 0,
       sideCount: 2,
+      mainMeals: 0,
+      sideMeals: 2,
       knownCount: 2,
       macroKnownCount: 2,
       kcalPerItem: 75,
@@ -165,6 +171,8 @@ const statsNutrients = {
         nutrientNote: '포화지방이 열량의 10% (7% 미만 권장)',
         foodNote: '튀김 1끼',
         nutrients: ['fat', 'saturatedFat', 'cholesterol'],
+        // 판정을 정한 영양소 — 다른 축은 옛 응답처럼 비워 두어 묶음의 첫 줄을 여는지도 본다.
+        lead: 'saturatedFat',
       },
       {
         key: 'produce',
@@ -679,7 +687,9 @@ describe('MealPage', () => {
     fireEvent.click(within(dish).getByRole('button', { name: /찌개·전골/ }));
     const card = within(dish).getByRole('region', { name: '찌개·전골 영양' });
     expect(within(dish).getByRole('button', { name: /찌개·전골/ })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(card).getByText('주식 2번')).toBeInTheDocument();
+    // 카드 머리는 끼니 수(막대의 '끼니 수'와 같은 셈), 많이 먹은 음식도 끼니로.
+    expect(within(card).getByText('주식 2끼')).toBeInTheDocument();
+    expect(within(card).getByText('김치찌개 2끼')).toBeInTheDocument();
     // 지방 50%·나트륨 60% 는 열량 몫(40%)의 1.2 배를 넘어 치우친 영양소로 표시된다.
     const rows = within(card).getAllByRole('listitem').filter((li) => li.classList.contains('meal-group-row'));
     expect(rows.map((li) => li.getAttribute('data-over'))).toEqual([null, null, null, 'true', 'true']);
@@ -689,7 +699,6 @@ describe('MealPage', () => {
     expect(within(card).getByText('열량 구성 · 기록 2개')).toBeInTheDocument();
     expect(within(card).getByText('탄 30% · 단 20% · 지 50%')).toBeInTheDocument();
     expect(within(card).getByText('탄 50% · 단 20% · 지 30%')).toBeInTheDocument();
-    expect(within(card).getByText('김치찌개 2')).toBeInTheDocument();
     // 이 기간 판정에서 나트륨이 많음이고 이 묶음이 열량 몫보다 크게 채웠으면 문장으로 잇는다(줄 옆 표시는 없다).
     expect(await within(card).findByText(/이 묶음이 60%를 채웠어요/)).toHaveTextContent('나트륨 많음(이 기간) — 이 묶음이 60%를 채웠어요.');
     expect(within(rows[4]!).queryByText('많음')).not.toBeInTheDocument();
@@ -770,6 +779,11 @@ describe('MealPage', () => {
     expect(head(/^칼슘/)).toHaveAttribute('aria-expanded', 'true');
     expect(head(/^짠맛/)).toHaveAttribute('aria-expanded', 'true');
     expect(within(card).getByRole('region', { name: '칼슘 흐름' })).toBeInTheDocument();
+    // 기름은 포화지방 10% 로 판정했다 — 묶음의 첫 줄(지방)이 아니라 판정을 정한 포화지방의 흐름이 열린다(lead).
+    fireEvent.click(axis(/^기름/));
+    expect(head(/^기름/)).toHaveAttribute('aria-expanded', 'true');
+    expect(within(card).getByRole('region', { name: '포화지방 흐름' })).toBeInTheDocument();
+    expect(within(card).queryByRole('region', { name: '지방 흐름' })).not.toBeInTheDocument();
     // 단정한 부족이면 '기록상 부족' 안내는 없다.
     expect(within(glance).queryByText('기록상 부족')).not.toBeInTheDocument();
   });
@@ -783,7 +797,13 @@ describe('MealPage', () => {
         headline: '먹는 양에 비해 짠 편이고, 칼슘은 기록상 모자라요.',
         axes: statsNutrients.summary.axes.map((a) => (a.key === 'calcium' ? { ...a, tentative: true, foodNote: '유제품 기록 없음' } : a)),
       },
-      rows: statsNutrients.rows.map((r) => ((r as unknown as { key: string }).key === 'calcium' ? { ...r, tentative: true } : r)),
+      // 나트륨은 적힌 양으로는 기준 안(53%)이지만 기록이 적어 단정하지 않는다(okTentative) — 위 짠맛은 그대로 '많음'.
+      rows: statsNutrients.rows.map((r) => {
+        const key = (r as unknown as { key: string }).key;
+        if (key === 'calcium') return { ...r, tentative: true };
+        if (key === 'sodium') return { ...r, status: 'ok', intakePerDay: 1222, percent: 53, okTentative: true };
+        return r;
+      }),
     };
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
@@ -805,6 +825,11 @@ describe('MealPage', () => {
     const card = screen.getByRole('region', { name: '영양소 자세히 · 1달' });
     const head = within(card).getByRole('button', { name: /^칼슘/ });
     expect(within(head).getByText('기록상 부족')).toHaveAttribute('data-dashed', 'true');
+    // 나트륨 줄 — 초록 '기준 안'으로 안심시키지 않고 점선 '기록상 기준 안'(짠맛 묶음은 처음부터 펼쳐져 있다).
+    const sodium = within(card).getByText('기록상 기준 안');
+    expect(sodium).toHaveAttribute('data-dashed', 'true');
+    expect(sodium).toHaveClass('meal-flag', 'meal-faint');
+    expect(within(card).queryByText('기준 안')).not.toBeInTheDocument();
   });
 
   it('통계 한눈에 — 기록이 모자라 판정하지 않은 기간은 축을 늘어놓지 않고 까닭만 말한다', async () => {
@@ -972,7 +997,7 @@ describe('MealPage', () => {
     fireEvent.click(bars[3]!);
     expect(within(flow).getByText('8/20 · 1,200mg · 1끼 — 한 끼만 기록해 평균에서 뺐어요')).toBeInTheDocument();
     expect(within(flow).getByText('나트륨을 많이 준 음식')).toBeInTheDocument();
-    expect(within(flow).getByText('60% · 2번')).toBeInTheDocument();
+    expect(within(flow).getByText('60% · 2끼')).toBeInTheDocument();
     // '많음'인 영양소의 흐름 아래 — 같은 주제의 건강식단 이야기로(영양 탭과 같은 연결).
     expect(await within(flow).findByRole('link', { name: '줄이는 법 보기 — 토마토 스파게티로 나트륨 줄이기 (초안)' })).toHaveAttribute(
       'href',
@@ -2166,7 +2191,23 @@ describe('MealPage — 영양 탭', () => {
       energy: { intakePerDay: 969, requirement: 1900, percent: 51, sparse: true },
       extrasKnownDays: 2,
       notes: [lead, '열량을 모르는 음식 5개(소고기·뷔페 등)는 점검에서 빠졌어요.'],
-      nutrients: [nutrient({ tentative: true, note: '같은 음식으로 양만 늘려도 기준의 63%쯤이에요.' })],
+      nutrients: [
+        nutrient({ tentative: true, note: '같은 음식으로 양만 늘려도 기준의 63%쯤이에요.' }),
+        // 나트륨 기준 안도 같은 까닭으로 단정하지 않는다 — 안 적은 끼니가 더해지면 넘을 수 있다.
+        nutrient({
+          key: 'sodium',
+          label: '나트륨',
+          intakePerDay: 1222,
+          reference: { kind: 'cdrr', amount: 2300, ear: null },
+          upperLimit: null,
+          percent: 53,
+          status: 'ok',
+          supplementCandidate: false,
+          okTentative: true,
+          foodSuggestions: [],
+          typicalFoods: [],
+        }),
+      ],
     };
     server.use(
       http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
@@ -2185,6 +2226,11 @@ describe('MealPage — 영양 탭', () => {
     expect(chip).toHaveClass('meal-flag', 'meal-short');
     expect(chip).toHaveAttribute('data-dashed', 'true');
     expect(screen.queryByText('부족')).not.toBeInTheDocument();
+    // 나트륨도 초록 '기준 안'이 아니라 점선 '기록상 기준 안'.
+    const sodium = screen.getByText('기록상 기준 안');
+    expect(sodium).toHaveClass('meal-flag', 'meal-faint');
+    expect(sodium).toHaveAttribute('data-dashed', 'true');
+    expect(screen.queryByText('기준 안')).not.toBeInTheDocument();
     expect(within(chip.closest('li')!).getByText('같은 음식으로 양만 늘려도 기준의 63%쯤이에요.')).toBeInTheDocument();
     // 판정을 읽는 법인 첫 안내만 굵게.
     expect(screen.getByText(lead)).toHaveClass('font-semibold');

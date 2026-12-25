@@ -118,7 +118,7 @@ export const MealGroupBars = ({
               <View key={r.key}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${r.label} ${metric === 'count' ? `${r.text}번` : r.text}`}
+                  accessibilityLabel={`${r.label} ${metric === 'count' ? `${r.text}끼` : r.text}`}
                   accessibilityHint="이 묶음이 채운 영양을 펼치거나 접습니다"
                   accessibilityState={{ expanded: open }}
                   onPress={() => {
@@ -237,7 +237,7 @@ const GroupCard = ({
           )}
         </Text>
         {group.foods.length > 0 ? (
-          <Text style={styles.small}>{group.foods.map((f) => `${f.name} ${f.count}`).join(' · ')}</Text>
+          <Text style={styles.small}>{group.foods.map((f) => `${f.name} ${f.count}끼`).join(' · ')}</Text>
         ) : null}
       </View>
       <Composition group={group.composition} average={average} styles={styles} />

@@ -22815,6 +22815,10 @@
                             "type": "boolean",
                             "default": false
                           },
+                          "okTentative": {
+                            "type": "boolean",
+                            "default": false
+                          },
                           "topSources": {
                             "type": "array",
                             "items": {
@@ -23204,6 +23208,10 @@
                                     "default": false
                                   },
                                   "tentative": {
+                                    "type": "boolean",
+                                    "default": false
+                                  },
+                                  "okTentative": {
                                     "type": "boolean",
                                     "default": false
                                   },
@@ -23646,6 +23654,10 @@
                                 "default": false
                               },
                               "tentative": {
+                                "type": "boolean",
+                                "default": false
+                              },
+                              "okTentative": {
                                 "type": "boolean",
                                 "default": false
                               },
@@ -28058,6 +28070,10 @@
                           "tentative": {
                             "type": "boolean"
                           },
+                          "okTentative": {
+                            "type": "boolean",
+                            "default": false
+                          },
                           "note": {
                             "type": "string",
                             "nullable": true
@@ -28216,6 +28232,34 @@
                                     "folate"
                                   ]
                                 }
+                              },
+                              "lead": {
+                                "type": "string",
+                                "enum": [
+                                  "kcal",
+                                  "carb",
+                                  "sugar",
+                                  "fat",
+                                  "saturatedFat",
+                                  "cholesterol",
+                                  "protein",
+                                  "fiber",
+                                  "calcium",
+                                  "iron",
+                                  "potassium",
+                                  "vitaminA",
+                                  "vitaminD",
+                                  "thiamin",
+                                  "riboflavin",
+                                  "niacin",
+                                  "vitaminC",
+                                  "sodium",
+                                  "magnesium",
+                                  "zinc",
+                                  "folate"
+                                ],
+                                "nullable": true,
+                                "default": null
                               }
                             },
                             "required": [
@@ -28494,6 +28538,12 @@
                           "sideCount": {
                             "type": "integer"
                           },
+                          "mainMeals": {
+                            "type": "integer"
+                          },
+                          "sideMeals": {
+                            "type": "integer"
+                          },
                           "knownCount": {
                             "type": "integer"
                           },
@@ -28616,6 +28666,8 @@
                           "label",
                           "mainCount",
                           "sideCount",
+                          "mainMeals",
+                          "sideMeals",
                           "knownCount",
                           "macroKnownCount",
                           "kcalPerItem",
@@ -28644,6 +28696,12 @@
                           "sideCount": {
                             "type": "integer"
                           },
+                          "mainMeals": {
+                            "type": "integer"
+                          },
+                          "sideMeals": {
+                            "type": "integer"
+                          },
                           "knownCount": {
                             "type": "integer"
                           },
@@ -28766,6 +28824,8 @@
                           "label",
                           "mainCount",
                           "sideCount",
+                          "mainMeals",
+                          "sideMeals",
                           "knownCount",
                           "macroKnownCount",
                           "kcalPerItem",
@@ -28794,6 +28854,12 @@
                           "sideCount": {
                             "type": "integer"
                           },
+                          "mainMeals": {
+                            "type": "integer"
+                          },
+                          "sideMeals": {
+                            "type": "integer"
+                          },
                           "knownCount": {
                             "type": "integer"
                           },
@@ -28916,6 +28982,8 @@
                           "label",
                           "mainCount",
                           "sideCount",
+                          "mainMeals",
+                          "sideMeals",
                           "knownCount",
                           "macroKnownCount",
                           "kcalPerItem",

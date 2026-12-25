@@ -4,6 +4,7 @@ import {
   energyShareText,
   MEAL_NUTRIENT_STATUS_ORDER,
   formatNutrientAmount,
+  isTentativeNutrientDisplay,
   mealNutrientDisplayStatus,
   mealNutrientProfileLabel,
   mealNutrientStatusText,
@@ -91,5 +92,18 @@ describe('mealNutrientDisplayStatus', () => {
     // 기준의 종류를 모르면 판정 글자 그대로.
     expect(mealNutrientStatusText('ok')).toBe('충분');
     expect(mealNutrientStatusText('recordGap', 'rni')).toBe('양이 적어서');
+  });
+
+  it("기록이 적어 단정하지 않는 나트륨 기준 안(okTentative)은 '기록상 기준 안' — 넘은 것·옛 응답은 그대로, 점선 배지", () => {
+    expect(mealNutrientDisplayStatus({ status: 'ok', okTentative: true })).toBe('okTentative');
+    expect(mealNutrientStatusText('okTentative', 'cdrr')).toBe('기록상 기준 안');
+    expect(mealNutrientDisplayStatus({ status: 'high', okTentative: true })).toBe('high');
+    expect(mealNutrientDisplayStatus({ status: 'ok', okTentative: false })).toBe('ok');
+    expect(mealNutrientDisplayStatus({ status: 'ok' })).toBe('ok');
+    // 정렬은 '기준 안' 바로 앞(확실히 지킨 것보다 먼저 본다).
+    expect(MEAL_NUTRIENT_STATUS_ORDER.recordGap).toBeLessThan(MEAL_NUTRIENT_STATUS_ORDER.okTentative);
+    expect(MEAL_NUTRIENT_STATUS_ORDER.okTentative).toBeLessThan(MEAL_NUTRIENT_STATUS_ORDER.ok);
+    expect(['recordGap', 'lowTentative', 'okTentative'].every((k) => isTentativeNutrientDisplay(k as 'recordGap'))).toBe(true);
+    expect(['low', 'high', 'ok', 'borderline', 'unknown'].some((k) => isTentativeNutrientDisplay(k as 'low'))).toBe(false);
   });
 });

@@ -19,6 +19,7 @@ export const statsRow = (over: Partial<MealStatsNutrientRowType> & Pick<MealStat
   status: null,
   recordGap: false,
   tentative: false,
+  okTentative: false,
   note: null,
   daily: [],
   topFoods: [],
@@ -32,6 +33,7 @@ export const dietAxis = (over: Partial<MealDietAxisType> & Pick<MealDietAxisType
   ratio: 1,
   nutrientNote: null,
   foodNote: null,
+  lead: null,
   ...over,
 });
 

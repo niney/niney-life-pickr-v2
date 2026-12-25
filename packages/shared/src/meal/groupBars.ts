@@ -14,11 +14,11 @@ import {
 // 통계 분포 막대(조리 형태·주재료·요리 계통)와 묶음 영양 카드의 셈 — 웹(MealGroupBars·MealBarSummary)과 앱(MealGroupBars)이
 // 같은 차례·같은 문턱·같은 문장을 쓴다.
 
-/** 막대의 기준 — 끼니 수(주식 횟수, 통계 API) · 열량·나트륨(이 기간 섭취 중 묶음 몫, 통계 영양 API). */
+/** 막대의 기준 — 끼니 수(그 분류의 주식이 든 끼니, 통계 API) · 열량·나트륨(이 기간 섭취 중 묶음 몫, 통계 영양 API). */
 export type MealBarMetric = 'count' | 'kcal' | 'sodium';
 
 export const MEAL_BAR_METRICS: ReadonlyArray<{ key: MealBarMetric; label: string; hint: string }> = [
-  { key: 'count', label: '끼니 수', hint: '주식으로 먹은 횟수' },
+  { key: 'count', label: '끼니 수', hint: '그 분류를 주식으로 먹은 끼니 수' },
   { key: 'kcal', label: '열량', hint: '이 기간 먹은 열량 중 몫(반찬 포함)' },
   { key: 'sodium', label: '나트륨', hint: '이 기간 먹은 나트륨 중 몫(반찬 포함)' },
 ];
@@ -142,9 +142,9 @@ export const mealGroupLinks = (
     .slice(0, MAX_LINKS);
 };
 
-/** 카드 머리 — '주식 12번 · 반찬 3번'. */
-export const mealGroupCountText = (group: Pick<MealGroupNutritionType, 'mainCount' | 'sideCount'>): string =>
-  `주식 ${group.mainCount}번${group.sideCount > 0 ? ` · 반찬 ${group.sideCount}번` : ''}`;
+/** 카드 머리 — '주식 12끼 · 반찬 3끼'(그 묶음이 든 끼니 수 — 막대의 '끼니 수'와 같은 셈, 2026-12-25). */
+export const mealGroupCountText = (group: Pick<MealGroupNutritionType, 'mainMeals' | 'sideMeals'>): string =>
+  `주식 ${group.mainMeals}끼${group.sideMeals > 0 ? ` · 반찬 ${group.sideMeals}끼` : ''}`;
 
 /** 카드 맨 아래 — 몇 개의 기록으로 어림했는지. */
 export const mealGroupBasisText = (

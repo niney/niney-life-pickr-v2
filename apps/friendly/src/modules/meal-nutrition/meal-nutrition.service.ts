@@ -336,6 +336,8 @@ export interface Assessment {
   recordGap: boolean;
   // low 인데 기록 열량이 너무 적어 단정하지 않는다 — 화면은 '기록상 부족'으로.
   tentative: boolean;
+  // 그 짝 — 나트륨이 기준 안인데 기록 열량이 너무 적어 단정하지 않는다(안 적은 것이 더해지면 넘을 수 있다) — 화면은 '기록상 기준 안'.
+  okTentative: boolean;
   note: string | null;
 }
 
@@ -358,7 +360,9 @@ export const assessNutrient = ({
   let percent = intake !== null && amount > 0 ? round((intake / amount) * 100, 0) : null;
   // 기준에 못 미치는데 반올림으로 100% 가 되면 '조금 부족 (100%)'처럼 어긋나 보인다.
   if (percent !== null && intake !== null && intake < amount && percent >= 100) percent = 99;
-  const base = { reference, upperLimit, percent, recordGap: false, tentative: false };
+  const base = { reference, upperLimit, percent, recordGap: false, tentative: false, okTentative: false };
+  // 기록 열량이 필요량의 60% 아래이고 곁들인 것까지 묻고 답한 날도 적다 — 안 적은 것이 있을 수 있다.
+  const sparse = !extrasKnown && energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
 
   if (insufficient || intake === null) {
     return { ...base, status: 'unknown', supplementCandidate: false, note: null };
@@ -372,9 +376,13 @@ export const assessNutrient = ({
     };
   }
   if (kind === 'cdrr') {
+    const within = intake <= amount;
+    // 넘은 것은 기록이 적어도 넘은 것이다 — 단정하지 않는 것은 '기준 안'뿐(2026-12-25: 하루 한두 끼만 적은 주에 통계가 '짠맛 많음'
+    // 옆에 '나트륨 기준 안'을 보였다).
     return {
       ...base,
-      status: intake > amount ? 'high' : 'ok',
+      status: within ? 'ok' : 'high',
+      okTentative: sparse && within,
       supplementCandidate: false,
       note: null,
     };
@@ -391,7 +399,6 @@ export const assessNutrient = ({
   const adjust =
     energyRatio !== null && energyRatio > 0 ? Math.min(MAX_ENERGY_ADJUST, Math.max(1, 1 / energyRatio)) : 1;
   const filled = intake * adjust;
-  const sparse = !extrasKnown && energyRatio !== null && energyRatio < SPARSE_ENERGY_RATIO;
   if (produceGap && def.produceSensitive) {
     return {
       ...base,
@@ -567,6 +574,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
       supplementCandidate: a.supplementCandidate,
       recordGap: a.recordGap,
       tentative: a.tentative,
+      okTentative: a.okTentative,
       topSources: [...t.bySource.entries()]
         .sort((x, y) => y[1] - x[1])
         .slice(0, TOP_SOURCES)

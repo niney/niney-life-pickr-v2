@@ -472,7 +472,7 @@ const TopFoods = ({ row }: { row: MealStatsNutrientRowType }) => (
           <li key={f.name} className="meal-rank-row">
             <span className="truncate font-bold">{f.name}</span>
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {mealShareText(f.share)} · {f.count}번
+              {mealShareText(f.share)} · {f.count}끼
             </span>
           </li>
         ))}

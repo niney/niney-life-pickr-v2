@@ -90,8 +90,50 @@ describe('computeMealStats', () => {
     expect(stats.byDishType.find((b) => b.key === 'kimchi')).toBeUndefined();
     expect(stats.byDishType[0]).toMatchObject({ key: 'stew', label: '찌개·전골', count: 3 });
     expect(stats.byMainIngredient.find((b) => b.key === 'pork')?.count).toBe(2);
-    expect(stats.byCuisine.find((b) => b.key === 'korean')?.count).toBe(4);
+    // 끼니 단위 — 8/18 점심의 김치찌개·공깃밥은 둘 다 한식이지만 한식 끼니는 하나(8/18·8/19·8/21).
+    expect(stats.byCuisine.find((b) => b.key === 'korean')?.count).toBe(3);
     expect(stats.byMealType.find((b) => b.key === 'dining_out')?.count).toBe(2);
+  });
+
+  it("분포는 끼니 수 — 한 끼에 같은 분류의 주식이 둘이어도 한 끼(막대 이름이 '끼니 수'다)", () => {
+    // 실제 기록(2026-12): 오징어튀김+치킨, 유린기+탕수육 — 항목으로 세면 4, 끼니로 세면 2.
+    const s = computeMealStats(
+      [
+        {
+          eatenDate: '2026-12-11',
+          slot: 'dinner',
+          mealType: null,
+          items: [item('오징어튀김', { dishType: 'fried' }), item('치킨', { dishType: 'fried' })],
+        },
+        {
+          eatenDate: '2026-12-18',
+          slot: 'lunch',
+          mealType: null,
+          items: [item('유린기', { dishType: 'fried' }), item('탕수육', { dishType: 'fried' })],
+        },
+      ],
+      '2026-12-11',
+      '2026-12-18',
+      '2026-12-18',
+    );
+    expect(s.byDishType).toEqual([{ key: 'fried', label: '튀김', count: 2 }]);
+  });
+
+  it('자주 먹은 음식은 먹은 끼니 수 — 같은 날 점심·저녁이면 둘, 한 끼에 두 번 적어도 하나(겹침은 그대로 날로 센다)', () => {
+    const chicken = () => item('치킨', { dishType: 'fried' });
+    const s = computeMealStats(
+      [
+        { eatenDate: '2026-10-31', slot: 'lunch', mealType: null, items: [chicken()] },
+        { eatenDate: '2026-10-31', slot: 'dinner', mealType: null, items: [chicken()] },
+        { eatenDate: '2026-11-03', slot: 'dinner', mealType: null, items: [chicken(), chicken()] },
+      ],
+      '2026-10-31',
+      '2026-11-03',
+      '2026-11-03',
+    );
+    expect(s.topFoods).toEqual([{ name: '치킨', count: 3, lastEatenDate: '2026-11-03' }]);
+    // 겹침(7일 안에 다시 먹은 주식)은 먹은 날로 — 10/31·11/03 두 날 중 다시 먹은 것 하나.
+    expect(s.repeatRate).toBeCloseTo(0.5, 3);
   });
 
   it('끼니 분포는 하루 순서대로 정렬', () => {

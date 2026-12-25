@@ -185,6 +185,12 @@ describe('statsMealNutrients', () => {
     expect(rowOf(r, 'cholesterol').topFoods.map((f) => f.name)).toEqual(['계란말이', '라면']);
   });
 
+  it('많이 준 음식의 횟수는 그 음식이 든 끼니 수 — 한 끼에 두 번 적어도 한 끼', () => {
+    // 11/5 점심에 라면을 하나 더 적었다(두 개 끓여 먹음) — 몫은 늘고 끼니는 그대로 9.
+    const r = run([...ITEMS, item('2026-11-05', '2026-11-05-l', 'ramen', 500, 10, 1800)]);
+    expect(rowOf(r, 'sodium').topFoods[0]).toMatchObject({ name: '라면', count: 9 });
+  });
+
   it("한 끼만 적은 날도 남은 끼니를 모두 '안 먹음'으로 표시하면 평균에 든다 — counted·skipped 로 화면에 알린다", () => {
     const run = (skipsByDate: Map<string, number>) =>
       statsMealNutrients({ items: ITEMS, rowsById: ROWS, profile: adult, from: FROM, to: TO, skipsByDate });
@@ -321,7 +327,9 @@ describe('statsMealNutrients', () => {
     expect(salt.verdict).toBe('high');
     expect(salt.ratio).toBeCloseTo(3900 / 1200 / (2300 / requirement), 2);
     expect(salt.nutrientNote).toContain('기준을 넘은 날 4일');
-    expect(salt.foodNote).toBe('국·찌개·면 9끼 · 라면 9번');
+    // 많이 준 음식의 횟수도 끼니로 — 통계 막대·자주 먹은 음식과 같은 단위(2026-12-25 전에는 '9번').
+    expect(salt.foodNote).toBe('국·찌개·면 9끼 · 라면 9끼');
+    expect(salt.lead).toBe('sodium');
     expect(r.summary.focus).toMatchObject({ axis: 'salt', direction: 'reduce', nutrients: ['sodium'] });
     expect(r.summary.focus?.text).toContain('국물을 남기면');
     // 축 묶음은 영양소 줄의 key 를 가리킨다.

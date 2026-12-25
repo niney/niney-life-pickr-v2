@@ -8,36 +8,49 @@ export type MealNutrientStatusKey = 'low' | 'borderline' | 'ok' | 'high' | 'unkn
 //               빠진 기록이 없는데도 기록을 탓하는 말이라 2026-11-27 에 바꿨다(키 이름은 그대로).
 //  lowTentative '기록상 부족' — 양을 채워도 모자라지만 기록 열량이 필요량의 60% 아래라(계약 tentative) 단정하지 않는다. 메인 음식만
 //               적는 사람에게는 안 적은 반찬·과일·우유가 있을 수 있다(2026-12-22).
-export type MealNutrientDisplayKey = MealNutrientStatusKey | 'recordGap' | 'lowTentative';
+//  okTentative  '기록상 기준 안' — 그 짝. 나트륨(줄일 영양소)이 기준 안이지만 같은 까닭(계약 okTentative)으로 단정하지 않는다 — 안 적은
+//               끼니·반찬이 더해지면 넘을 수 있다(2026-12-25: 통계가 '짠맛 많음' 옆에 '나트륨 기준 안'을 보였다).
+export type MealNutrientDisplayKey = MealNutrientStatusKey | 'recordGap' | 'lowTentative' | 'okTentative';
 
 export const MEAL_NUTRIENT_STATUS_LABEL: Record<MealNutrientDisplayKey, string> = {
   low: '부족',
   lowTentative: '기록상 부족',
   borderline: '조금 부족',
   recordGap: '양이 적어서',
+  okTentative: '기록상 기준 안',
   ok: '충분',
   high: '많음',
   unknown: '판단 보류',
 };
 
-// 화면 정렬 — 모자란 것부터, 그다음 많음·양이 적어서, 판단 보류는 맨 뒤.
+// 화면 정렬 — 모자란 것부터, 그다음 많음·양이 적어서·기록상 기준 안, 판단 보류는 맨 뒤.
 export const MEAL_NUTRIENT_STATUS_ORDER: Record<MealNutrientDisplayKey, number> = {
   low: 0,
   lowTentative: 1,
   borderline: 2,
   high: 3,
   recordGap: 4,
-  ok: 5,
-  unknown: 6,
+  okTentative: 5,
+  ok: 6,
+  unknown: 7,
 };
 
-/** 화면에 보일 상태 — 부족·조금 부족이어도 recordGap 이면 '양이 적어서', 단정할 수 없는 부족은 '기록상 부족'(색·라벨·정렬이 이 값을 따른다). */
+/** 점선 배지 — 판정을 그대로 믿지 말라는 표시(양 탓·기록이 적어 단정하지 않음). 웹·앱이 같은 기준을 쓴다. */
+export const isTentativeNutrientDisplay = (status: MealNutrientDisplayKey): boolean =>
+  status === 'recordGap' || status === 'lowTentative' || status === 'okTentative';
+
+/**
+ * 화면에 보일 상태 — 부족·조금 부족이어도 recordGap 이면 '양이 적어서', 단정할 수 없는 부족은 '기록상 부족', 단정할 수 없는
+ * 나트륨 '기준 안'은 '기록상 기준 안'(색·라벨·정렬이 이 값을 따른다).
+ */
 export const mealNutrientDisplayStatus = (n: {
   status: MealNutrientStatusKey;
   recordGap?: boolean;
   tentative?: boolean;
+  okTentative?: boolean;
 }): MealNutrientDisplayKey => {
   if (n.recordGap && (n.status === 'low' || n.status === 'borderline')) return 'recordGap';
+  if (n.okTentative && n.status === 'ok') return 'okTentative';
   return n.tentative && n.status === 'low' ? 'lowTentative' : n.status;
 };
 

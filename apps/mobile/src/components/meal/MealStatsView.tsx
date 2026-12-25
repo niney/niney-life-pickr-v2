@@ -69,7 +69,7 @@ export const MealStatsDetails = ({ rangeKey }: { rangeKey: MealStatsRangeKey }) 
                     {f.name}
                   </Text>
                   <Text style={styles.topMeta}>
-                    {f.count}회 · 마지막 {mealDateLabel(f.lastEatenDate, today)}
+                    {f.count}끼 · 마지막 {mealDateLabel(f.lastEatenDate, today)}
                   </Text>
                 </View>
               ))

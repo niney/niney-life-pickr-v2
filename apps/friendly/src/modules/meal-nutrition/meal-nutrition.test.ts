@@ -174,6 +174,24 @@ describe('assessNutrient', () => {
     ).toMatchObject({ status: 'low', recordGap: false, tentative: true, supplementCandidate: false });
   });
 
+  it("나트륨 '기준 안'도 기록 열량이 필요량의 60% 아래면 단정하지 않는다(okTentative) — 넘은 것·곁들인 것까지 아는 기록은 그대로", () => {
+    const sodium = nutrientReference('sodium', 'female', '30-49'); // cdrr 2,300
+    const at = (intake: number, energyRatio: number, extrasKnown = false) =>
+      assessNutrient({ ...base, def: def('sodium'), intake, ref: sodium, energyRatio, extrasKnown });
+    // 하루 1,222mg(53%)을 적었는데 기록 열량이 필요량의 31% — 안 적은 끼니가 더해지면 넘을 수 있다.
+    expect(at(1222, 0.31)).toMatchObject({ status: 'ok', okTentative: true, tentative: false, supplementCandidate: false });
+    expect(at(1222, 0.6).okTentative).toBe(false);
+    // 넘은 것은 기록이 적어도 넘은 것이다.
+    expect(at(2500, 0.31)).toMatchObject({ status: 'high', okTentative: false });
+    // '없음'까지 답한 기록이면 그만큼 먹은 것으로 본다.
+    expect(at(1222, 0.31, true).okTentative).toBe(false);
+    // 채울 영양소의 충분은 기록이 적어도 충분이다(더 먹으면 늘 뿐).
+    expect(assessNutrient({ ...base, def: def('calcium'), intake: 800, ref: calciumRef, energyRatio: 0.3 })).toMatchObject({
+      status: 'ok',
+      okTentative: false,
+    });
+  });
+
   it('곁들인 것까지 아는 기록이면 열량이 적어도 부족이라고 말한다 — 양 탓인 것은 그대로 양 탓', () => {
     const at = (intake: number) =>
       assessNutrient({ ...base, def: def('calcium'), intake, ref: calciumRef, energyRatio: 0.5, extrasKnown: true });

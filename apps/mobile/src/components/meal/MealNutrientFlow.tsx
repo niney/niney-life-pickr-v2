@@ -58,7 +58,7 @@ export const MealNutrientFlowDetail = ({
                   {food.name}
                 </Text>
                 <Text style={styles.foodMeta}>
-                  {food.count}번 · {mealShareText(food.share)}
+                  {food.count}끼 · {mealShareText(food.share)}
                 </Text>
               </View>
             ))}

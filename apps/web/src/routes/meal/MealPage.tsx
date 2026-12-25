@@ -674,11 +674,14 @@ const MealStats = () => {
     else next.add(key);
     setGroupState(next);
   };
-  // 한눈에의 줄을 누르면 그 묶음을 펼치고 첫 영양소의 흐름을 연 뒤 그리로 간다(묶음 머리는 접혀 있어도 늘 그려져 있다).
+  // 한눈에의 줄을 누르면 그 묶음을 펼치고 판정을 정한 영양소(lead — 기름이면 더 넘친 포화지방, 채소·과일이면 가장 낮은 것)의
+  // 흐름을 연 뒤 그리로 간다(묶음 머리는 접혀 있어도 늘 그려져 있다). 2026-12-25 전에는 묶음의 첫 줄이라 '포화지방 8%'로 판정한
+  // 기름을 누르면 지방이 열렸다. 옛 응답(lead 없음)은 첫 줄.
   const pickAxis = (key: MealDietAxisKeyType) => {
     setGroupState(new Set([...openGroups, key]));
-    const first = nutrients.data?.summary.axes.find((a) => a.key === key)?.nutrients[0];
-    if (first) setPicked(first);
+    const axis = nutrients.data?.summary.axes.find((a) => a.key === key);
+    const lead = axis?.lead ?? axis?.nutrients[0];
+    if (lead) setPicked(lead);
     document.getElementById(dietGroupDomId(key))?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
@@ -797,7 +800,7 @@ const MealStats = () => {
                       <li key={f.name} className="meal-rank-row">
                         <span className="truncate font-bold">{f.name}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">
-                          {f.count}회 · 마지막 {f.lastEatenDate.slice(5)}
+                          {f.count}끼 · 마지막 {f.lastEatenDate.slice(5)}
                         </span>
                       </li>
                     ))}

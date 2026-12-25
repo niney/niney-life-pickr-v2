@@ -91,6 +91,7 @@ const FLAG_ORDER: Record<MealNutrientDisplayKey, number> = {
   lowTentative: 1,
   borderline: 2,
   recordGap: 3,
+  okTentative: 9,
   ok: 9,
   unknown: 9,
 };

@@ -224,7 +224,7 @@ const GroupCard = ({
       ) : null}
       {group.foods.length > 0 ? (
         <p className="meal-group-note">
-          {group.foods.map((f) => `${f.name} ${f.count}`).join(' · ')}
+          {group.foods.map((f) => `${f.name} ${f.count}끼`).join(' · ')}
         </p>
       ) : null}
       {links.map((l) => (

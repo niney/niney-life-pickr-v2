@@ -92,33 +92,43 @@ export const computeMealStats = (
   const byCuisine = new Map<string, number>();
   const byMealType = new Map<string, number>();
   const byDate = new Map<string, number>();
-  // 음식별 먹은 날짜(중복 없이, 오름차순).
-  const foodDates = new Map<string, { name: string; dates: string[] }>();
+  // 음식별 먹은 날짜(중복 없이, 오름차순 — 겹침용)와 먹은 끼니 수(자주 먹은 음식).
+  const foodDates = new Map<string, { name: string; dates: string[]; meals: number }>();
 
   let itemCount = 0;
   for (const row of rows) {
     bySlot.set(row.slot, (bySlot.get(row.slot) ?? 0) + 1);
     byDate.set(row.eatenDate, (byDate.get(row.eatenDate) ?? 0) + 1);
     if (row.mealType) byMealType.set(row.mealType, (byMealType.get(row.mealType) ?? 0) + 1);
+    // 분포는 끼니 단위 — 한 끼에 같은 분류의 주식이 둘(오징어튀김+치킨)이어도 한 끼다. 막대 이름이 '끼니 수'인데 주식 항목을
+    // 세어, 한눈에의 '튀김 9끼'와 막대의 10이 어긋났다(2026-12-25).
+    const inMeal = { dish: new Set<string>(), ingredient: new Set<string>(), cuisine: new Set<string>(), foods: new Set<string>() };
     for (const item of row.items) {
       itemCount += 1;
       // 분포는 "주식"만 — 반찬까지 넣으면 김치·나물이 모든 축을 지배한다.
       if (!item.isMain) continue;
       const cls = mealItemClass(item);
-      for (const [counts, key] of [
-        [byDishType, cls.dishType ?? 'unknown'],
-        [byIngredient, cls.mainIngredient ?? 'unknown'],
-        [byCuisine, cls.cuisine ?? 'unknown'],
-      ] as const) {
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
+      inMeal.dish.add(cls.dishType ?? 'unknown');
+      inMeal.ingredient.add(cls.mainIngredient ?? 'unknown');
+      inMeal.cuisine.add(cls.cuisine ?? 'unknown');
       const key = item.nameNorm || item.name;
       let f = foodDates.get(key);
       if (!f) {
-        f = { name: item.name, dates: [] };
+        f = { name: item.name, dates: [], meals: 0 };
         foodDates.set(key, f);
       }
       if (!f.dates.includes(row.eatenDate)) f.dates.push(row.eatenDate);
+      if (!inMeal.foods.has(key)) {
+        inMeal.foods.add(key);
+        f.meals += 1;
+      }
+    }
+    for (const [counts, keys] of [
+      [byDishType, inMeal.dish],
+      [byIngredient, inMeal.ingredient],
+      [byCuisine, inMeal.cuisine],
+    ] as const) {
+      for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
 
@@ -133,8 +143,9 @@ export const computeMealStats = (
       const gap = daysBetween(dates[i - 1]!, dates[i]!);
       if (gap !== null && gap <= REPEAT_WINDOW_DAYS) repeats += 1;
     }
-    if (dates.length >= TOP_FOODS_MIN_COUNT) {
-      topFoods.push({ name: f.name, count: dates.length, lastEatenDate: dates[dates.length - 1]! });
+    // 횟수는 먹은 끼니 수 — 같은 날 점심·저녁에 먹었으면 둘(전에는 먹은 날 수라 한눈에의 '치킨 10번'이 여기선 9회였다).
+    if (f.meals >= TOP_FOODS_MIN_COUNT) {
+      topFoods.push({ name: f.name, count: f.meals, lastEatenDate: dates[dates.length - 1]! });
     }
   }
   topFoods.sort((a, b) => b.count - a.count || b.lastEatenDate.localeCompare(a.lastEatenDate));

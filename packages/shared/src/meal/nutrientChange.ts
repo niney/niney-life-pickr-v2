@@ -36,6 +36,7 @@ export interface NutrientPeriodValue {
   status: MealNutrientStatusType | null;
   recordGap: boolean;
   tentative?: boolean;
+  okTentative?: boolean;
   reference?: { kind: string } | null;
   /** 평균에 든 날의 하루 양(countedDailyValues) — 달라진 것이 날마다의 출렁임을 넘는지 본다. */
   days: readonly number[];
@@ -90,7 +91,9 @@ export interface NutrientChange {
 }
 
 const displayOf = (v: NutrientPeriodValue): MealNutrientDisplayKey | null =>
-  v.status ? mealNutrientDisplayStatus({ status: v.status, recordGap: v.recordGap, tentative: v.tentative }) : null;
+  v.status
+    ? mealNutrientDisplayStatus({ status: v.status, recordGap: v.recordGap, tentative: v.tentative, okTentative: v.okTentative })
+    : null;
 
 /**
  * 직전 기간보다 하루 평균이 달라진 정도 — 견줄 수 없거나(값 없음·정보 부족), 차이가 10% 안쪽이거나, 날마다의 출렁임으로 생길 만한

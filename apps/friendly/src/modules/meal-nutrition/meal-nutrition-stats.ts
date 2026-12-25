@@ -77,7 +77,8 @@ interface Acc {
   // 기간 모든 기록의 합과, 그 값을 아는 기록의 열량(열량 중 비율·음식 몫의 분모).
   total: number;
   totalKcal: number;
-  foods: Map<string, { amount: number; count: number }>;
+  // 음식 이름 → 준 양과 그 음식이 든 끼니(기록 id) — 횟수는 끼니로 센다(한눈에·막대·자주 먹은 음식과 같은 단위, 2026-12-25).
+  foods: Map<string, { amount: number; entries: Set<string> }>;
 }
 
 export interface StatsInput {
@@ -202,9 +203,9 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
         a.analyzedKcal += kcal;
       }
       if (v > 0) {
-        const f = a.foods.get(it.name) ?? { amount: 0, count: 0 };
+        const f = a.foods.get(it.name) ?? { amount: 0, entries: new Set<string>() };
         f.amount += v;
-        f.count += 1;
+        f.entries.add(it.entryId);
         a.foods.set(it.name, f);
       }
     }
@@ -226,7 +227,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
       topFoods: [...a.foods.entries()]
         .sort((x, y) => y[1].amount - x[1].amount || x[0].localeCompare(y[0], 'ko'))
         .slice(0, MAX_TOP_FOODS)
-        .map(([name, f]) => ({ name, share: a.total > 0 ? round(f.amount / a.total, 3) : 0, count: f.count })),
+        .map(([name, f]) => ({ name, share: a.total > 0 ? round(f.amount / a.total, 3) : 0, count: f.entries.size })),
     };
     if (key === 'kcal') {
       return {
@@ -242,6 +243,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
         status: null,
         recordGap: false,
         tentative: false,
+        okTentative: false,
         note: null,
       };
     }
@@ -274,6 +276,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
         status: null,
         recordGap: false,
         tentative: false,
+        okTentative: false,
         note: null,
       };
     }
@@ -292,6 +295,7 @@ export const statsMealNutrients = (input: StatsInput): MealStatsNutrientsResultT
       status: n.status,
       recordGap: n.recordGap,
       tentative: n.tentative,
+      okTentative: n.okTentative,
       note: n.note,
     };
   };

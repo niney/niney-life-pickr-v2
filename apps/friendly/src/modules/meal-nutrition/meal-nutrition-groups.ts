@@ -23,7 +23,7 @@ import {
 // - 영양소 풀이는 영양소 점검과 같은 함수(resolveItemNutrients)라 두 화면 숫자가 어긋나지 않는다. 하루 평균이 아니라
 //   기간 몫이라 두 끼 이상 기록한 날만 고르지 않는다.
 // - 반찬도 그 묶음에 든다 — 그래야 묶음 몫을 다 더하면 100% 가 된다(김치·나물의 나트륨이 어디에도 안 들어가지 않게).
-//   통계 막대의 '끼니 수'만 주식을 센다(mainCount).
+//   통계 막대의 '끼니 수'만 주식을 센다(mainMeals — 그 묶음의 주식이 든 끼니 수, 2026-12-25 전에는 항목 수 mainCount 였다).
 // - 탄수화물·지방은 식단 항목에 저장되지 않아 카탈로그 1인분의 열량당 비율로 어림한다(itemMacroGrams).
 
 type Axis = 'dishType' | 'mainIngredient' | 'cuisine';
@@ -98,12 +98,16 @@ interface GroupAcc {
   key: string;
   mainCount: number;
   sideCount: number;
+  // 주식·반찬으로 든 끼니(기록 id) — 카드 머리의 '주식 N끼'.
+  mainMeals: Set<string>;
+  sideMeals: Set<string>;
   knownCount: number;
   macroKnownCount: number;
   kcal: number;
   macros: Map<MacroKey, Sum>;
   micros: Map<KdriNutrient, Sum>;
-  foods: Map<string, number>;
+  // 음식 이름 → 그 음식이 든 끼니(기록 id).
+  foods: Map<string, Set<string>>;
   comp: Comp;
 }
 
@@ -111,6 +115,8 @@ const newGroup = (key: string): GroupAcc => ({
   key,
   mainCount: 0,
   sideCount: 0,
+  mainMeals: new Set(),
+  sideMeals: new Set(),
   knownCount: 0,
   macroKnownCount: 0,
   kcal: 0,
@@ -167,9 +173,16 @@ export const groupMealNutrition = (input: GroupInput): MealStatsNutritionResultT
       const map = groups[axis];
       const g = map.get(keys[axis]) ?? newGroup(keys[axis]);
       map.set(keys[axis], g);
-      if (it.isMain) g.mainCount += 1;
-      else g.sideCount += 1;
-      g.foods.set(it.name, (g.foods.get(it.name) ?? 0) + 1);
+      if (it.isMain) {
+        g.mainCount += 1;
+        g.mainMeals.add(it.entryId);
+      } else {
+        g.sideCount += 1;
+        g.sideMeals.add(it.entryId);
+      }
+      const meals = g.foods.get(it.name) ?? new Set<string>();
+      meals.add(it.entryId);
+      g.foods.set(it.name, meals);
       return g;
     });
     // 열량을 모르는 기록은 몫 계산에서 빠진다(횟수·음식에는 든다).
@@ -241,15 +254,17 @@ export const groupMealNutrition = (input: GroupInput): MealStatsNutritionResultT
           label: g.key === UNKNOWN ? UNKNOWN_LABEL : (AXIS_LABEL[axis][g.key] ?? UNKNOWN_LABEL),
           mainCount: g.mainCount,
           sideCount: g.sideCount,
+          mainMeals: g.mainMeals.size,
+          sideMeals: g.sideMeals.size,
           knownCount: g.knownCount,
           macroKnownCount: g.macroKnownCount,
           kcalPerItem: g.knownCount > 0 ? Math.round(g.kcal / g.knownCount) : null,
           nutrients,
           highlights,
           foods: [...g.foods.entries()]
-            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
-            .slice(0, MAX_FOODS)
-            .map(([name, count]) => ({ name, count })),
+            .map(([name, meals]) => ({ name, count: meals.size }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ko'))
+            .slice(0, MAX_FOODS),
           composition: finishComp(g.comp),
         };
       })
