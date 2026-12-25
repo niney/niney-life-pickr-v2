@@ -155,6 +155,44 @@ export const MealStoryCreature = z.enum([
 ]);
 export type MealStoryCreatureType = z.infer<typeof MealStoryCreature>;
 
+/**
+ * 냉장고에 놓이는 재료의 그림(2026-12-25 냉장고 그림체) — 바꿔 보기 장면이 재료와 대신 넣을 것을 이 모습으로 칸에 놓는다.
+ * 종이 오리기 소품(MealStoryIcon)과 따로 그린다. 새 이름은 웹 motion/fridge 의 그림과 함께 늘린다.
+ */
+export const MealStoryFridgeItem = z.enum([
+  'somen',
+  'konjac',
+  'cabbage',
+  'squash',
+  'egg',
+  'tofu',
+  'chicken',
+  'tuna',
+  'cucumber',
+  'carrot',
+  'perilla',
+  'lettuce',
+  'gochujang',
+  'soy',
+  'vinegar',
+  'sesameoil',
+  'perillaoil',
+  'sesame',
+]);
+export type MealStoryFridgeItemType = z.infer<typeof MealStoryFridgeItem>;
+
+/** 냉장고의 칸 — 위 칸·가운데 칸·채소칸(서랍)·문칸(양념병). */
+export const MealStoryFridgeShelf = z.enum(['top', 'middle', 'drawer', 'door']);
+export type MealStoryFridgeShelfType = z.infer<typeof MealStoryFridgeShelf>;
+
+/** 바꿔 보기의 한 그릇 값 — 열량·단백질·나트륨(레시피 영양과 같은 반올림). 값을 모르는 영양소는 null. */
+export const MealStorySwapTotals = z.object({
+  kcal: z.number().nullable(),
+  proteinG: z.number().nullable(),
+  sodiumMg: z.number().nullable(),
+});
+export type MealStorySwapTotalsType = z.infer<typeof MealStorySwapTotals>;
+
 export const MealStoryStatus = z.enum(['draft', 'published']);
 export type MealStoryStatusType = z.infer<typeof MealStoryStatus>;
 
@@ -415,6 +453,51 @@ export const MealStoryScene = z.discriminatedUnion('type', [
     census: z.object({ total: z.number().int(), over: z.number().int() }).nullable(),
     note: z.string().nullable(),
   }),
+  // 바꿔 보기(2026-12-25) — 레시피 재료 가운데 집에 없을 수 있는 것을 대신 넣을 것으로 바꿔 한 그릇 값이 어떻게 달라지는지 본다.
+  // 견주기·쌓기·나누기·세기·내려가기에 이어 바꾸기. 냉장고 그림체(look fridge)만 그리고 영상이 아니다 — 보는 사람이 재료를 눌러 고른다.
+  // 조합마다의 한 그릇 값(combos)은 서버가 미리 낸다: 화면은 고르기만 하고, 차이는 두 조합의 값을 빼서 보인다.
+  z.object({
+    type: z.literal('swap'),
+    title: z.string(),
+    // 무엇을 바꿔 보는지('반반 비빔국수 1인분'). 없으면 null.
+    basis: z.string().nullable(),
+    // 냉장고에 놓인 레시피 재료 — 칸마다 차례대로. slot 이 있으면 바꿀 수 있는 재료이고 그 칸의 지금 고른 것으로 그린다
+    // (label·amount·item 은 레시피 그대로일 때의 것).
+    shelves: z.array(
+      z.object({
+        shelf: MealStoryFridgeShelf,
+        items: z.array(
+          z.object({
+            label: z.string(),
+            amount: z.string().nullable(),
+            item: MealStoryFridgeItem.nullable(),
+            slot: z.number().int().nullable(),
+          }),
+        ),
+      }),
+    ),
+    // 바꿀 수 있는 재료 — options[0] 은 레시피 그대로, 그 뒤가 대신 넣을 것.
+    slots: z.array(
+      z.object({
+        // '달걀이 없으면'.
+        missing: z.string(),
+        options: z.array(
+          z.object({
+            label: z.string(),
+            // 양('1개 50g') — 원고의 그램을 서버가 붙인다.
+            amount: z.string().nullable(),
+            item: MealStoryFridgeItem.nullable(),
+          }),
+        ),
+      }),
+    ),
+    // 조합(칸마다 고른 차례를 이은 글 '0201') → 한 그릇 값과 기록할 이름('반반 비빔국수(닭가슴살)'). '000…' 이 레시피 그대로이고
+    // 그 값은 레시피 영양과 같다.
+    combos: z.record(z.string(), MealStorySwapTotals.extend({ name: z.string() })),
+    // 이름 붙인 조합('달걀이 없을 때') — 위에 단추로 놓인다.
+    courses: z.array(z.object({ name: z.string(), say: z.string().nullable(), pick: z.string() })),
+    note: z.string().nullable(),
+  }),
   z.object({
     type: z.literal('list'),
     title: z.string(),
@@ -467,8 +550,10 @@ export const MealStorySourceRef = z.object({
  * sea = 바다(2026-12-23) — 영상이 아니다: 스크롤한 만큼 깊이 내려가는 화면이고 음식이 바다 생물로 제 깊이에 산다.
  * chalk·route·table·pixel·sea 는 레시피 장면(재료·만드는 법·영양정보)을 그리지 않고, 따라가기(journey)는 route 만, 한 상(spread)은
  * table 만, 칸 채우기(board)는 pixel 만, 깊이 내려가기(dive)는 sea 만 그린다.
+ * fridge = 냉장고(2026-12-25) — 이것도 영상이 아니다: 장면을 차례로 내려 읽는 화면에 문 열린 냉장고가 놓이고, 없는 재료를 누르면
+ * 대신 넣을 것으로 바꿔 한 그릇 값을 본다. 바꿔 보기(swap)는 fridge 만 그리고, 레시피 장면도 그린다.
  */
-export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel', 'sea']);
+export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel', 'sea', 'fridge']);
 export type MealStoryLookType = z.infer<typeof MealStoryLook>;
 
 export const MealStory = z.object({
@@ -516,6 +601,9 @@ export const MealStoryListItem = z.object({
   // 이 스토리 레시피를 맞춘 카탈로그 음식 id — 누군가 [이 레시피로 기록]을 누른 적이 있을 때만 있다(없으면 null).
   // 식단 기록 상세가 항목의 foodId 와 맞춰 '이 레시피 이야기 보기'를 잇는다.
   recipeFoodId: z.string().nullable(),
+  // 바꿔 보기로 고른 조합대로 기록한 음식들의 id(레시피 그대로는 recipeFoodId) — 기록 상세가 같이 맞춰 본다. 서버는 늘 싣고
+  // (없으면 빈 목록), 이 칸이 생기기 전의 응답·시험 자료에는 없을 수 있다.
+  swapFoodIds: z.array(z.string()).optional(),
 });
 export type MealStoryListItemType = z.infer<typeof MealStoryListItem>;
 
@@ -530,6 +618,16 @@ export const MealStoryImageParams = z.object({
   slug: z.string().max(60).regex(MEAL_STORY_SLUG_PATTERN),
   file: z.string().max(60).regex(MEAL_STORY_IMAGE_PATTERN),
 });
+
+/**
+ * [이 레시피로 기록]의 몸 — 바꿔 보기에서 고른 조합(swap 장면의 combos 키 '0201')이면 그 조합의 값으로 음식을 맞춘다.
+ * 없거나 '000…' 이면 레시피 그대로.
+ */
+export const MealStoryFoodBody = z
+  .object({ swap: z.string().regex(/^\d{1,8}$/).optional() })
+  .nullable()
+  .optional();
+export type MealStoryFoodBodyType = z.infer<typeof MealStoryFoodBody>;
 
 /** [이 레시피로 기록] — 레시피를 카탈로그 음식으로 맞춘 결과. 새 기록 화면이 이 음식으로 항목을 채운다. */
 export const MealStoryFoodResult = z.object({

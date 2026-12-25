@@ -1605,3 +1605,148 @@ describe('checkMealStory', () => {
     expect(r.errors.filter((e) => e.includes('영상에서'))).toEqual([]);
   });
 });
+
+describe('바꿔 보기(swap) — 냉장고 그림체', () => {
+  // 레시피 국수 200g + 소스 100g + 허브 10g(2인분). 소스 대신 간장, 국수 대신 곤약·양배추.
+  const swapFoods: MealStoryFoodsFileType = {
+    generatedBy: 'build:meal-stories',
+    foods: {
+      ...foods.foods,
+      konjac: { per100: { kcal: 7, proteinG: 0, sodiumMg: 2 }, basis: '100g', provenance: '원재료 곤약', source: 'mfds-raw' },
+      cabbage: { per100: { kcal: 19, proteinG: 1, sodiumMg: 7 }, basis: '100g', provenance: '원재료 양배추', source: 'mfds-raw' },
+      soy: { per100: { kcal: 103, proteinG: 9, sodiumMg: 4783 }, basis: '100g', provenance: '성분표 간장', source: 'mfds-raw' },
+    },
+  };
+  const swapScript = (scene: Record<string, unknown>, over: Partial<MealStoryScriptType> = {}) =>
+    base({
+      look: 'fridge',
+      foods: [
+        ...base().foods,
+        { id: 'konjac', label: '곤약면', ref: { db: 'raw', code: 'R102-000000001-0000' } },
+        { id: 'cabbage', label: '양배추', ref: { db: 'raw', code: 'R106-000000001-0000' } },
+        { id: 'soy', label: '진간장', ref: { db: 'raw', code: 'R118-000000001-0000' } },
+      ],
+      scenes: [
+        { type: 'cover', kicker: '시험', title: '시험 표지' },
+        scene as MealStoryScriptType['scenes'][number],
+        { type: 'nutrition', title: '영양', nutrients: ['kcal', 'proteinG', 'sodiumMg'] },
+        { type: 'outro', title: '끝', actions: ['record'] },
+      ],
+      ...over,
+    });
+  const fridgeScene = {
+    type: 'swap',
+    title: '없는 건 바꿔요',
+    basis: '시험 국수 1인분',
+    shelves: [
+      { shelf: 'top', items: [{ ingredient: 'noodle', item: 'somen' }] },
+      { shelf: 'door', items: [{ ingredient: 'sauce', label: '소스', item: 'gochujang' }, { ingredient: 'herb' }] },
+    ],
+    slots: [
+      {
+        ingredient: 'noodle',
+        missing: '국수가 없으면',
+        options: [
+          { food: 'konjac', grams: 200, label: '곤약면', item: 'konjac' },
+          { food: 'cabbage', grams: 150, label: '양배추', sub: '한 줌' },
+        ],
+      },
+      { ingredient: 'sauce', missing: '소스가 없으면', options: [{ food: 'soy', grams: 20, label: '진간장', sub: '1큰술' }] },
+    ],
+    courses: [
+      { name: '기본', picks: {} },
+      { name: '가볍게', say: '곤약면으로', picks: { noodle: 'konjac' } },
+    ],
+  };
+
+  it('조합마다의 한 그릇 값 — 레시피 그대로는 영양정보와 같고, 바꾼 것은 그 재료만 대신 넣어 같은 계산(같은 반올림)으로 낸다', () => {
+    const r = resolveMealStory(swapScript(fridgeScene), swapFoods, imageUrl);
+    expect(r.issues).toEqual([]);
+    const sc = sceneOf(r.story.scenes, 'swap');
+    // 칸마다 고를 수(레시피 그대로 + 대신 넣을 것)의 곱 — 3 × 2.
+    expect(Object.keys(sc.combos).sort()).toEqual(['00', '01', '10', '11', '20', '21']);
+    const nutrition = sceneOf(r.story.scenes, 'nutrition');
+    const row = (k: string) => nutrition.rows.find((x) => x.key === k)?.figure.value;
+    expect(sc.combos['00']).toEqual({ name: '시험 국수', kcal: row('kcal'), proteinG: row('proteinG'), sodiumMg: row('sodiumMg') });
+    // 국수 200g(350kcal/100g) → 곤약면 200g(7kcal/100g): (14 + 소스 70 + 허브 3) ÷ 2인분 = 43.5 → 44kcal.
+    expect(sc.combos['10']).toMatchObject({ name: '시험 국수(곤약면)', kcal: 44 });
+    // 소스 100g(600mg/100g) → 간장 20g(4,783mg/100g): (10 + 956.6) ÷ 2 = 483mg.
+    expect(sc.combos['01']).toMatchObject({ name: '시험 국수(진간장)', sodiumMg: 483 });
+    expect(sc.combos['21']?.name).toBe('시험 국수(양배추·진간장)');
+    // 냉장고 — 칸마다 레시피 재료, 바꿀 수 있는 재료는 칸(slot)의 차례. 이름은 원고가 적은 짧은 이름 또는 재료 이름, 양은 레시피 그램.
+    expect(sc.shelves).toEqual([
+      { shelf: 'top', items: [{ label: '국수 200g', amount: '200g', item: 'somen', slot: 0 }] },
+      {
+        shelf: 'door',
+        items: [
+          { label: '소스', amount: '100g', item: 'gochujang', slot: 1 },
+          { label: '허브 조금', amount: '10g', item: null, slot: null },
+        ],
+      },
+    ]);
+    // 대신 넣을 것의 양은 서버가 붙인다(옆 말 + 그램). options[0] 은 레시피 그대로.
+    expect(sc.slots[0]!.options.map((o) => [o.label, o.amount, o.item])).toEqual([
+      ['국수 200g', '200g', 'somen'],
+      ['곤약면', '200g', 'konjac'],
+      ['양배추', '한 줌 150g', null],
+    ]);
+    expect(sc.courses).toEqual([
+      { name: '기본', say: null, pick: '00' },
+      { name: '가볍게', say: '곤약면으로', pick: '10' },
+    ]);
+    // 기록용 — 조합의 영양 표 전체(레시피 영양과 같은 줄)와 재료 이름.
+    expect(r.swapNutrition['10']?.rows.map((x) => x.key)).toEqual(r.story.recipe?.nutrition.map((x) => x.key));
+    expect(r.swapNutrition['10']?.foods).toEqual(['곤약면', '소스', '허브']);
+  });
+
+  it('못 푸는 바꿔 보기 — 칸에 안 놓은 재료·레시피에 없는 재료·없는 대신·조합이 너무 많은 것은 issues', () => {
+    const missing = resolveMealStory(
+      swapScript({ ...fridgeScene, shelves: [{ shelf: 'top', items: [{ ingredient: 'noodle' }] }] }),
+      swapFoods,
+      imageUrl,
+    );
+    expect(missing.issues.some((i) => i.includes('냉장고 칸에 놓지 않았다'))).toBe(true);
+    const wrong = resolveMealStory(
+      swapScript({
+        ...fridgeScene,
+        slots: [{ ingredient: 'rice', missing: '밥이 없으면', options: [{ food: 'konjac', grams: 100, label: '곤약' }] }],
+        courses: [{ name: '틀림', picks: { noodle: 'soy' } }],
+      }),
+      swapFoods,
+      imageUrl,
+    );
+    expect(wrong.issues.some((i) => i.includes("바꿀 재료 'rice' 가 레시피에 없다"))).toBe(true);
+    expect(wrong.issues.some((i) => i.includes("'noodle' 는 바꿀 재료가 아니다"))).toBe(true);
+    // 칸 다섯 × 대신 셋 = 4^5 = 1,024가지 — 상한(256)을 넘으면 조합을 내지 않는다.
+    const many = resolveMealStory(
+      swapScript({
+        ...fridgeScene,
+        slots: ['noodle', 'sauce', 'herb', 'noodle', 'sauce'].map((ingredient) => ({
+          ingredient,
+          missing: '없으면',
+          options: ['konjac', 'cabbage', 'soy'].map((food) => ({ food, grams: 10, label: food.slice(0, 4) })),
+        })),
+      }),
+      swapFoods,
+      imageUrl,
+    );
+    expect(many.issues.some((i) => i.includes('조합이 1024가지'))).toBe(true);
+    expect(many.issues.some((i) => i.includes('두 번 바꾼다'))).toBe(true);
+    expect(Object.keys(sceneOf(many.story.scenes, 'swap').combos)).toEqual([]);
+  });
+
+  it('점검 — 냉장고에는 바꿔 보기가 있어야 하고(하나만), 바꿔 보기는 냉장고만 그린다. 바꾼 차이와 조합을 사람 확인 목록에', () => {
+    const loaded = (script: MealStoryScriptType): LoadedMealStory => ({ ...resolveMealStory(script, swapFoods, imageUrl), script, dir: '/x' });
+    const ok = checkMealStory(loaded(swapScript(fridgeScene)), { foodsFile: swapFoods });
+    expect(ok.errors).toEqual([]);
+    expect(ok.review.some((l) => l.includes('국수가 없으면 → 곤약면 200g: 열량'))).toBe(true);
+    expect(ok.review.some((l) => l.includes("조합 '가볍게'(10)") && l.includes("기록 이름 '시험 국수(곤약면)'"))).toBe(true);
+    const paper = checkMealStory(loaded(swapScript(fridgeScene, { look: 'paper' })), { foodsFile: swapFoods });
+    expect(paper.errors.some((e) => e.includes("그림체 'paper' 는 이 장면을 그리지 못한다"))).toBe(true);
+    const empty = checkMealStory(
+      loaded(swapScript({ type: 'list', title: '요령', items: [{ title: '하나' }, { title: '둘' }] })),
+      { foodsFile: swapFoods },
+    );
+    expect(empty.errors.some((e) => e.includes("그림체 'fridge' 에는 바꿔 보기(swap) 장면이 있어야 한다"))).toBe(true);
+  });
+});

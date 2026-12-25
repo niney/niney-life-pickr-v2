@@ -37,11 +37,15 @@ export const findStoryFor = (
   );
 };
 
-/** 이 음식(기록 항목의 foodId)이 건강식단 레시피로 적은 것이면 그 이야기 — 서버가 목록에 맞춘 음식 id 를 실어 보낸다. */
+/**
+ * 이 음식(기록 항목의 foodId)이 건강식단 레시피로 적은 것이면 그 이야기 — 서버가 목록에 맞춘 음식 id 를 실어 보낸다(레시피 그대로와
+ * 바꿔 보기로 고른 조합들).
+ */
 export const storyForFood = (
   items: readonly MealStoryListItemType[],
   foodId: string | null | undefined,
-): MealStoryListItemType | null => (foodId ? (items.find((s) => s.recipeFoodId === foodId) ?? null) : null);
+): MealStoryListItemType | null =>
+  foodId ? (items.find((s) => s.recipeFoodId === foodId || (s.swapFoodIds ?? []).includes(foodId)) ?? null) : null;
 
 /** 이야기로 잇는 말 — '줄이는 법 보기' · '채우는 법 보기'. 이을 판정이 아니면 null. */
 export const storyLeadFor = (status: string | null | undefined): string | null => {

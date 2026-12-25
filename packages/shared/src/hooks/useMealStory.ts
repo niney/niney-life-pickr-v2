@@ -29,18 +29,33 @@ export const useMealStory = (slug: string | undefined) => {
   });
 };
 
+/** 레시피 그대로의 조합('000')인가 — 바꾼 재료가 없다. */
+const isBaseSwap = (swap: string | undefined): boolean => !swap || /^0+$/.test(swap);
+
 /**
  * [이 레시피로 기록] — 성공하면 부르는 쪽이 새 기록 draft 를 이 음식으로 채운다. 받은 음식 id 는 목록 캐시의 그 스토리에
- * 바로 적는다(recipeFoodId) — 방금 처음 만든 음식이어도 곧 저장할 기록의 상세가 이야기를 이을 수 있게.
+ * 바로 적는다(레시피 그대로면 recipeFoodId, 바꿔 보기로 고른 조합이면 swapFoodIds) — 방금 처음 만든 음식이어도 곧 저장할 기록의
+ * 상세가 이야기를 이을 수 있게. 부를 때 slug 만 주거나 { slug, swap }(바꿔 보기에서 고른 조합).
  */
 export const useMealStoryFood = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (slug: string) => mealStoryApi.food(slug),
-    onSuccess: (food, slug) => {
+    mutationFn: (input: string | { slug: string; swap?: string }) => {
+      const { slug, swap } = typeof input === 'string' ? { slug: input, swap: undefined } : input;
+      return mealStoryApi.food(slug, isBaseSwap(swap) ? undefined : swap);
+    },
+    onSuccess: (food, input) => {
+      const { slug, swap } = typeof input === 'string' ? { slug: input, swap: undefined } : input;
       qc.setQueriesData<MealStoryListResultType>({ queryKey: LIST_KEY }, (prev) =>
         prev
-          ? { items: prev.items.map((s) => (s.slug === slug ? { ...s, recipeFoodId: food.foodId } : s)) }
+          ? {
+              items: prev.items.map((s) => {
+                if (s.slug !== slug) return s;
+                if (isBaseSwap(swap)) return { ...s, recipeFoodId: food.foodId };
+                const ids = s.swapFoodIds ?? [];
+                return ids.includes(food.foodId) ? s : { ...s, swapFoodIds: [...ids, food.foodId] };
+              }),
+            }
           : prev,
       );
     },

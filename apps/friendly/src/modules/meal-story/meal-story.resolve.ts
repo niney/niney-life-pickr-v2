@@ -34,7 +34,15 @@ export interface ResolvedMealStory {
   story: MealStoryType;
   listItem: MealStoryListItemType;
   issues: string[];
+  /**
+   * 바꿔 보기의 조합(combos 키) → 그 조합의 1인분 영양(레시피 영양 표와 같은 줄) — [이 레시피로 기록]이 고른 조합의 값으로 음식을
+   * 맞출 때 쓴다. 화면에는 열량·단백질·나트륨만 간다(swap 장면의 combos). 바꿔 보기가 없으면 빈 것.
+   */
+  swapNutrition: Record<string, { name: string; rows: MealStoryNutritionRowType[]; foods: string[] }>;
 }
+
+/** 바꿔 보기 조합의 수 상한 — 칸마다 고를 수의 곱. 화면이 조합마다의 값을 한꺼번에 받는다. */
+export const MEAL_STORY_SWAP_COMBOS_MAX = 256;
 
 interface FoodValues {
   label: string;
@@ -99,13 +107,27 @@ export const resolveMealStory = (
   });
 
   const recipe = script.recipe ?? null;
-  const recipeFigure = (n: MealStoryNutrientType, part: string | undefined, where: string): MealStoryFigureType => {
+  /**
+   * 레시피 1인분 값 — subs 를 주면 그 재료(식품 id)를 대신 넣을 것(식품·그램·이름)으로 바꿔 센다(바꿔 보기). 레시피 영양 장면과
+   * 같은 계산·반올림이라 아무것도 안 바꾼 조합은 영양정보 장면의 값과 같다.
+   */
+  const recipeFigure = (
+    n: MealStoryNutrientType,
+    part: string | undefined,
+    where: string,
+    subs?: ReadonlyMap<string, { food: string; grams: number; label: string }>,
+  ): MealStoryFigureType => {
     const unit = unitOf(n);
     if (!recipe) {
       issues.push(`${where}: 레시피가 없는데 recipe 값을 가리킨다`);
       return figure({ unit });
     }
-    const rows = recipe.ingredients.filter((i) => part === undefined || i.part === part);
+    const rows = recipe.ingredients
+      .filter((i) => part === undefined || i.part === part)
+      .map((i) => {
+        const sub = subs?.get(i.food);
+        return sub ? { ...i, ...sub } : i;
+      });
     if (rows.length === 0) issues.push(`${where}: 묶음 '${part}' 에 든 재료가 없다`);
     let sum = 0;
     let known = 0;
@@ -300,6 +322,109 @@ export const resolveMealStory = (
     const url = imageUrl(file);
     if (!url) issues.push(`${where}: 사진 '${file}' 이 images/ 에 없다`);
     return url;
+  };
+
+  // 바꿔 보기 — 조합마다의 1인분 영양(기록용 전체 줄). 장면을 풀며 채운다.
+  const swapNutrition: ResolvedMealStory['swapNutrition'] = {};
+
+  const swapScene = (s: Extract<MealStoryScriptSceneType, { type: 'swap' }>, where: string): MealStorySceneType => {
+    const ingredientOf = new Map((recipe?.ingredients ?? []).map((i) => [i.food, i]));
+    if (!recipe) issues.push(`${where}: 레시피가 없다 — 바꿔 보기는 레시피 재료를 바꾼다`);
+    const grams = (g: number, food: string): string => `${g.toLocaleString('ko-KR')}${foods.get(food)?.ml ? 'ml' : 'g'}`;
+    const slotOf = new Map(s.slots.map((sl, k) => [sl.ingredient, k]));
+    const placed = new Set<string>();
+    const shelves = s.shelves.map((sh) => ({
+      shelf: sh.shelf,
+      items: sh.items.map((it) => {
+        const ing = ingredientOf.get(it.ingredient);
+        if (recipe && !ing) issues.push(`${where}: 칸의 재료 '${it.ingredient}' 가 레시피에 없다`);
+        if (placed.has(it.ingredient)) issues.push(`${where}: 재료 '${it.ingredient}' 를 두 칸에 놓았다`);
+        placed.add(it.ingredient);
+        return {
+          label: it.label ?? ing?.label ?? it.ingredient,
+          amount: ing ? grams(ing.grams, ing.food) : null,
+          item: it.item ?? null,
+          slot: slotOf.get(it.ingredient) ?? null,
+        };
+      }),
+    }));
+    for (const ing of recipe?.ingredients ?? []) {
+      if (!placed.has(ing.food)) issues.push(`${where}: 레시피 재료 ${ing.label}('${ing.food}') 를 냉장고 칸에 놓지 않았다`);
+    }
+    const slots = s.slots.map((sl, k) => {
+      const ing = ingredientOf.get(sl.ingredient);
+      if (recipe && !ing) issues.push(`${where}: 바꿀 재료 '${sl.ingredient}' 가 레시피에 없다`);
+      if (s.slots.findIndex((o) => o.ingredient === sl.ingredient) !== k) issues.push(`${where}: 재료 '${sl.ingredient}' 를 두 번 바꾼다`);
+      const shelfItem = s.shelves.flatMap((sh) => sh.items).find((it) => it.ingredient === sl.ingredient);
+      for (const o of sl.options) {
+        if (!foods.has(o.food)) issues.push(`${where}: 대신 넣을 '${o.food}' 가 foods 에 없다`);
+      }
+      return {
+        missing: sl.missing,
+        options: [
+          { label: shelfItem?.label ?? ing?.label ?? sl.ingredient, amount: ing ? grams(ing.grams, ing.food) : null, item: shelfItem?.item ?? null },
+          ...sl.options.map((o) => ({
+            label: o.label,
+            amount: [o.sub, grams(o.grams, o.food)].filter(Boolean).join(' '),
+            item: o.item ?? null,
+          })),
+        ],
+      };
+    });
+    // 조합 — 칸마다 고른 차례(0 = 레시피 그대로)를 이은 글. 칸마다 고를 수의 곱만큼.
+    const sizes = s.slots.map((sl) => sl.options.length + 1);
+    const count = sizes.reduce((a, b) => a * b, 1);
+    const combos: Extract<MealStorySceneType, { type: 'swap' }>['combos'] = {};
+    if (count > MEAL_STORY_SWAP_COMBOS_MAX) {
+      issues.push(`${where}: 조합이 ${count}가지 — ${MEAL_STORY_SWAP_COMBOS_MAX}가지까지(칸이나 대신 넣을 것을 줄인다)`);
+    } else if (recipe) {
+      const keys: number[][] = [[]];
+      for (const size of sizes) keys.splice(0, keys.length, ...keys.flatMap((k) => Array.from({ length: size }, (_, i) => [...k, i])));
+      for (const pick of keys) {
+        const key = pick.join('');
+        const subs = new Map<string, { food: string; grams: number; label: string }>();
+        const changed: string[] = [];
+        pick.forEach((p, k) => {
+          const sl = s.slots[k]!;
+          const o = p > 0 ? sl.options[p - 1] : undefined;
+          if (!o) return;
+          subs.set(sl.ingredient, { food: o.food, grams: o.grams, label: o.label });
+          changed.push(o.label);
+        });
+        const name = changed.length > 0 ? `${recipe.name}(${changed.join('·')})` : recipe.name;
+        const rows = recipeNutrients.map((key2) => ({
+          key: key2,
+          label: MEAL_STORY_NUTRIENTS[key2].label,
+          figure: recipeFigure(key2, undefined, where, subs),
+        }));
+        const v = (n: MealStoryNutrientType) => rows.find((r) => r.key === n)?.figure.value ?? null;
+        combos[key] = { name, kcal: v('kcal'), proteinG: v('proteinG'), sodiumMg: v('sodiumMg') };
+        swapNutrition[key] = {
+          name,
+          rows,
+          foods: recipe.ingredients.map((i) => {
+            const sub = subs.get(i.food);
+            return sub ? (foods.get(sub.food)?.label ?? sub.food) : (foods.get(i.food)?.label ?? i.food);
+          }),
+        };
+      }
+    }
+    const courses = (s.courses ?? []).map((c, k) => {
+      const pick = s.slots
+        .map((sl) => {
+          const to = c.picks[sl.ingredient];
+          if (to === undefined) return 0;
+          const at = sl.options.findIndex((o) => o.food === to);
+          if (at < 0) issues.push(`${where} 조합 ${k + 1}(${c.name}): '${sl.ingredient}' 대신 '${to}' 는 그 칸에 없다`);
+          return at + 1;
+        })
+        .join('');
+      for (const ing of Object.keys(c.picks)) {
+        if (!slotOf.has(ing)) issues.push(`${where} 조합 ${k + 1}(${c.name}): '${ing}' 는 바꿀 재료가 아니다`);
+      }
+      return { name: c.name, say: c.say ?? null, pick };
+    });
+    return { type: 'swap', title: s.title, basis: s.basis ?? null, shelves, slots, combos, courses, note: s.note ?? null };
   };
 
   // 따라가기 장면의 합계(이름 → 끝까지 쌓인 값) — 뒤의 따라가기 장면이 견준다(versus). 장면은 앞에서부터 차례로 푼다.
@@ -594,6 +719,8 @@ export const resolveMealStory = (
           note: s.note ?? null,
         };
       }
+      case 'swap':
+        return swapScene(s, where);
       case 'list':
         return {
           type: 'list',
@@ -689,6 +816,7 @@ export const resolveMealStory = (
     look: story.look,
     // 카탈로그 음식은 DB 에 있다 — 목록 라우트가 채운다(mealStoryFoodIds).
     recipeFoodId: null,
+    swapFoodIds: [],
   };
-  return { story, listItem, issues: [...new Set(issues)] };
+  return { story, listItem, issues: [...new Set(issues)], swapNutrition };
 };

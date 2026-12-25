@@ -7,10 +7,12 @@ import type { LoadedMealStory } from './meal-story.store.js';
 // [이 레시피로 기록] — 스토리 레시피를 카탈로그 음식(source manual, sourceId meal-story:<slug>)으로 맞춘다. 식단 기록은
 // 카탈로그 행으로 영양을 계산하므로, 스토리에 보인 1인분 값이 그대로 기록에 들어가게 한다(빌린 값이 아니라 직접 값).
 // 처음 누를 때 만들고, 원고 숫자가 바뀌었으면 고친다. 이름이 다른 음식과 겹치면 '(건강식단)'(그것도 겹치면 slug)을 붙인다.
+// 바꿔 보기(2026-12-25)에서 재료를 바꿨으면 그 조합의 값으로 따로 맞춘다(sourceId meal-story:<slug>:<조합>, 이름
+// '반반 비빔국수(닭가슴살)') — 고른 대로 기록에 들어간다.
 
 export class MealStoryFoodError extends Error {
   constructor(
-    readonly code: 'no_recipe' | 'name_taken',
+    readonly code: 'no_recipe' | 'name_taken' | 'no_swap',
     message: string,
   ) {
     super(message);
@@ -19,21 +21,38 @@ export class MealStoryFoodError extends Error {
 
 const SOURCE_ID_PREFIX = 'meal-story:';
 const sourceIdOf = (slug: string): string => `${SOURCE_ID_PREFIX}${slug}`;
+const swapSourceIdOf = (slug: string, swap: string): string => `${SOURCE_ID_PREFIX}${slug}:${swap}`;
+/** 레시피 그대로의 조합('000') — 바꾼 재료가 없다. */
+const isBaseSwap = (swap: string | undefined): boolean => !swap || /^0+$/.test(swap);
 
 /**
- * 스토리별 레시피 음식 id — [이 레시피로 기록]으로 이미 만든 것만(slug → foodId). 목록이 이 값을 실어 보내 식단 기록
- * 상세가 '이 레시피로 적은 항목'을 알아본다(기록 항목은 foodId 만 갖는다).
+ * 스토리별 레시피 음식 id — [이 레시피로 기록]으로 이미 만든 것만(slug → 레시피 그대로의 foodId · 바꿔 보기로 고른 조합들의 id).
+ * 목록이 이 값을 실어 보내 식단 기록 상세가 '이 레시피로 적은 항목'을 알아본다(기록 항목은 foodId 만 갖는다).
  */
 export const mealStoryFoodIds = async (
   prisma: PrismaClient,
   slugs: readonly string[],
-): Promise<Map<string, string>> => {
+): Promise<Map<string, { recipe: string | null; swaps: string[] }>> => {
   if (slugs.length === 0) return new Map();
   const rows = await prisma.foodItem.findMany({
-    where: { source: 'manual', sourceId: { in: slugs.map(sourceIdOf) } },
+    where: {
+      source: 'manual',
+      OR: [{ sourceId: { in: slugs.map(sourceIdOf) } }, ...slugs.map((slug) => ({ sourceId: { startsWith: `${sourceIdOf(slug)}:` } }))],
+    },
     select: { id: true, sourceId: true },
+    orderBy: { createdAt: 'asc' },
   });
-  return new Map(rows.flatMap((r) => (r.sourceId ? [[r.sourceId.slice(SOURCE_ID_PREFIX.length), r.id] as const] : [])));
+  const out = new Map<string, { recipe: string | null; swaps: string[] }>();
+  for (const r of rows) {
+    if (!r.sourceId) continue;
+    const [slug, swap] = r.sourceId.slice(SOURCE_ID_PREFIX.length).split(':');
+    if (!slug || !slugs.includes(slug)) continue;
+    const entry = out.get(slug) ?? { recipe: null, swaps: [] };
+    if (swap === undefined) entry.recipe = r.id;
+    else entry.swaps.push(r.id);
+    out.set(slug, entry);
+  }
+  return out;
 };
 
 const PER100_KEYS: readonly Exclude<MealStoryNutrientType, 'kcal'>[] = [
@@ -51,12 +70,35 @@ const PER100_KEYS: readonly Exclude<MealStoryNutrientType, 'kcal'>[] = [
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
-export const recipeFoodValues = (loaded: LoadedMealStory) => {
+/** 바꿔 보기의 조합에서 레시피 재료 대신 넣은 것의 그램(1인분 무게를 다시 잰다). 조합이 아니면 레시피 그대로. */
+const swappedGrams = (loaded: LoadedMealStory, swap: string | undefined): number[] | null => {
+  const spec = loaded.script.recipe;
+  if (!spec) return null;
+  if (isBaseSwap(swap)) return spec.ingredients.map((i) => i.grams);
+  const scene = loaded.script.scenes.find((sc) => sc.type === 'swap');
+  if (scene?.type !== 'swap' || swap!.length !== scene.slots.length) return null;
+  const picks = [...swap!].map(Number);
+  const subs = new Map<string, number>();
+  for (const [k, sl] of scene.slots.entries()) {
+    const p = picks[k]!;
+    if (p === 0) continue;
+    const o = sl.options[p - 1];
+    if (!o) return null;
+    subs.set(sl.ingredient, o.grams);
+  }
+  return spec.ingredients.map((i) => subs.get(i.food) ?? i.grams);
+};
+
+export const recipeFoodValues = (loaded: LoadedMealStory, swap?: string) => {
   const recipe = loaded.story.recipe;
   const spec = loaded.script.recipe;
   if (!recipe || !spec) return null;
-  const perServing = new Map(recipe.nutrition.map((r) => [r.key, r.figure.value]));
-  const servingG = Math.round(spec.ingredients.reduce((s, i) => s + i.grams, 0) / spec.servings);
+  const combo = isBaseSwap(swap) ? null : loaded.swapNutrition[swap!];
+  if (!isBaseSwap(swap) && !combo) return null;
+  const grams = swappedGrams(loaded, swap);
+  if (!grams) return null;
+  const perServing = new Map((combo?.rows ?? recipe.nutrition).map((r) => [r.key, r.figure.value]));
+  const servingG = Math.round(grams.reduce((s, g) => s + g, 0) / spec.servings);
   const per100 = (v: number | null | undefined): number | null =>
     v === null || v === undefined || servingG <= 0 ? null : round2((v * 100) / servingG);
   const nutrients: Record<string, number> = {};
@@ -65,7 +107,7 @@ export const recipeFoodValues = (loaded: LoadedMealStory) => {
     if (v !== null) nutrients[k] = v;
   }
   return {
-    name: spec.name,
+    name: combo?.name ?? spec.name,
     dishType: spec.dishType,
     cuisine: spec.cuisine ?? ('other' as const),
     servingG,
@@ -77,17 +119,19 @@ export const recipeFoodValues = (loaded: LoadedMealStory) => {
     sugarG: perServing.get('sugarG') ?? null,
     kcalPer100g: per100(perServing.get('kcal')),
     nutrientsPer100gJson: Object.keys(nutrients).length > 0 ? JSON.stringify(nutrients) : null,
-    ingredients: recipe.ingredients.map((i) => i.food),
+    ingredients: combo?.foods ?? recipe.ingredients.map((i) => i.food),
   };
 };
 
 export const ensureMealStoryFood = async (
   prisma: PrismaClient,
   loaded: LoadedMealStory,
+  swap?: string,
 ): Promise<MealStoryFoodResultType> => {
-  const values = recipeFoodValues(loaded);
-  if (!values) throw new MealStoryFoodError('no_recipe', '이 스토리에는 레시피가 없습니다');
-  const sourceId = sourceIdOf(loaded.script.slug);
+  if (!loaded.script.recipe) throw new MealStoryFoodError('no_recipe', '이 스토리에는 레시피가 없습니다');
+  const values = recipeFoodValues(loaded, swap);
+  if (!values) throw new MealStoryFoodError('no_swap', '이 스토리에 없는 조합입니다');
+  const sourceId = isBaseSwap(swap) ? sourceIdOf(loaded.script.slug) : swapSourceIdOf(loaded.script.slug, swap!);
   const allergens = serializeFoodAllergenMetadata(inferFoodAllergens(values.ingredients));
   const nutrition = {
     dishType: values.dishType,

@@ -177,6 +177,80 @@ describe('meal story routes (픽스처 폴더 · 격리 DB)', () => {
     ]);
   });
 
+  it('고른 대로 기록 — 바꿔 보기의 조합(swap)을 주면 그 조합의 값·이름으로 따로 맞추고, 목록이 그 음식 id 를 실어 보낸다', async () => {
+    // 이 시험에만 쓰는 냉장고 편 — 끝나면 지운다(다른 시험의 목록에 끼지 않게).
+    const slug = 'swap-story';
+    mkdirSync(join(dir, slug), { recursive: true });
+    writeFileSync(
+      join(dir, slug, 'story.json'),
+      JSON.stringify({
+        ...story(slug, 'draft', '바꿔 보는 이야기'),
+        publishedAt: '2026-11-01',
+        look: 'fridge',
+        foods: [
+          { id: 'noodle', label: '국수', ref: { db: 'raw', code: 'R101-000000001-0000' } },
+          { id: 'konjac', label: '곤약면', ref: { db: 'raw', code: 'R102-000000001-0000' } },
+        ],
+        recipe: {
+          name: '시험 반반 국수',
+          servings: 1,
+          dishType: 'noodle',
+          ingredients: [{ food: 'noodle', grams: 200, label: '국수' }],
+          steps: [{ text: '삶는다' }],
+        },
+        scenes: [
+          { type: 'cover', kicker: '바꿔 보기', title: '바꿔 보는 이야기' },
+          {
+            type: 'swap',
+            title: '없는 건 바꿔요',
+            shelves: [{ shelf: 'top', items: [{ ingredient: 'noodle', item: 'somen' }] }],
+            slots: [{ ingredient: 'noodle', missing: '국수가 없으면', options: [{ food: 'konjac', grams: 300, label: '곤약면' }] }],
+          },
+          { type: 'nutrition', title: '영양', nutrients: ['kcal', 'sodiumMg'] },
+          { type: 'outro', title: '끝', actions: ['record'] },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(dir, slug, 'foods.json'),
+      JSON.stringify({
+        ...foodsJson,
+        foods: { ...foodsJson.foods, konjac: { per100: { kcal: 7, proteinG: 0, sodiumMg: 2 }, basis: '100g', provenance: '시험', source: 'mfds-raw' } },
+      }),
+    );
+    try {
+      const detail = (await app.inject({ method: 'GET', url: `${LIST}/${slug}`, headers: admin })).json<MealStoryType>();
+      const swap = detail.scenes.find((sc) => sc.type === 'swap');
+      expect(swap?.type === 'swap' && swap.combos['1']).toEqual({ name: '시험 반반 국수(곤약면)', kcal: 21, proteinG: 0, sodiumMg: 6 });
+      // 몸이 없으면 레시피 그대로, swap 을 주면 그 조합 — 다른 음식이다.
+      const plain = await app.inject({ method: 'POST', url: `${LIST}/${slug}/food`, headers: admin });
+      const swapped = await app.inject({ method: 'POST', url: `${LIST}/${slug}/food`, headers: admin, payload: { swap: '1' } });
+      expect(plain.statusCode).toBe(200);
+      expect(swapped.statusCode).toBe(200);
+      const made = swapped.json<MealStoryFoodResultType>();
+      expect(made).toMatchObject({ name: '시험 반반 국수(곤약면)', dishType: 'noodle' });
+      expect(made.foodId).not.toBe(plain.json<MealStoryFoodResultType>().foodId);
+      const row = await app.prisma.foodItem.findUnique({ where: { id: made.foodId } });
+      // 1인분 무게도 바꾼 재료의 그램으로 다시 잰다(국수 200g → 곤약면 300g).
+      expect(row).toMatchObject({ name: '시험 반반 국수(곤약면)', sourceId: `meal-story:${slug}:1`, servingG: 300, kcal: 21, sodiumMg: 6, kcalPer100g: 7 });
+      expect(JSON.parse(row!.ingredientsJson!)).toEqual(['곤약면']);
+      // 다시 부르면 같은 음식, '0'(레시피 그대로)은 몸이 없을 때와 같은 음식, 없는 조합은 404.
+      const again = await app.inject({ method: 'POST', url: `${LIST}/${slug}/food`, headers: admin, payload: { swap: '1' } });
+      expect(again.json<MealStoryFoodResultType>().foodId).toBe(made.foodId);
+      const zero = await app.inject({ method: 'POST', url: `${LIST}/${slug}/food`, headers: admin, payload: { swap: '0' } });
+      expect(zero.json<MealStoryFoodResultType>().foodId).toBe(plain.json<MealStoryFoodResultType>().foodId);
+      expect((await app.inject({ method: 'POST', url: `${LIST}/${slug}/food`, headers: admin, payload: { swap: '2' } })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'POST', url: `${LIST}/${slug}/food`, headers: admin, payload: { swap: '10' } })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'POST', url: `${LIST}/pub-story/food`, headers: user, payload: { swap: '1' } })).statusCode).toBe(404);
+      const list = (await app.inject({ method: 'GET', url: LIST, headers: admin })).json<MealStoryListResultType>();
+      const item = list.items.find((sc) => sc.slug === slug);
+      expect(item).toMatchObject({ look: 'fridge', recipeFoodId: plain.json<MealStoryFoodResultType>().foodId, swapFoodIds: [made.foodId] });
+      expect(list.items.find((sc) => sc.slug === 'pub-story')?.swapFoodIds).toEqual([]);
+    } finally {
+      rmSync(join(dir, slug), { recursive: true, force: true });
+    }
+  });
+
   it('공유 링크 — 게시본은 제목·요약·표지로 OG, 초안·없는 스토리는 기본 미리보기', async () => {
     const pub = await app.inject({ method: 'GET', url: '/meal/stories/pub-story' });
     expect(pub.statusCode).toBe(200);

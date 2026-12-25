@@ -161,7 +161,7 @@
 |---|---|---|---|---|---|
 | GET | `/api/v1/meal-stories` | 선택 | 120/분 |  | 건강식단 스토리 목록 — 게시한 것, 게시일 최근 순 |
 | GET | `/api/v1/meal-stories/:slug` | 선택 | 120/분 |  | 건강식단 스토리 한 편 — 장면·레시피·출처(숫자는 서버가 계산한 값) |
-| POST | `/api/v1/meal-stories/:slug/food` | 로그인 |  |  | 이 레시피로 기록 — 스토리 레시피를 카탈로그 음식으로 맞추고 그 id 를 준다 |
+| POST | `/api/v1/meal-stories/:slug/food` | 로그인 |  | body | 이 레시피로 기록 — 스토리 레시피를 카탈로그 음식으로 맞추고 그 id 를 준다 |
 | GET | `/api/v1/meal-stories/:slug/images/:file` | 공개 | 300/분 |  | 건강식단 스토리 사진 |
 
 ## media

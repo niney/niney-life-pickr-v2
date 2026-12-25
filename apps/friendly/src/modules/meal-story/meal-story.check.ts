@@ -116,6 +116,23 @@ const textFields = (s: LoadedMealStory): TextField[] => {
           add(`구간 ${k + 1} 글`, z.text);
         });
         break;
+      case 'swap':
+        add('제목', sc.title);
+        add('잣대', sc.basis, true);
+        add('덧말', sc.note);
+        sc.shelves.forEach((sh) => sh.items.forEach((it) => add(`냉장고 '${it.ingredient}' 이름`, it.label, true)));
+        sc.slots.forEach((sl, k) => {
+          add(`바꿀 재료 ${k + 1} 말`, sl.missing);
+          sl.options.forEach((o, j) => {
+            add(`바꿀 재료 ${k + 1} 대신 ${j + 1} 이름`, o.label, true);
+            add(`바꿀 재료 ${k + 1} 대신 ${j + 1} 옆 말`, o.sub, true);
+          });
+        });
+        sc.courses?.forEach((c, k) => {
+          add(`조합 ${k + 1} 이름`, c.name);
+          add(`조합 ${k + 1} 말`, c.say);
+        });
+        break;
       case 'list':
         add('제목', sc.title);
         add('덧말', sc.note);
@@ -300,6 +317,10 @@ export const checkMealStory = (
   // 않으니 한 편에 하나만 그린다 — 둘째는 바다에 나오지 않고, 하나도 없으면 바다가 뜨지 않는다.
   const dives = scenes.filter((sc) => sc.type === 'dive').length;
   if (dives > 1) errors.push(`깊이 내려가기(dive)가 ${dives}장면 — 한 편에 하나만 둔다(바다 화면에는 첫째만 나온다)`);
+  const swaps = scenes.filter((sc) => sc.type === 'swap').length;
+  if (swaps > 1) errors.push(`바꿔 보기(swap)가 ${swaps}장면 — 한 편에 하나만 둔다(냉장고는 하나다)`);
+  if (look === 'fridge' && swaps === 0) errors.push("그림체 'fridge' 에는 바꿔 보기(swap) 장면이 있어야 한다 — 없으면 냉장고 화면이 뜨지 않는다");
+  if (swaps > 0 && !s.script.recipe) errors.push('바꿔 보기(swap)는 레시피 재료를 바꾼다 — 레시피가 있어야 한다');
   if (look === 'sea' && dives === 0) errors.push("그림체 'sea' 에는 깊이 내려가기(dive) 장면이 있어야 한다 — 없으면 바다 화면이 뜨지 않는다");
   s.story.scenes.forEach((sc, i) => {
     if (sc.type !== 'dive') return;
@@ -326,7 +347,7 @@ export const checkMealStory = (
   });
   if (scenes[0]?.type !== 'cover') warnings.push('첫 장면은 표지(cover)가 좋다');
   if (scenes[scenes.length - 1]?.type !== 'outro') warnings.push('마지막 장면은 마무리(outro)가 좋다');
-  if (scenes.length > 13) warnings.push(`장면이 ${scenes.length}장 — 13장 안쪽을 권한다(영상 약 80초)`);
+  if (look !== 'sea' && look !== 'fridge' && scenes.length > 13) warnings.push(`장면이 ${scenes.length}장 — 13장 안쪽을 권한다(영상 약 80초)`);
   const steps = scenes.filter((sc) => sc.type === 'step').map((sc) => (sc.type === 'step' ? sc.step : 0));
   const total = s.script.recipe?.steps.length ?? 0;
   if (s.script.recipe && steps.length > 0 && steps.length < total) {
@@ -450,6 +471,28 @@ export const checkMealStory = (
     review.push(`장면 ${i + 1} '${sc.title}': ${sc.limit.label} ${amount(sc.limit.figure.value)} — ${path} — ${cross}`);
     for (const sw of sc.swaps) review.push(`장면 ${i + 1} 바꿔 보기: ${sc.items[sw.from]?.label} 대신 ${sc.items[sw.to]?.label} — ${amount(sw.diff)} 얕다${sw.percent === null ? '' : `(기준의 ${sw.percent}%)`} · 그릇의 크기와 조사(식당·집)가 견줄 만한지 본다`);
     if (sc.census) review.push(`장면 ${i + 1}: 한 그릇 무게까지 조사한 식당 음식 ${sc.census.total}가지 가운데 ${sc.census.over}가지가 한 그릇으로 기준을 넘는다(build:meal-stories 가 음식 표준데이터에서 셌다)`);
+  }
+
+  // 사람 확인 목록 — 바꿔 보기는 서버가 조합마다 낸 한 그릇 값을 화면이 빼서 차이로 보인다. 재료 하나만 바꾼 차이와 이름 붙인 조합을 찍는다.
+  for (const [i, sc] of s.story.scenes.entries()) {
+    if (sc.type !== 'swap') continue;
+    const base = sc.combos['0'.repeat(sc.slots.length)];
+    const totals = (t: { kcal: number | null; proteinG: number | null; sodiumMg: number | null } | undefined): string =>
+      t ? `${t.kcal ?? '?'}kcal · 단백질 ${t.proteinG ?? '?'}g · 나트륨 ${t.sodiumMg ?? '?'}mg` : '값 없음';
+    const diff = (a: number | null | undefined, b: number | null | undefined, unit: string): string => {
+      if (a === null || a === undefined || b === null || b === undefined) return '?';
+      const d = Math.round((b - a) * 10) / 10;
+      return d === 0 ? '그대로' : `${d > 0 ? '+' : '−'}${Math.abs(d).toLocaleString('ko-KR')}${unit}`;
+    };
+    review.push(`장면 ${i + 1} '${sc.title}': 레시피 그대로 ${totals(base)} (조합 ${Object.keys(sc.combos).length}가지)`);
+    sc.slots.forEach((sl, k) => {
+      sl.options.slice(1).forEach((o, j) => {
+        const key = sc.slots.map((_, m) => (m === k ? String(j + 1) : '0')).join('');
+        const t = sc.combos[key];
+        review.push(`  ${sl.missing} → ${o.label} ${o.amount ?? ''}: 열량 ${diff(base?.kcal, t?.kcal, 'kcal')} · 단백질 ${diff(base?.proteinG, t?.proteinG, 'g')} · 나트륨 ${diff(base?.sodiumMg, t?.sodiumMg, 'mg')} — 같은 양으로 바꿔 넣는 게 흔한지 본다`);
+      });
+    });
+    for (const c of sc.courses) review.push(`  조합 '${c.name}'(${c.pick}): ${totals(sc.combos[c.pick])} — 기록 이름 '${sc.combos[c.pick]?.name ?? '?'}'`);
   }
 
   // 사람 확인 목록 — 값마다 어디서 왔는지.

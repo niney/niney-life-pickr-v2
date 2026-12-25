@@ -8,6 +8,8 @@ import {
   MealStoryAction,
   MealStoryCreature,
   MealStoryDishKind,
+  MealStoryFridgeItem,
+  MealStoryFridgeShelf,
   MealStoryIcon,
   MealStoryLook,
   MealStoryNutrient,
@@ -279,6 +281,73 @@ export const MealStoryScriptScene = z.discriminatedUnion('type', [
       note: text(90).optional(),
     })
     .strict(),
+  // 바꿔 보기 — 레시피 재료 가운데 집에 없을 수 있는 것(slots)에 대신 넣을 것을 한두 가지 붙인다. 원고는 재료·그램·이름만 적고,
+  // 조합마다의 한 그릇 값과 이름은 서버가 낸다(resolve). 냉장고(look fridge)만 그린다 — 레시피 재료를 칸(shelves)에 놓는다.
+  z
+    .object({
+      type: z.literal('swap'),
+      title: text(32),
+      basis: text(24).optional(),
+      // 냉장고 칸마다 놓을 레시피 재료(ingredient = 레시피 재료의 식품 id). 레시피 재료는 모두 한 번씩 놓는다(점검).
+      shelves: z
+        .array(
+          z
+            .object({
+              shelf: MealStoryFridgeShelf,
+              items: z
+                .array(
+                  z
+                    .object({
+                      ingredient: Id,
+                      // 냉장고에 붙는 짧은 이름 — 안 적으면 재료 이름.
+                      label: text(8).optional(),
+                      item: MealStoryFridgeItem.optional(),
+                    })
+                    .strict(),
+                )
+                .min(1)
+                .max(4),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(6),
+      slots: z
+        .array(
+          z
+            .object({
+              // 바꿀 레시피 재료(식품 id).
+              ingredient: Id,
+              // '달걀이 없으면'.
+              missing: text(12),
+              // 대신 넣을 것 — 양은 그램으로, 이름 옆 말('1개')은 sub. 양은 서버가 붙인다('1개 50g').
+              options: z
+                .array(
+                  z
+                    .object({
+                      food: Id,
+                      grams: z.number().positive().max(2000),
+                      label: text(8),
+                      sub: text(8).optional(),
+                      item: MealStoryFridgeItem.optional(),
+                    })
+                    .strict(),
+                )
+                .min(1)
+                .max(3),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(5),
+      // 이름 붙인 조합 — 재료 → 대신 넣을 것(food). 적지 않은 재료는 레시피 그대로.
+      courses: z
+        .array(z.object({ name: text(12), say: text(30).optional(), picks: z.record(Id, Id) }).strict())
+        .max(5)
+        .optional(),
+      note: text(90).optional(),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('list'),
@@ -427,7 +496,8 @@ export const MealStoryScript = z
     topic: MealStoryTopic.strict().optional(),
     // 영상의 그림체 — 안 적으면 종이 오리기(paper). chalk(칠판 메뉴판)·route(노선도)·table(밥상)·pixel(도트 블록)·sea(바다 — 영상이
     // 아니라 스크롤해 내려가는 화면)는 레시피 장면을 못 그리고, 따라가기는 route 만, 한 상은 table 만, 칸 채우기는 pixel 만, 깊이
-    // 내려가기는 sea 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES).
+    // 내려가기는 sea 만 그린다(점검이 막는다 — meal-story.defs 의 MEAL_STORY_LOOK_SCENES). fridge(냉장고 — 이것도 영상이 아니다)는
+    // 바꿔 보기를 그리는 유일한 그림체이고 레시피 장면도 그린다.
     look: MealStoryLook.optional(),
     publishedAt: DateString,
     reviewedAt: DateString.nullable(),
@@ -436,7 +506,8 @@ export const MealStoryScript = z
     // 목록 카드와 공유 미리보기에만 쓰고(사진 표지가 있으면 사진이 먼저), 영상의 표지 장면에는 넣지 않는다.
     poster: ImageName.optional(),
     sources: z.array(MealStorySourceSpec).max(12),
-    foods: z.array(MealStoryFoodSpec).max(30),
+    // 바꿔 보기 편은 대신 넣을 재료만큼 늘어난다(2026-12-25 비빔국수 편 34가지).
+    foods: z.array(MealStoryFoodSpec).max(40),
     recipe: MealStoryRecipeSpec.optional(),
     scenes: z.array(MealStoryScriptScene).min(3).max(14),
   })

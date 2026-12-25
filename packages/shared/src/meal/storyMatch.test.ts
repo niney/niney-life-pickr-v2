@@ -32,6 +32,11 @@ describe('이야기 하나', () => {
   it('레시피로 적은 음식은 음식 id 로만 잇는다', () => {
     expect(storyForFood(items, 'food-1')?.slug).toBe('soup');
     expect(storyForFood(items, null)).toBeNull();
+    // 냉장고 바꿔 보기로 고른 조합대로 기록한 음식도 그 이야기로 잇는다(목록의 swapFoodIds).
+    const fridge = { ...story('fridge', 'kcal', 'reduce', 'food-9'), swapFoodIds: ['food-10', 'food-11'] } as MealStoryListItemType;
+    expect(storyForFood([...items, fridge], 'food-11')?.slug).toBe('fridge');
+    expect(storyForFood([...items, fridge], 'food-9')?.slug).toBe('fridge');
+    expect(storyForFood(items, 'food-11')).toBeNull();
   });
 
   it("'먼저 하나만'은 그 축의 영양소를 차례대로 본다", () => {

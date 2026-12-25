@@ -51,6 +51,9 @@ export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly
   // 바다 — 영상이 아니라 스크롤해 내려가는 화면(웹 MealStorySea). 표지는 수면, 목록·마무리는 바닥에 놓이고 깊이 내려가기(dive)는
   // 이 그림체만 그린다. 큰 숫자 장면이 없다: 기준은 바다의 선, 내 평균은 잠수함이다.
   sea: ['cover', 'dive', 'list', 'outro'],
+  // 냉장고 — 이것도 영상이 아니라 장면을 차례로 내려 읽는 화면(웹 MealStoryFridge). 바꿔 보기(swap)는 이 그림체만 그리고, 레시피
+  // 편이라 견주기·레시피 장면도 같은 화면에 놓인다(따라가기·한 상·칸 채우기·깊이 내려가기는 그 그림체의 것이라 못 쓴다).
+  fridge: ['cover', 'stat', 'bars', 'lineup', 'swap', 'list', 'ingredients', 'step', 'nutrition', 'outro'],
 };
 
 // 그림 표지의 그림을 바꾸면(tools/meal-motion 의 Poster) 이 숫자를 올린다 — 모든 편의 그림 표지를 다시 만들게 된다.

@@ -12429,12 +12429,19 @@
                               "route",
                               "table",
                               "pixel",
-                              "sea"
+                              "sea",
+                              "fridge"
                             ]
                           },
                           "recipeFoodId": {
                             "type": "string",
                             "nullable": true
+                          },
+                          "swapFoodIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -12580,7 +12587,8 @@
                         "route",
                         "table",
                         "pixel",
-                        "sea"
+                        "sea",
+                        "fridge"
                       ]
                     },
                     "scenes": {
@@ -14421,6 +14429,226 @@
                               "type": {
                                 "type": "string",
                                 "enum": [
+                                  "swap"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "basis": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "shelves": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "shelf": {
+                                      "type": "string",
+                                      "enum": [
+                                        "top",
+                                        "middle",
+                                        "drawer",
+                                        "door"
+                                      ]
+                                    },
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "amount": {
+                                            "type": "string",
+                                            "nullable": true
+                                          },
+                                          "item": {
+                                            "type": "string",
+                                            "enum": [
+                                              "somen",
+                                              "konjac",
+                                              "cabbage",
+                                              "squash",
+                                              "egg",
+                                              "tofu",
+                                              "chicken",
+                                              "tuna",
+                                              "cucumber",
+                                              "carrot",
+                                              "perilla",
+                                              "lettuce",
+                                              "gochujang",
+                                              "soy",
+                                              "vinegar",
+                                              "sesameoil",
+                                              "perillaoil",
+                                              "sesame"
+                                            ],
+                                            "nullable": true
+                                          },
+                                          "slot": {
+                                            "type": "integer",
+                                            "nullable": true
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "amount",
+                                          "item",
+                                          "slot"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "shelf",
+                                    "items"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "slots": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "missing": {
+                                      "type": "string"
+                                    },
+                                    "options": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "amount": {
+                                            "type": "string",
+                                            "nullable": true
+                                          },
+                                          "item": {
+                                            "type": "string",
+                                            "enum": [
+                                              "somen",
+                                              "konjac",
+                                              "cabbage",
+                                              "squash",
+                                              "egg",
+                                              "tofu",
+                                              "chicken",
+                                              "tuna",
+                                              "cucumber",
+                                              "carrot",
+                                              "perilla",
+                                              "lettuce",
+                                              "gochujang",
+                                              "soy",
+                                              "vinegar",
+                                              "sesameoil",
+                                              "perillaoil",
+                                              "sesame"
+                                            ],
+                                            "nullable": true
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "amount",
+                                          "item"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "missing",
+                                    "options"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "combos": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "kcal": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "proteinG": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "sodiumMg": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kcal",
+                                    "proteinG",
+                                    "sodiumMg",
+                                    "name"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "courses": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "say": {
+                                      "type": "string",
+                                      "nullable": true
+                                    },
+                                    "pick": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "say",
+                                    "pick"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "note": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "title",
+                              "basis",
+                              "shelves",
+                              "slots",
+                              "combos",
+                              "courses",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
                                   "list"
                                 ]
                               },
@@ -15367,7 +15595,32 @@
         "tags": [
           "meal-story"
         ],
-        "description": "처음 부르면 음식(source manual)을 만들고, 원고 숫자가 바뀌었으면 고친다. 새 기록 화면이 이 foodId 로 항목을 채워 스토리와 같은 1인분 영양이 기록된다. 레시피가 없는 스토리는 404.",
+        "description": "처음 부르면 음식(source manual)을 만들고, 원고 숫자가 바뀌었으면 고친다. 새 기록 화면이 이 foodId 로 항목을 채워 스토리와 같은 1인분 영양이 기록된다. 레시피가 없는 스토리는 404. 바꿔 보기에서 재료를 바꿨으면 몸의 swap 에 조합(swap 장면의 combos 키)을 주면 그 조합의 값·이름으로 따로 맞춘다 — 없는 조합은 404.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "not": {}
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "swap": {
+                        "type": "string",
+                        "pattern": "^\\d{1,8}$"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "nullable": true
+                  }
+                ]
+              }
+            }
+          }
+        },
         "parameters": [
           {
             "schema": {
