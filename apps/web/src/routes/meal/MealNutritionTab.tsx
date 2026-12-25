@@ -9,6 +9,9 @@ import type {
 } from '@repo/api-contract';
 import {
   MEAL_NUTRIENT_METER_LEGEND,
+  MEAL_NUTRITION_ADVICE_FOOD_TITLE,
+  MEAL_NUTRITION_ADVICE_RECOMMEND_LINK,
+  MEAL_NUTRITION_ADVICE_SPARSE_NOTE,
   MEAL_NUTRITION_ADVICE_STALE_NOTE,
   MEAL_NUTRITION_ADVICE_TITLE,
   mealNutrientFillRows,
@@ -16,6 +19,8 @@ import {
   mealNutritionAdviceAction,
   mealNutritionAdviceEmptyText,
   mealNutritionAdviceFoldLabel,
+  mealNutritionAdviceReasonsLabel,
+  mealNutritionAdviceSupplementLabel,
   mealNutritionGroupNames,
   mealNutritionGroups,
   prepareMealEntry,
@@ -396,10 +401,12 @@ const SupplementAdviceCard = ({ days, analysisReady }: { days: number; analysisR
   );
 };
 
+// 조언 본문 — 요약 → 음식으로 채우기(영양소마다 한 줄) → 다음 끼니 추천 → 접힌 근거 → 접힌 영양제 → 한계 문구(2026-12-25).
+// 예전엔 영양소마다 이유·음식·영양제·주의가 한 상자씩 여섯 개 이어졌다. 화면 차례만 바꾼다(모델 글은 그대로). 주의 문구는
+// 영양제 팁이 있으면 영양제와 함께, 없으면(단백질·식이섬유·칼륨 — 음식으로만 권한다) 음식 줄 아래에 둔다.
 const AdviceView = ({ advice }: { advice: MealNutritionAdviceType }) => {
-  // 기록이 적으면 영양제를 앞세우지 않는다 — 추천 칩을 빼고, 고를 때 볼 형태·주의는 음식 아래에 접어 둔다.
   const sparse = advice.analysis.energy.sparse;
-  const picks = sparse ? [] : advice.items.filter((i) => i.supplementTip !== null);
+  const supplements = advice.items.filter((i) => i.supplementTip !== null);
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
@@ -407,62 +414,62 @@ const AdviceView = ({ advice }: { advice: MealNutritionAdviceType }) => {
       </p>
       <p className="text-sm leading-relaxed">{advice.summary}</p>
       {sparse && advice.items.length > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          기록이 적어 하루에 얼마나 모자란지는 계산하지 않았어요. 영양제 이야기는 음식 아래에 접어 뒀어요.
-        </p>
+        <p className="text-xs text-muted-foreground">{MEAL_NUTRITION_ADVICE_SPARSE_NOTE}</p>
       ) : null}
-      {picks.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">영양제로 채운다면</span>
-          {picks.map((i) => (
-            <span key={i.nutrient} className="meal-tag">
-              {i.label}
-            </span>
-          ))}
-        </div>
+      {advice.items.length > 0 ? (
+        <section className="space-y-2" aria-label={MEAL_NUTRITION_ADVICE_FOOD_TITLE}>
+          <p className="text-xs font-bold">{MEAL_NUTRITION_ADVICE_FOOD_TITLE}</p>
+          <ul className="meal-advice-foods">
+            {advice.items.map((item) => (
+              <li key={item.nutrient}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <b className="text-sm">{item.label}</b>
+                  {item.shortfallPerDay !== null && item.shortfallPerDay > 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      하루 약 {amount(item.shortfallPerDay, item.unit)} 모자람
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-sm text-muted-foreground">{item.foodTip}</p>
+                {item.supplementTip === null ? <p className="text-xs text-muted-foreground">{item.caution}</p> : null}
+              </li>
+            ))}
+          </ul>
+          <MealLink to={MEAL_PATH.recommend} className="inline-block text-xs font-bold underline underline-offset-4">
+            {MEAL_NUTRITION_ADVICE_RECOMMEND_LINK}
+          </MealLink>
+        </section>
       ) : null}
-      <ul className="space-y-3">
-        {advice.items.map((item) => (
-          <li key={item.nutrient} className="meal-item space-y-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="font-bold">{item.label}</p>
-              {item.shortfallPerDay !== null && item.shortfallPerDay > 0 ? (
-                <span className="text-xs text-muted-foreground">
-                  하루 약 {amount(item.shortfallPerDay, item.unit)} 모자람
-                </span>
-              ) : null}
-            </div>
-            <p className="text-sm">{item.reason}</p>
-            <AdviceLine label="음식으로" text={item.foodTip} />
-            {sparse && item.supplementTip ? (
-              <details className="meal-fold">
-                <summary>영양제를 고른다면</summary>
-                <p className="text-sm text-muted-foreground">{item.supplementTip}</p>
-                <Caution text={item.caution} />
-              </details>
-            ) : (
-              <>
-                {item.supplementTip ? <AdviceLine label="영양제로" text={item.supplementTip} /> : null}
-                <Caution text={item.caution} />
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
+      {advice.items.length > 0 ? (
+        <details className="meal-fold">
+          <summary>{mealNutritionAdviceReasonsLabel(advice.items.length)}</summary>
+          <ul className="space-y-2">
+            {advice.items.map((item) => (
+              <li key={item.nutrient} className="text-sm">
+                <b>{item.label}</b> <span className="text-muted-foreground">{item.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {supplements.length > 0 ? (
+        <details className="meal-fold">
+          <summary>{mealNutritionAdviceSupplementLabel(supplements)}</summary>
+          <ul className="space-y-3">
+            {supplements.map((item) => (
+              <li key={item.nutrient} className="space-y-1">
+                <p className="text-sm">
+                  <b>{item.label}</b> <span className="text-muted-foreground">{item.supplementTip}</span>
+                </p>
+                <p className="meal-note text-xs text-muted-foreground" data-tone="info">
+                  {item.caution}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <p className="text-xs text-muted-foreground">{advice.disclaimer}</p>
     </div>
   );
 };
-
-const Caution = ({ text }: { text: string }) => (
-  <p className="meal-note text-xs text-muted-foreground" data-tone="info">
-    {text}
-  </p>
-);
-
-const AdviceLine = ({ label, text }: { label: string; text: string }) => (
-  <div className="flex gap-2 text-sm">
-    <span className="shrink-0 text-xs font-bold">{label}</span>
-    <span className="text-muted-foreground">{text}</span>
-  </div>
-);

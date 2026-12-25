@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -9,6 +9,9 @@ import type {
 } from '@repo/api-contract';
 import {
   MEAL_NUTRIENT_METER_LEGEND,
+  MEAL_NUTRITION_ADVICE_FOOD_TITLE,
+  MEAL_NUTRITION_ADVICE_RECOMMEND_LINK,
+  MEAL_NUTRITION_ADVICE_SPARSE_NOTE,
   MEAL_NUTRITION_ADVICE_STALE_NOTE,
   MEAL_NUTRITION_ADVICE_TITLE,
   SegmentedControl,
@@ -16,6 +19,8 @@ import {
   mealNutritionAdviceAction,
   mealNutritionAdviceEmptyText,
   mealNutritionAdviceFoldLabel,
+  mealNutritionAdviceReasonsLabel,
+  mealNutritionAdviceSupplementLabel,
   mealNutritionGroupNames,
   mealNutritionGroups,
   useCreateMealNutritionAdvice,
@@ -41,7 +46,7 @@ import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
 import { MealSkipReview } from './MealSkip';
 import { MealNutrientStoryLink } from './MealStoryLink';
 import { MealButton, MealSection, MealSectionTitle } from './mealUi';
-import { mealFont, mealRadius } from './mealTokens';
+import { mealFont } from './mealTokens';
 
 // 영양 — 웹 MealNutritionTab 과 같은 구성. 최근 기록의 하루 평균을 한국인 영양소 섭취기준(2020)과 견주고(서버 계산),
 // 모자란 영양소를 음식·영양제(성분·형태, 제품명 없음)로 채우는 조언을 받는다. 조언은 LLM 이라 누를 때만 만들고,
@@ -106,11 +111,20 @@ export const MealNutritionCheck = ({
   );
 };
 
-export const MealNutritionAdvice = ({ days }: { days: MealNutritionPeriod }) => {
+export const MealNutritionAdvice = ({
+  days,
+  onOpenRecommend,
+}: {
+  days: MealNutritionPeriod;
+  /** '다음 끼니 추천 보기' — 같은 화면의 추천 탭으로. 없으면 그 링크를 두지 않는다. */
+  onOpenRecommend?: () => void;
+}) => {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const analysis = useMealNutrition(days);
-  return <AdviceCard days={days} ready={analysis.data?.status === 'ok'} styles={styles} />;
+  return (
+    <AdviceCard days={days} ready={analysis.data?.status === 'ok'} onOpenRecommend={onOpenRecommend} styles={styles} />
+  );
 };
 
 type Styles = ReturnType<typeof createStyles>;
@@ -289,7 +303,17 @@ const NutrientRow = ({
 
 // 조언 — 고른 기간으로 받은 것만 보이고(없으면 받기 단추만), 판정이 달라진 지난 조언은 접어 둔다. 단추는 하나 — 받기 또는,
 // 지금과 같은 조언이 있으면 다시 쓰기(웹과 같다).
-const AdviceCard = ({ days, ready, styles }: { days: MealNutritionPeriod; ready: boolean; styles: Styles }) => {
+const AdviceCard = ({
+  days,
+  ready,
+  onOpenRecommend,
+  styles,
+}: {
+  days: MealNutritionPeriod;
+  ready: boolean;
+  onOpenRecommend?: () => void;
+  styles: Styles;
+}) => {
   const theme = useTheme();
   const latest = useLatestMealNutritionAdvice(days);
   const create = useCreateMealNutritionAdvice();
@@ -354,10 +378,10 @@ const AdviceCard = ({ days, ready, styles }: { days: MealNutritionPeriod; ready:
               color={theme.colors.textMuted}
             />
           </Pressable>
-          {showStale ? <AdviceBody advice={advice} styles={styles} /> : null}
+          {showStale ? <AdviceBody advice={advice} onOpenRecommend={onOpenRecommend} styles={styles} /> : null}
         </>
       ) : advice ? (
-        <AdviceBody advice={advice} styles={styles} />
+        <AdviceBody advice={advice} onOpenRecommend={onOpenRecommend} styles={styles} />
       ) : ready && !create.isPending ? (
         <Text style={styles.small}>{mealNutritionAdviceEmptyText(days)}</Text>
       ) : null}
@@ -365,86 +389,95 @@ const AdviceCard = ({ days, ready, styles }: { days: MealNutritionPeriod; ready:
   );
 };
 
-const AdviceBody = ({ advice, styles }: { advice: MealNutritionAdviceType; styles: Styles }) => {
-  // 기록이 적으면 영양제를 앞세우지 않는다 — 추천 칩을 빼고, 고를 때 볼 형태·주의는 음식 아래에 접어 둔다(웹과 같다).
+// 조언 본문 — 요약 → 음식으로 채우기(영양소마다 한 줄) → 다음 끼니 추천 → 접힌 근거 → 접힌 영양제 → 한계 문구(웹과 같다,
+// 2026-12-25). 주의 문구는 영양제 팁이 있으면 영양제와 함께, 없으면 음식 줄 아래.
+const AdviceBody = ({
+  advice,
+  onOpenRecommend,
+  styles,
+}: {
+  advice: MealNutritionAdviceType;
+  onOpenRecommend?: () => void;
+  styles: Styles;
+}) => {
+  const theme = useTheme();
   const sparse = advice.analysis.energy.sparse;
-  const picks = sparse ? [] : advice.items.filter((i) => i.supplementTip !== null);
+  const supplements = advice.items.filter((i) => i.supplementTip !== null);
   return (
     <View style={styles.body}>
       <Text style={styles.small}>
         {mealDateTitle(advice.targetDate, toLocalDateKey(new Date()))} · 최근 {advice.analysis.days}일 기록 기준 · {adviceSourceLabel(advice)}
       </Text>
       <Text style={styles.summary}>{advice.summary}</Text>
-      {sparse && advice.items.length > 0 ? (
-        <Text style={styles.small}>
-          기록이 적어 하루에 얼마나 모자란지는 계산하지 않았어요. 영양제 이야기는 음식 아래에 접어 뒀어요.
-        </Text>
-      ) : null}
-      {picks.length > 0 ? (
-        <View style={styles.pickRow}>
-          <Text style={styles.small}>영양제로 채운다면</Text>
-          {picks.map((i) => (
-            <View key={i.nutrient} style={styles.pick}>
-              <Text style={styles.pickText}>{i.label}</Text>
+      {sparse && advice.items.length > 0 ? <Text style={styles.small}>{MEAL_NUTRITION_ADVICE_SPARSE_NOTE}</Text> : null}
+      {advice.items.length > 0 ? (
+        <View style={styles.foodBlock}>
+          <Text style={styles.blockTitle}>{MEAL_NUTRITION_ADVICE_FOOD_TITLE}</Text>
+          {advice.items.map((item, i) => (
+            <View key={item.nutrient} style={[styles.foodRow, i > 0 && styles.foodRowLine]}>
+              <View style={styles.rowHead}>
+                <Text style={styles.itemTitle}>{item.label}</Text>
+                {item.shortfallPerDay !== null && item.shortfallPerDay > 0 ? (
+                  <Text style={styles.small}>하루 약 {amount(item.shortfallPerDay, item.unit)} 모자람</Text>
+                ) : null}
+              </View>
+              <Text style={styles.adviceText}>{item.foodTip}</Text>
+              {item.supplementTip === null ? <Text style={styles.small}>{item.caution}</Text> : null}
             </View>
           ))}
+          {onOpenRecommend ? (
+            <Pressable accessibilityRole="link" onPress={onOpenRecommend} style={styles.linkRow}>
+              <Text style={styles.linkText}>{MEAL_NUTRITION_ADVICE_RECOMMEND_LINK}</Text>
+              <MaterialCommunityIcons name="chevron-right" size={16} color={theme.colors.primary} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
-      {advice.items.map((item) => (
-        <View key={item.nutrient} style={styles.item}>
-          <View style={styles.rowHead}>
-            <Text style={styles.itemTitle}>{item.label}</Text>
-            {item.shortfallPerDay !== null && item.shortfallPerDay > 0 ? (
-              <Text style={styles.small}>하루 약 {amount(item.shortfallPerDay, item.unit)} 모자람</Text>
-            ) : null}
-          </View>
-          <Text style={styles.itemText}>{item.reason}</Text>
-          <AdviceLine label="음식으로" text={item.foodTip} styles={styles} />
-          {sparse && item.supplementTip ? (
-            <SupplementFold tip={item.supplementTip} caution={item.caution} styles={styles} />
-          ) : (
-            <>
-              {item.supplementTip ? <AdviceLine label="영양제로" text={item.supplementTip} styles={styles} /> : null}
+      {advice.items.length > 0 ? (
+        <Fold label={mealNutritionAdviceReasonsLabel(advice.items.length)} styles={styles}>
+          {advice.items.map((item) => (
+            <Text key={item.nutrient} style={styles.itemText}>
+              <Text style={styles.strong}>{item.label}</Text> {item.reason}
+            </Text>
+          ))}
+        </Fold>
+      ) : null}
+      {supplements.length > 0 ? (
+        <Fold label={mealNutritionAdviceSupplementLabel(supplements)} styles={styles}>
+          {supplements.map((item) => (
+            <View key={item.nutrient} style={styles.suppRow}>
+              <Text style={styles.itemText}>
+                <Text style={styles.strong}>{item.label}</Text> {item.supplementTip}
+              </Text>
               <Note tone="muted">{item.caution}</Note>
-            </>
-          )}
-        </View>
-      ))}
+            </View>
+          ))}
+        </Fold>
+      ) : null}
       <Text style={styles.small}>{advice.disclaimer}</Text>
     </View>
   );
 };
 
-const SupplementFold = ({ tip, caution, styles }: { tip: string; caution: string; styles: Styles }) => {
+// 접는 칸 — 머리를 누르면 펼친다(근거·영양제).
+const Fold = ({ label, styles, children }: { label: string; styles: Styles; children: ReactNode }) => {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   return (
-    <>
+    <View>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((v) => !v)}
         style={styles.moreRow}
       >
-        <Text style={styles.moreText}>영양제를 고른다면</Text>
+        <Text style={styles.moreText}>{label}</Text>
         <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.textMuted} />
       </Pressable>
-      {open ? (
-        <>
-          <Text style={styles.itemText}>{tip}</Text>
-          <Note tone="muted">{caution}</Note>
-        </>
-      ) : null}
-    </>
+      {open ? <View style={styles.foldBody}>{children}</View> : null}
+    </View>
   );
 };
-
-const AdviceLine = ({ label, text, styles }: { label: string; text: string; styles: Styles }) => (
-  <View style={styles.adviceLine}>
-    <Text style={styles.adviceLabel}>{label}</Text>
-    <Text style={styles.adviceText}>{text}</Text>
-  </View>
-);
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
@@ -471,31 +504,14 @@ const createStyles = (theme: Theme) =>
     actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     actionButton: { flex: 1 },
     summary: { fontSize: mealFont.body, lineHeight: 22, color: theme.colors.text },
-    pickRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-    pick: {
-      borderRadius: mealRadius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.primary,
-      paddingHorizontal: 10,
-      paddingVertical: 3,
-    },
-    pickText: { fontSize: mealFont.caption, fontWeight: '600', color: theme.colors.text },
-    item: {
-      gap: 6,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.border,
-      borderRadius: mealRadius.control,
-      padding: 12,
-    },
+    foodBlock: { gap: 4 },
+    blockTitle: { fontSize: mealFont.caption, fontWeight: '800', color: theme.colors.text },
+    foodRow: { gap: 3, paddingVertical: 8 },
+    foodRowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border },
+    foldBody: { gap: 8, paddingTop: 2, paddingBottom: 4 },
+    suppRow: { gap: 4 },
+    strong: { fontWeight: '700', color: theme.colors.text },
     itemTitle: { fontSize: mealFont.body, fontWeight: '700', color: theme.colors.text, flex: 1 },
     itemText: { fontSize: mealFont.callout, lineHeight: 20, color: theme.colors.text },
-    adviceLine: { flexDirection: 'row', gap: 8 },
-    adviceLabel: {
-      fontSize: mealFont.caption,
-      fontWeight: '700',
-      color: theme.colors.primary,
-      paddingTop: 2,
-      width: 52,
-    },
-    adviceText: { flex: 1, fontSize: mealFont.callout, lineHeight: 20, color: theme.colors.textMuted },
+    adviceText: { fontSize: mealFont.callout, lineHeight: 20, color: theme.colors.textMuted },
   });

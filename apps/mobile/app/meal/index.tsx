@@ -588,7 +588,13 @@ export default function MealScreen() {
           ) : tab === 'records' ? (
             <MealCalendarView onOpenEntry={(id) => router.push(`/meal/${id}` as never)} />
           ) : tab === 'analysis' ? (
-            <MealAnalysisView focus={analysisFocus} />
+            <MealAnalysisView
+              focus={analysisFocus}
+              onOpenRecommend={() => {
+                hapticSelection();
+                setTab('recommend');
+              }}
+            />
           ) : (
             <MealRecommendView
               key={initialSlot ?? 'auto'}

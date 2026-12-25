@@ -4,6 +4,8 @@ import {
   mealNutrientFillRows,
   mealNutritionAdviceAction,
   mealNutritionAdviceFoldLabel,
+  mealNutritionAdviceReasonsLabel,
+  mealNutritionAdviceSupplementLabel,
   mealNutritionGroupNames,
   mealNutritionGroups,
 } from './nutritionGroups.js';
@@ -94,5 +96,13 @@ describe('조언 카드', () => {
     expect(mealNutritionAdviceAction({ advice: {}, stale: true })).toBe('request');
     expect(mealNutritionAdviceAction({ advice: {}, stale: false })).toBe('rewrite');
     expect(mealNutritionAdviceFoldLabel('2026-12-22', 14)).toBe('지난 조언 보기 · 2026-12-22 · 최근 14일 기준');
+  });
+
+  it('접는 근거·영양제의 머리 — 영양소 이름은 넷까지, 괄호 덧말 없이', () => {
+    expect(mealNutritionAdviceReasonsLabel(6)).toBe('영양소별 근거 보기 (6)');
+    expect(mealNutritionAdviceSupplementLabel([{ label: '비타민 D' }, { label: '칼슘' }])).toBe('영양제를 고려한다면 · 비타민 D·칼슘');
+    expect(
+      mealNutritionAdviceSupplementLabel(['비타민 D', '비타민 C', '비타민 A', '칼슘', '엽산', '비타민 B2(리보플라빈)'].map((label) => ({ label }))),
+    ).toBe('영양제를 고려한다면 · 비타민 D·비타민 C·비타민 A·칼슘 외 2개');
   });
 });

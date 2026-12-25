@@ -104,3 +104,23 @@ export const mealNutritionAdviceEmptyText = (days: number): string => `최근 ${
  */
 export const mealNutritionAdviceAction = (latest: { advice: unknown; stale: boolean } | undefined): 'request' | 'rewrite' =>
   latest?.advice && !latest.stale ? 'rewrite' : 'request';
+
+// ── 조언 본문의 차례(2026-12-25) ─────────────────────────────────────────────────
+// 예전엔 영양소마다 이유·음식으로·영양제로·주의가 한 상자씩 여섯 개 이어져, 무엇부터 하면 되는지 찾으려면 긴 글을 다 읽어야
+// 했다. 화면 정리만 한다(모델이 쓰는 글은 그대로): 요약 → 음식으로 채우기(영양소마다 한 줄) → 다음 끼니 추천 → 접힌 근거 →
+// 접힌 영양제 → 한계 문구. 영양제는 기록이 넉넉해도 접어 둔다 — 음식으로 먼저 채우는 것이 이 조언의 방향이다.
+
+export const MEAL_NUTRITION_ADVICE_FOOD_TITLE = '음식으로 채우기';
+
+/** 기록이 적을 때 — 모자란 양을 계산하지 않은 까닭(영양제는 늘 접혀 있어 따로 말하지 않는다). */
+export const MEAL_NUTRITION_ADVICE_SPARSE_NOTE = '기록이 적어 하루에 얼마나 모자란지는 계산하지 않았어요.';
+
+/** 다음 끼니 추천으로 잇기 — 추천은 부족·조금 부족(기록상 부족 포함, 양이 적어서는 빼고)을 함께 본다. */
+export const MEAL_NUTRITION_ADVICE_RECOMMEND_LINK = '다음 끼니 추천 보기 — 모자란 영양소를 함께 봐요';
+
+/** 접은 근거(영양소마다 왜 골랐는지 — 숫자는 왼쪽 점검에도 있다). */
+export const mealNutritionAdviceReasonsLabel = (count: number): string => `영양소별 근거 보기 (${count})`;
+
+/** 접은 영양제 — '영양제를 고려한다면 · 비타민 D·칼슘'(넷 넘으면 '외 N개'). */
+export const mealNutritionAdviceSupplementLabel = (items: ReadonlyArray<Pick<MealNutrientResultType, 'label'>>): string =>
+  `영양제를 고려한다면 · ${mealNutritionGroupNames(items)}`;

@@ -2122,11 +2122,21 @@ describe('MealPage — 영양 탭', () => {
     fireEvent.click(screen.getByRole('button', { name: '최근 14일로 조언 받기' }));
     expect(await screen.findByText('칼슘부터 음식으로 챙겨 보세요.')).toBeInTheDocument();
     expect(posted[0]).toEqual({ days: 14, force: false });
-    expect(screen.getByText('구연산칼슘을 나눠 드세요.')).toBeInTheDocument();
-    expect(screen.getByText('하루 약 440mg 모자람')).toBeInTheDocument();
-    // 기록이 찬 사람에게는 접지 않는다.
-    expect(screen.getByText('영양제로 채운다면')).toBeInTheDocument();
-    expect(screen.queryByText('영양제를 고른다면')).not.toBeInTheDocument();
+    // 조언 본문의 차례 — 요약 → 음식으로 채우기(영양소마다 한 줄·모자란 양) → 다음 끼니 추천 → 접힌 근거 → 접힌 영양제 → 한계.
+    const food = screen.getByRole('region', { name: '음식으로 채우기' });
+    expect(within(food).getByText('두부·우유를 곁들여 보세요.')).toBeInTheDocument();
+    expect(within(food).getByText('하루 약 440mg 모자람')).toBeInTheDocument();
+    expect(within(food).getByRole('link', { name: /다음 끼니 추천 보기/ })).toHaveAttribute('href', '/meal/recommend');
+    const reasons = screen.getByText('영양소별 근거 보기 (1)').closest('details')!;
+    expect(reasons).not.toHaveAttribute('open');
+    expect(reasons).toHaveTextContent('하루 평균 260mg으로 권장의 37%예요.');
+    // 영양제는 기록이 넉넉해도 접어 둔다(음식으로 먼저) — 주의 문구는 영양제와 함께.
+    const supplement = screen.getByText('영양제를 고려한다면 · 칼슘').closest('details')!;
+    expect(supplement).not.toHaveAttribute('open');
+    expect(supplement).toHaveTextContent('구연산칼슘을 나눠 드세요.');
+    expect(supplement).toHaveTextContent('철분제와는 시간을 띄우세요.');
+    expect(within(food).queryByText('철분제와는 시간을 띄우세요.')).not.toBeInTheDocument();
+    expect(screen.queryByText('영양제로 채운다면')).not.toBeInTheDocument();
     expect(screen.getByText(/진단이 아니에요/)).toBeInTheDocument();
 
     // 지금 점검과 같은 조언이 생기면 단추는 '다시 쓰기' 하나.
@@ -2295,7 +2305,7 @@ describe('MealPage — 영양 탭', () => {
     expect(screen.getByText('두부·우유를 곁들여 보세요.')).toBeInTheDocument();
     expect(screen.queryByText('영양제로 채운다면')).not.toBeInTheDocument();
     expect(screen.queryByText(/모자람$/)).not.toBeInTheDocument();
-    const fold = screen.getByText('영양제를 고른다면').closest('details')!;
+    const fold = screen.getByText('영양제를 고려한다면 · 칼슘').closest('details')!;
     expect(fold).not.toHaveAttribute('open');
     expect(fold).toHaveTextContent('구연산칼슘을 나눠 드세요.');
     expect(fold).toHaveTextContent('철분제와는 시간을 띄우세요.');

@@ -951,6 +951,9 @@ html.dark:has(.meal-app) {
   .meal-nfill > div { display: contents; }
   .meal-nfill dt { font-weight: 700; white-space: nowrap; }
   .meal-nfill dd { color: var(--muted-foreground); }
+  /* 조언의 '음식으로 채우기' — 영양소마다 한 줄(이름 · 모자란 양 / 음식). 상자 여섯 개 대신 가는 선으로 가른다. */
+  .meal-advice-foods > li { padding: 0.5rem 0; border-top: 1px solid var(--border); }
+  .meal-advice-foods > li:first-child { border-top: 0; padding-top: 0; }
   /* 범위 막대 — 가는 바탕선 위에 적정 범위 띠(옅은 먹), 내 비율만큼 가는 먹 막대. 기준 대비 막대(굵은 막대·회색 바탕)와 모양을 갈라
      '열량 중 %'를 '기준의 %'로 읽지 않게 한다. */
   .meal-range { position: relative; display: block; height: 0.6rem; }

@@ -18,7 +18,14 @@ export type MealAnalysisFocus = 'nutrition' | 'skips';
 // focus='skips' — 홈의 '한 번에 정리'. 같은 자리에 두고 그 안의 '빠진 날 정리'를 펼친 채 연다.
 // 위 섹션(한눈에)이 데이터를 받아 늘어나면 영양소 점검 자리도 내려가므로, 사용자가 직접 끌기 전까지는 자리가
 // 바뀔 때마다 다시 맞춘다. 탭을 오갈 때마다 이 화면은 새로 그려지므로 focus 는 처음 그릴 때만 본다.
-export const MealAnalysisView = ({ focus = null }: { focus?: MealAnalysisFocus | null }) => {
+// onOpenRecommend — 조언의 '다음 끼니 추천 보기'가 같은 화면의 추천 탭으로 넘긴다(추천 카드의 '영양 보기'와 반대 방향).
+export const MealAnalysisView = ({
+  focus = null,
+  onOpenRecommend,
+}: {
+  focus?: MealAnalysisFocus | null;
+  onOpenRecommend?: () => void;
+}) => {
   const { contentBottom } = useMealFabInsets();
   const [rangeKey, setRangeKey] = useState<MealStatsRangeKey>('30');
   const [nutritionDays, setNutritionDays] = useState<MealNutritionPeriod>(14);
@@ -49,7 +56,7 @@ export const MealAnalysisView = ({ focus = null }: { focus?: MealAnalysisFocus |
         />
       </View>
       <MealStatsDetails rangeKey={rangeKey} />
-      <MealNutritionAdvice days={nutritionDays} />
+      <MealNutritionAdvice days={nutritionDays} onOpenRecommend={onOpenRecommend} />
     </ScrollView>
   );
 };
