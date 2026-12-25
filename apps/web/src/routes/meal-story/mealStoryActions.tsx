@@ -14,12 +14,16 @@ export const RecordRecipeButton = ({
   story,
   primary = true,
   returnTo,
+  swap,
 }: {
   story: MealStoryType;
   primary?: boolean;
   /** 로그인 뒤 돌아올 주소 — 없으면 지금 주소(영상은 주소의 장면이 따라가지 않아 마무리 장면 주소를 넘긴다). */
   returnTo?: string;
+  /** 냉장고 바꿔 보기에서 고른 조합 — 재료를 바꿨으면 그 조합의 값·이름으로 기록한다. */
+  swap?: string;
 }) => {
+  const swapped = !!swap && !/^0+$/.test(swap);
   const token = useAuthStore((s) => s.token);
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,7 +35,7 @@ export const RecordRecipeButton = ({
       navigate(`/login?next=${encodeURIComponent(returnTo ?? `${location.pathname}${location.search}`)}`);
       return;
     }
-    food.mutate(story.slug, {
+    food.mutate(swapped ? { slug: story.slug, swap } : story.slug, {
       onSuccess: (f) => {
         prepareMealEntry({
           quick: {
@@ -63,7 +67,13 @@ export const RecordRecipeButton = ({
       disabled={food.isPending}
     >
       {food.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <NotebookPen className="size-4" aria-hidden />}
-      {token ? '이 레시피로 기록' : '로그인하고 이 레시피로 기록'}
+      {swapped
+        ? token
+          ? '고른 대로 기록'
+          : '로그인하고 고른 대로 기록'
+        : token
+          ? '이 레시피로 기록'
+          : '로그인하고 이 레시피로 기록'}
     </button>
   );
 };

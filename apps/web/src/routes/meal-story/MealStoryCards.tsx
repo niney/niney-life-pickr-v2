@@ -35,7 +35,7 @@ export const MealStoryCards = ({
               {flag ? <p className="msl-flag">{flag}</p> : null}
               <p className="msl-kicker">
                 {/* 바다는 장면을 넘기는 이야기가 아니라 내려가 보는 이야기다 — 장면 수가 뜻이 없다. */}
-                {mealStoryCardLabel(s)} · {s.look === 'sea' ? '내려가 보는 이야기' : `${s.sceneCount}장면`}
+                {mealStoryCardLabel(s)} · {s.look === 'sea' ? '내려가 보는 이야기' : s.look === 'fridge' ? '재료를 바꿔 보는 이야기' : `${s.sceneCount}장면`}
                 {s.status === 'draft' ? ' · 초안' : ''}
               </p>
               <h2 className="msl-title">{s.title}</h2>

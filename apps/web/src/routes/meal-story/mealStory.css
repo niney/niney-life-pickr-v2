@@ -346,6 +346,21 @@
   .mss-outro { justify-content: center; }
   .mss-outro-title { font-size: 2.1rem; line-height: 1.15; font-weight: 800; letter-spacing: -0.04em; text-wrap: balance; }
   .mss-outro-text { font-size: 1rem; line-height: 1.55; color: var(--muted-foreground); }
+  /* 바꿔 보기(글로 보기) — 재료마다 대신 넣을 것과 한 그릇의 차이(좋아지는 쪽은 초록, 나빠지는 쪽은 주황) */
+  .mss-swap-base { margin-top: 0.6rem; font-size: 0.9rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .mss-swap-base b { font-weight: 800; }
+  .mss-swap-slot { padding: 0.55rem 0; border-bottom: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent); }
+  .mss-swap-missing { font-size: 0.82rem; font-weight: 800; color: var(--muted-foreground); }
+  .mss-swap-opt { display: flex; flex-direction: column; gap: 0.1rem; margin-top: 0.35rem; }
+  .mss-swap-diff { display: flex; flex-wrap: wrap; gap: 0.1rem 0.55rem; font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .mss-swap-diff [data-tone='good'] { color: #11624f; }
+  .mss-swap-diff [data-tone='bad'] { color: #c4511a; }
+  .mss-swap-diff [data-tone='same'] { color: var(--muted-foreground); }
+  html.dark .mss-swap-diff [data-tone='good'] { color: #5fc7a8; }
+  html.dark .mss-swap-diff [data-tone='bad'] { color: #ff9d6e; }
+  .mss-swap-courses { margin-top: 0.75rem; font-size: 0.86rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  .mss-swap-courses li { margin-top: 0.25rem; }
+  .mss-swap-courses b { font-weight: 800; }
   .mss-actions { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; }
   .mss-btn {
     display: flex;

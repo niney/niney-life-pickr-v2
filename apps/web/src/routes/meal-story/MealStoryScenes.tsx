@@ -7,8 +7,9 @@ import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
 import { AmountText, EquivalentText, FigureValue, PlainAmount } from './MealStoryFigure';
 import { boardSays, boardScaleText, diveSays, diveSwapText, fractionText, journeySays, spreadTopText } from './motion/layout';
 import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
+import { SWAP_KEYS, SWAP_LABEL, baseKey, keyWith, swapDiff, swapDiffText, swapTone, swapValueText } from './motion/fridge/fridgeLayout';
 
-// 장면 틀 13종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 칸 채우기 · 깊이 내려가기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
+// 장면 틀 14종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 칸 채우기 · 깊이 내려가기 · 바꿔 보기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
 // 그린다(숫자는 서버 계산). 떠오르는 차례는 --i(.msp-rise), 막대·숫자는 mealStory.css 의 애니메이션.
 
 type Scene<T extends MealStorySceneType['type']> = Extract<MealStorySceneType, { type: T }>;
@@ -458,6 +459,82 @@ const Dive = ({ scene }: { scene: Scene<'dive'> }) => {
   );
 };
 
+/**
+ * 바꿔 보기(글로 보기) — 레시피 그대로의 한 그릇, 재료 하나씩 바꿨을 때의 차이, 이름 붙인 조합. 누르며 고르는 것은 냉장고로 보기에서.
+ * 값은 서버가 조합마다 낸 것이고 차이는 두 조합의 값을 뺀 것이다.
+ */
+const Swap = ({ scene }: { scene: Scene<'swap'> }) => {
+  const base = scene.combos[baseKey(scene)];
+  const totals = (key: string) => {
+    const t = scene.combos[key];
+    return t ? SWAP_KEYS.map((k) => `${k === 'kcal' ? '' : `${SWAP_LABEL[k]} `}${swapValueText(t, k)}`).join(' · ') : '';
+  };
+  return (
+    <div className="mss mss-swap">
+      <h2 className="mss-title msp-rise">{scene.title}</h2>
+      {scene.basis ? (
+        <p className="mss-sub msp-rise" style={order(1)}>
+          {scene.basis}
+        </p>
+      ) : null}
+      {base ? (
+        <p className="mss-swap-base msp-rise" style={order(2)}>
+          <b>레시피 그대로</b> {totals(baseKey(scene))}
+        </p>
+      ) : null}
+      <ul className="mss-rows">
+        {scene.slots.map((sl, i) => (
+          <li key={i} className="mss-swap-slot msp-rise" style={order(i + 3)}>
+            <p className="mss-swap-missing">{sl.missing}</p>
+            <ul>
+              {sl.options.slice(1).map((o, k) => {
+                const t = scene.combos[keyWith(baseKey(scene), i, k + 1)];
+                return (
+                  <li key={k} className="mss-swap-opt">
+                    <span className="mss-row-label">
+                      {o.label}
+                      {o.amount ? <span className="mss-row-note"> {o.amount}</span> : null}
+                    </span>
+                    <span className="mss-swap-diff">
+                      {base && t
+                        ? SWAP_KEYS.map((key) => {
+                            const d = swapDiff(base, t, key);
+                            return (
+                              <span key={key} data-tone={swapTone(key, d)}>
+                                {swapDiffText(key, d)}
+                              </span>
+                            );
+                          })
+                        : null}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      {scene.courses.some((c) => c.pick !== baseKey(scene)) ? (
+        <div className="mss-swap-courses msp-rise" style={order(scene.slots.length + 3)}>
+          <p className="mss-swap-missing">이름 붙인 조합</p>
+          <ul>
+            {scene.courses
+              .filter((c) => c.pick !== baseKey(scene))
+              .map((c) => (
+                <li key={c.pick}>
+                  <b>{c.name}</b> {totals(c.pick)}
+                  {c.say ? <span className="mss-row-note"> — {c.say}</span> : null}
+                </li>
+              ))}
+          </ul>
+        </div>
+      ) : null}
+      {scene.note ? <p className="mss-note">{scene.note}</p> : null}
+      <p className="mss-note">재료를 눌러 바꿔 보려면 위의 ‘냉장고로 보기’를 눌러 주세요.</p>
+    </div>
+  );
+};
+
 const List = ({ scene }: { scene: Scene<'list'> }) => (
   <div className="mss mss-list-scene">
     <h2 className="mss-title msp-rise">{scene.title}</h2>
@@ -614,6 +691,8 @@ export const MealStorySceneView = ({ scene, story }: { scene: MealStorySceneType
       return <Board scene={scene} />;
     case 'dive':
       return <Dive scene={scene} />;
+    case 'swap':
+      return <Swap scene={scene} />;
     case 'list':
       return <List scene={scene} />;
     case 'ingredients':

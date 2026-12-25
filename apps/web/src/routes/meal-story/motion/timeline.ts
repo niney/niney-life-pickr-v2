@@ -178,6 +178,28 @@ export const diveLineup = (scene: Extract<MealStorySceneType, { type: 'dive' }>)
   };
 };
 
+/**
+ * 바꿔 보기를 줄 세우기로 옮긴 것 — 레시피 그대로와 이름 붙인 조합의 한 그릇 열량. 냉장고 화면이 따로 있어 웹에서는 쓰지 않고, 이
+ * 원고를 영상 도구로 그릴 때의 대신이다.
+ */
+export const swapLineup = (scene: Extract<MealStorySceneType, { type: 'swap' }>): Extract<MealStorySceneType, { type: 'lineup' }> => {
+  const base = '0'.repeat(scene.slots.length);
+  const picks = [{ name: '레시피 그대로', pick: base }, ...scene.courses.filter((c) => c.pick !== base)].slice(0, 7);
+  return {
+    type: 'lineup',
+    title: scene.title,
+    basis: scene.basis,
+    rows: picks.map((c) => ({
+      label: c.name,
+      sub: null,
+      figure: { value: scene.combos[c.pick]?.kcal ?? null, unit: 'kcal', basis: null, detail: null, sources: [], my: null, equivalent: null },
+      icon: null,
+      highlight: c.pick === base,
+    })),
+    note: null,
+  };
+};
+
 /** 장면 길이(실제 프레임, 30fps). */
 export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): number => {
   switch (scene.type) {
@@ -223,6 +245,11 @@ export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): num
     case 'dive': {
       // 깊이 내려가기는 영상이 아니다(스크롤해 내려가는 화면) — 혹시 영상으로 그리게 되면 줄 세우기로 대신한다(StoryVideo).
       const t = lineupTiming(diveLineup(scene).rows.length);
+      return chapterLength(t.end, t.noteAt + 18, readFrames(scene.basis));
+    }
+    case 'swap': {
+      // 바꿔 보기는 영상이 아니다(냉장고 화면) — 혹시 영상으로 그리게 되면 줄 세우기로 대신한다(StoryVideo).
+      const t = lineupTiming(swapLineup(scene).rows.length);
       return chapterLength(t.end, t.noteAt + 18, readFrames(scene.basis));
     }
     case 'list': {
