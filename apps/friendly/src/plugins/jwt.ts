@@ -2,6 +2,14 @@ import fp from 'fastify-plugin';
 import jwt from '@fastify/jwt';
 import { env } from '../config/env.js';
 
+// 401·403 문구는 화면(웹 ErrorBanner·토스트, 앱 Alert)에 그대로 뜬다 — 한국어로 쓴다(2026-12-27, 예전엔 'Invalid or missing token'·
+// 'Session expired'·'Admin role required'). 웹·앱은 문구가 아니라 상태 코드(401·403)로 가른다. 외부 API 안내(docs/api/README.md)도 이 문구를 적는다.
+// 토큰이 없거나 위조·만료(JWT exp)됐다.
+const LOGIN_REQUIRED = '로그인이 필요해요';
+// 서명은 맞는데 그 뒤 무효가 됐다 — 로그아웃(모든 기기) 등으로 tokenVersion 이 바뀌었거나 계정이 없어졌다.
+const SESSION_EXPIRED = '로그인이 만료됐어요. 다시 로그인해 주세요';
+const ADMIN_ONLY = '관리자만 쓸 수 있어요';
+
 export default fp(async (app) => {
   await app.register(jwt, {
     secret: env.JWT_SECRET,
@@ -12,7 +20,7 @@ export default fp(async (app) => {
     try {
       await request.jwtVerify();
     } catch {
-      return reply.unauthorized('Invalid or missing token');
+      return reply.unauthorized(LOGIN_REQUIRED);
     }
     // 발급 후 무효화(로그아웃·비밀번호 변경)와 권한 변경을 반영 — 현재 tokenVersion·
     // role 을 DB 에서 확인한다. 인증 요청 볼륨은 낮고(공개 고volume 라우트는 무인증)
@@ -22,7 +30,7 @@ export default fp(async (app) => {
       select: { tokenVersion: true, role: true },
     });
     if (!fresh || fresh.tokenVersion !== (request.user.tv ?? 0)) {
-      return reply.unauthorized('Session expired');
+      return reply.unauthorized(SESSION_EXPIRED);
     }
     // requireAdmin 이 최신 role 을 보게 갱신(강등/승격 즉시 반영 — JWT role 클레임은 참고용).
     request.user.role = fresh.role;
@@ -47,7 +55,7 @@ export default fp(async (app) => {
 
   app.decorate('requireAdmin', async (request, reply) => {
     if (request.user?.role !== 'ADMIN') {
-      return reply.forbidden('Admin role required');
+      return reply.forbidden(ADMIN_ONLY);
     }
   });
 

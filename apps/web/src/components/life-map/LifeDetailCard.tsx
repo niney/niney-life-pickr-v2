@@ -1,5 +1,6 @@
 import { ArrowLeft, Crosshair, ExternalLink, Phone } from 'lucide-react';
 import type { LifeMapItemType } from '@repo/api-contract';
+import { useLifeMapStatus } from '@repo/shared';
 import {
   LIFE_CCTV_GROUP_COLOR,
   LIFE_HOSPITAL_COLOR,
@@ -21,6 +22,9 @@ import { openLabel } from './lifeMapFormat';
 // 병의원(종별·주소·연락처·홈페이지·개설일·의사수)·생활편의(상호·지점·업종·소분류·표준산업분류·주소·건물·층).
 // 패널의 주변 목록 자리를 대신 차지하고
 // '← 목록' 으로 돌아간다.
+// 기준일 — 화장실·CCTV 는 항목마다 원본의 데이터기준일자가 있다. 병의원·생활편의는 항목에 없어 레이어 기준일(/life-map/status —
+// 푸터 "병의원 N곳(기준 …)"과 같은 조회·캐시라 요청이 늘지 않는다)을 같은 모양의 줄로 보이고, 모르면(미적재·조회 전·실패) 줄을
+// 뺀다(2026-12-27).
 
 interface Props {
   item: LifeMapItemType;
@@ -32,6 +36,7 @@ interface Props {
 
 export const LifeDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
   const hasCoords = item.lat !== null && item.lng !== null;
+  const layerBaseDate = useLifeMapStatus().data?.layers.find((l) => l.layer === item.layer)?.baseDate ?? null;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="life-detail">
       <div className="flex items-center gap-1 border-b px-2 py-1.5">
@@ -48,9 +53,9 @@ export const LifeDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
         {item.layer === 'toilet' ? (
           <ToiletDetail item={item} distM={distM} />
         ) : item.layer === 'hospital' ? (
-          <HospitalDetail item={item} distM={distM} />
+          <HospitalDetail item={item} distM={distM} baseDate={layerBaseDate} />
         ) : item.layer === 'store' ? (
-          <StoreDetail item={item} distM={distM} />
+          <StoreDetail item={item} distM={distM} baseDate={layerBaseDate} />
         ) : (
           <CctvDetail item={item} distM={distM} />
         )}
@@ -147,7 +152,16 @@ const ToiletDetail = ({ item, distM }: { item: Extract<LifeMapItemType, { layer:
   );
 };
 
-const HospitalDetail = ({ item, distM }: { item: Extract<LifeMapItemType, { layer: 'hospital' }>; distM: number | null }) => (
+// baseDate — 레이어 기준일(항목에는 없다). null 이면 줄을 뺀다.
+const HospitalDetail = ({
+  item,
+  distM,
+  baseDate,
+}: {
+  item: Extract<LifeMapItemType, { layer: 'hospital' }>;
+  distM: number | null;
+  baseDate: string | null;
+}) => (
   <>
     <div className="flex items-start gap-2">
       <span aria-hidden className="mt-1.5 size-3 shrink-0 rounded-full" style={{ backgroundColor: LIFE_HOSPITAL_COLOR }} />
@@ -185,6 +199,7 @@ const HospitalDetail = ({ item, distM }: { item: Extract<LifeMapItemType, { laye
       )}
       <Row label="개설일">{item.openedDate ?? '-'}</Row>
       <Row label="총의사수">{item.doctorCount !== null ? `${item.doctorCount}명` : '-'}</Row>
+      {baseDate && <Row label="기준일">{baseDate}</Row>}
     </dl>
     <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
       출처: 건강보험심사평가원 병원정보서비스(요양기관 신고 기준 — 실제 운영·진료시간과 다를 수 있습니다).
@@ -197,7 +212,15 @@ const HospitalDetail = ({ item, distM }: { item: Extract<LifeMapItemType, { laye
   </>
 );
 
-const StoreDetail = ({ item, distM }: { item: Extract<LifeMapItemType, { layer: 'store' }>; distM: number | null }) => (
+const StoreDetail = ({
+  item,
+  distM,
+  baseDate,
+}: {
+  item: Extract<LifeMapItemType, { layer: 'store' }>;
+  distM: number | null;
+  baseDate: string | null;
+}) => (
   <>
     <div className="flex items-start gap-2">
       <span aria-hidden className="mt-1.5 size-3 shrink-0 rounded-full" style={{ backgroundColor: LIFE_STORE_COLOR }} />
@@ -233,6 +256,7 @@ const StoreDetail = ({ item, distM }: { item: Extract<LifeMapItemType, { layer: 
       <Row label="업소번호">
         <span className="font-mono text-xs">{item.id}</span>
       </Row>
+      {baseDate && <Row label="기준일">{baseDate}</Row>}
     </dl>
     <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
       출처: 소상공인시장진흥공단 상가(상권)정보(분기 갱신, 사업자 등록 기준 — 상호가 간판과 다르거나 폐업 반영이 늦을 수 있습니다).

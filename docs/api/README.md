@@ -48,7 +48,8 @@ endpoints.md 의 **인증** 열은 세 가지다.
 
 - 토큰은 JWT 이고 기본 **7일** 뒤 만료된다(`JWT_EXPIRES_IN`). 갱신(refresh) API 는 없어서, 만료되면 다시 로그인해야 한다.
 - 로그아웃 `POST /api/v1/auth/logout` → 204. 그 사용자의 **모든 기기 토큰**을 무효화한다(`tokenVersion` 증가).
-- 401 메시지: 토큰이 없거나 위조·만료되면 `Invalid or missing token`, 로그아웃 등으로 무효화된 뒤면 `Session expired`.
+- 401 메시지: 토큰이 없거나 위조·만료되면 `로그인이 필요해요`, 로그아웃 등으로 무효화된 뒤면 `로그인이 만료됐어요. 다시 로그인해 주세요`(2026-12-27 전엔 영어 `Invalid or missing token`·`Session expired`). 분기는 문구가 아니라 상태 코드로 한다. 관리자 전용 API 의 403 은 `관리자만 쓸 수 있어요`.
+- 가입·로그인의 입력 오류(400)·자격 증명 오류(401)·중복(409) message 는 화면에 그대로 띄울 수 있는 한국어 한 문장이다(예: `비밀번호는 8자 이상이어야 해요`, `이메일 또는 비밀번호가 맞지 않아요`, `이미 가입된 이메일이에요`).
 - 웹(ninelife.kr)의 로그인 토큰은 origin 별 `localStorage` 에 있어서 다른 프로젝트와 공유되지 않는다. 다른 프로젝트는 같은 계정으로 따로 로그인한다.
 - 로그인 필요 API 는 전부 **본인 데이터만** 다룬다. 남의 리소스에 접근하면 403(정산·단골·임시저장·투표 마감 등)이나 404 가 난다.
 
@@ -60,8 +61,8 @@ endpoints.md 의 **인증** 열은 세 가지다.
 
 | 상태 | 언제 | message 예 |
 |---|---|---|
-| 400 | 입력 검증 실패(zod). 라우트 스키마 검증은 message 에 위치/필드가 들어가고, 서비스 내부 검증은 `Validation failed` + `details`(필드별 메시지)가 온다. 날씨 중기 구역·지점 화이트리스트 거절도 400 | `querystring/lat Expected number, received nan` |
-| 401 | 토큰 없음·무효 | `Invalid or missing token` |
+| 400 | 입력 검증 실패(zod). 라우트 스키마 검증은 message 에 위치/필드가 들어가고(가입·로그인만 예외 — 위치 없이 한국어 문구 하나), 서비스 내부 검증은 `Validation failed` + `details`(필드별 메시지)가 온다. 날씨 중기 구역·지점 화이트리스트 거절도 400 | `querystring/lat Expected number, received nan` |
+| 401 | 토큰 없음·무효 | `로그인이 필요해요` |
 | 403 | 남의 리소스 | |
 | 404 | 없는 리소스·경로 | `Route GET:/api/v1/nope not found` |
 | 409 | 중복·상한 초과·마감 후 제출 | |

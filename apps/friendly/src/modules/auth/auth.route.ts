@@ -7,15 +7,18 @@ import {
   Routes,
   UserSchema,
 } from '@repo/api-contract';
+import { schemaMessageOnly } from '../../plugins/error-handler.js';
 import { RATE } from '../../plugins/rate-limit.js';
 import { AuthService } from './auth.service.js';
 
+// 가입·로그인의 입력 검증 실패(400)는 스키마(@repo/api-contract auth)에 적은 한국어 문구 하나만 — 화면에 그대로 뜬다(2026-12-27).
 const authRoutes: FastifyPluginAsync = async (app) => {
   const service = new AuthService(app.prisma);
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.post(Routes.Auth.register, {
     config: { rateLimit: RATE.authRegister },
+    schemaErrorFormatter: schemaMessageOnly,
     schema: {
       tags: ['auth'],
       summary: '이메일 회원가입 — JWT 와 사용자 정보 반환(중복 이메일 409)',
@@ -36,6 +39,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
 
   typed.post(Routes.Auth.login, {
     config: { rateLimit: RATE.authLogin },
+    schemaErrorFormatter: schemaMessageOnly,
     schema: {
       tags: ['auth'],
       summary: '이메일·비밀번호 로그인 — JWT 와 사용자 정보 반환',

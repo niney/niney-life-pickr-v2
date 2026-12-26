@@ -61,5 +61,90 @@ describe('auth routes', () => {
         message: '계정을 찾을 수 없어요',
       });
     });
+
+    // 입력 검증(400) — 스키마(@repo/api-contract auth)에 적은 문구 하나만, 위치('body/password')·영어 원문 없이(2026-12-27, 예전엔
+    // 'body/password String must contain at least 8 character(s)' 가 화면에 그대로 떴다).
+    const badRequest = (message: string) => ({ statusCode: 400, error: 'Bad Request', message });
+    const post = (url: string, payload?: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url, ...(payload ? { payload } : {}) });
+
+    it('가입 — 비밀번호가 8자보다 짧거나 100자를 넘으면 400, 그 규칙의 문구', async () => {
+      const email = `pw-${randomUUID()}@test.local`;
+      const short = await register(email, 'short12');
+      expect(short.statusCode).toBe(400);
+      expect(short.json()).toEqual(badRequest('비밀번호는 8자 이상이어야 해요'));
+      expect((await register(email, 'a'.repeat(101))).json()).toEqual(badRequest('비밀번호는 100자까지만 쓸 수 있어요'));
+      // 막혔으니 가입되지 않았다 — 같은 이메일로 바르게 가입하면 된다.
+      expect((await register(email, 'password123')).statusCode).toBe(201);
+    });
+
+    it('이메일 형식이 틀리면 가입·로그인 모두 400 — 빈 칸도 같은 문구', async () => {
+      expect((await register('not-an-email')).json()).toEqual(badRequest('이메일 주소를 확인해 주세요'));
+      expect((await login('not-an-email', 'password123')).json()).toEqual(badRequest('이메일 주소를 확인해 주세요'));
+      expect((await login('', 'password123')).json()).toEqual(badRequest('이메일 주소를 확인해 주세요'));
+    });
+
+    it('로그인 — 비밀번호가 비었으면 400 비밀번호를 입력해 주세요', async () => {
+      const res = await login(`empty-${randomUUID()}@test.local`, '');
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual(badRequest('비밀번호를 입력해 주세요'));
+    });
+
+    it('여러 칸이 틀렸으면 첫 문구 하나만 — 이메일부터', async () => {
+      expect((await register('x', '1')).json()).toEqual(badRequest('이메일 주소를 확인해 주세요'));
+    });
+
+    it('칸이 빠졌거나 본문이 없어도 한국어 — 화면에서는 나지 않는 요청', async () => {
+      expect((await post('/api/v1/auth/register', {})).json()).toEqual(badRequest('이메일 주소를 입력해 주세요'));
+      expect((await post('/api/v1/auth/login', { email: 'a@test.local' })).json()).toEqual(badRequest('비밀번호를 입력해 주세요'));
+      expect((await post('/api/v1/auth/login', { email: 'a@test.local', password: 1234 })).json()).toEqual(
+        badRequest('비밀번호를 입력해 주세요'),
+      );
+      expect((await post('/api/v1/auth/register')).json()).toEqual(badRequest('이메일과 비밀번호를 입력해 주세요'));
+    });
+  });
+
+  // 로그인 확인(plugins/jwt) 문구 — 화면(웹 ErrorBanner·토스트, 앱 Alert)에 그대로 뜬다. 한국어(2026-12-27, 예전엔 'Invalid or missing
+  // token'·'Session expired'·'Admin role required'). 웹·앱은 문구가 아니라 상태 코드로 가른다.
+  describe('로그인 확인 문구', () => {
+    const me = (token?: string) =>
+      app.inject({ method: 'GET', url: '/api/v1/auth/me', ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}) });
+    const signUp = async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: { email: `jwt-${randomUUID()}@test.local`, password: 'password123' },
+      });
+      return res.json<{ token: string }>().token;
+    };
+
+    it('토큰이 없거나 위조면 401 로그인이 필요해요', async () => {
+      for (const res of [await me(), await me('not-a-jwt')]) {
+        expect(res.statusCode).toBe(401);
+        expect(res.json()).toEqual({ statusCode: 401, error: 'UnauthorizedError', message: '로그인이 필요해요' });
+      }
+    });
+
+    it('로그아웃한 뒤의 토큰은 401 로그인이 만료됐어요. 다시 로그인해 주세요', async () => {
+      const token = await signUp();
+      expect((await me(token)).statusCode).toBe(200);
+      const logout = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: { authorization: `Bearer ${token}` } });
+      expect(logout.statusCode).toBe(204);
+
+      const res = await me(token);
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({
+        statusCode: 401,
+        error: 'UnauthorizedError',
+        message: '로그인이 만료됐어요. 다시 로그인해 주세요',
+      });
+    });
+
+    it('회원 토큰으로 어드민 API 는 403 관리자만 쓸 수 있어요', async () => {
+      const token = await signUp();
+      const res = await app.inject({ method: 'GET', url: '/api/v1/admin/users', headers: { authorization: `Bearer ${token}` } });
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ statusCode: 403, error: 'ForbiddenError', message: '관리자만 쓸 수 있어요' });
+    });
   });
 });

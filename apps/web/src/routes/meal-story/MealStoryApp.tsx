@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
+import { LoginRedirect } from '~/components/LoginRedirect';
 import { useMealFont } from '../meal/mealFont';
 import '../meal/mealTheme.css';
 import './mealStory.css';
@@ -14,7 +15,11 @@ import { MealStoryRecipe } from './MealStoryRecipe';
 //     사이드 메뉴가 그대로 남고(식단을 떠나지 않는다) 재생기는 본문 자리에, 휴대폰은 화면 가득(2026-11-10: 건강식단을 별도
 //     메뉴·별도 화면으로 두지 않는다).
 
-/** 로그인 전(/meal/* 아래 — MealEntry 가 /meal/stories… 일 때만 부른다). */
+/**
+ * 로그인 전(/meal/* 아래 — MealEntry 가 /meal/stories… 일 때만 부른다). 세 화면 밖 주소는 식단 들머리와 같이 로그인으로 — 로그인 뒤
+ * 그 주소로 돌아오게 ?next= 와 받았던 router state 를 싣는다(components/LoginRedirect, 2026-12-27). 이야기의 [로그인하고 …] 단추는
+ * 가드가 아니라 저마다 ?next= 를 붙여 보낸다(useGoLogin·MealStoryFigure·MealStoryList — 이 규칙과 상관없이 그대로).
+ */
 export default function MealStoryApp() {
   useMealFont();
   return (
@@ -23,7 +28,7 @@ export default function MealStoryApp() {
         <Route path="stories" element={<MealStoryList />} />
         <Route path="stories/:slug" element={<MealStoryPlayer />} />
         <Route path="stories/:slug/recipe" element={<MealStoryRecipe />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route path="*" element={<LoginRedirect />} />
       </Routes>
     </div>
   );
