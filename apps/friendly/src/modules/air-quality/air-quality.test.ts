@@ -538,6 +538,54 @@ describe('AirQualityService — 캐시·stale·쿼터·폴백', () => {
     expect(adapter.getSidoRealtime).toHaveBeenCalledTimes(2);
   });
 
+  it('만료 뒤 업스트림이 늦으면 받아둔 값을 먼저(합류 요청도), 뒤에서 끝난 새 값은 다음 요청이 추가 호출 없이 받는다', async () => {
+    let release: (() => void) | undefined;
+    const adapter = {
+      getSidoRealtime: vi
+        .fn()
+        .mockResolvedValueOnce(sidoAll())
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              release = () => resolve(sidoAll());
+            }),
+        ),
+    };
+    let nowMs = T0.getTime();
+    const svc = new AirQualityService({ serviceKey: 'k', adapter, now: () => new Date(nowMs), staleWaitMs: 20 });
+    const first = await svc.getSidoRealtime('서울');
+
+    nowMs += 21 * 60_000; // 12:21 — 만료(12:20) 직후, 업스트림은 멈춰 있다
+    const late = await svc.getSidoRealtime('서울');
+    expect(late.stale).toBe(false); // 수명(20분) 안에서 늦은 것 — '응답이 없어 저장본' 안내 대상이 아니다
+    expect(late.fetchedAt).toBe(first.fetchedAt);
+    expect(late.items).toHaveLength(3);
+    const joined = await svc.getSidoRealtime('서울'); // 진행 중인 새로 받기에 합류한 요청
+    expect(joined.fetchedAt).toBe(first.fetchedAt);
+    expect(adapter.getSidoRealtime).toHaveBeenCalledTimes(2);
+
+    release!();
+    await vi.waitFor(async () => {
+      expect((await svc.getSidoRealtime('서울')).fetchedAt).not.toBe(first.fetchedAt);
+    });
+    expect(adapter.getSidoRealtime).toHaveBeenCalledTimes(2);
+  });
+
+  it('받아둔 값이 수명의 두 배보다 오래됐으면 늦을 때 stale:true, 받아둔 값이 없으면 끝까지 기다린다', async () => {
+    const slow = () => new Promise((resolve) => setTimeout(() => resolve(sidoAll()), 60));
+    const adapter = { getSidoRealtime: vi.fn().mockResolvedValueOnce(sidoAll()).mockImplementation(slow) };
+    let nowMs = T0.getTime();
+    const svc = new AirQualityService({ serviceKey: 'k', adapter, now: () => new Date(nowMs), staleWaitMs: 10 });
+    await svc.getSidoRealtime('서울');
+    nowMs += 2 * 60 * 60_000; // 14:00 — 12:20 만료 뒤 1시간 40분(수명 20분의 두 배를 넘음), stale 상한(3시간) 안
+    expect((await svc.getSidoRealtime('서울')).stale).toBe(true);
+
+    const cold = new AirQualityService({ serviceKey: 'k', adapter: { getSidoRealtime: vi.fn(slow) }, now: () => T0, staleWaitMs: 10 });
+    const r = await cold.getSidoRealtime('서울');
+    expect(r.stale).toBe(false);
+    expect(r.items).toHaveLength(3);
+  });
+
   it('업스트림 실패 시 stale 상한 내 last-known 을 stale:true 로, 쿨다운 중엔 업스트림 0콜, 상한 초과면 throw', async () => {
     const adapter = {
       getSidoRealtime: vi

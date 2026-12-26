@@ -38,7 +38,7 @@ import {
 } from '@repo/utils';
 import { LRUCache } from 'lru-cache';
 import { intOrNull, numOrNull } from '../../lib/narrow.js';
-import { DailyQuota, UpstreamCooldown, retryAfterSec } from '../../lib/upstream-guard.js';
+import { DailyQuota, UpstreamCooldown, preferLastKnown, retryAfterSec } from '../../lib/upstream-guard.js';
 import {
   KmaApiAuthError,
   KmaApiError,
@@ -132,6 +132,8 @@ export interface WeatherServiceDeps {
     getMidSeaFcst?: typeof getMidSeaFcst;
   };
   now?: () => Date;
+  // 테스트 주입용 — 받아둔 값이 있을 때 새로 받기를 기다리는 상한(기본 UPSTREAM_STALE_WAIT_MS).
+  staleWaitMs?: number;
   // 테스트 주입용 — 모든 버킷에 같은 한도(dailyLimits 가 버킷별로 우선).
   dailyLimit?: number;
   dailyLimits?: Partial<Record<WeatherQuotaBucket, number>>;
@@ -450,7 +452,8 @@ export class WeatherService {
   }
 
   // 키 1개 — TTL 내 히트 / in-flight 합류 / 실패·쿨다운 시 staleMaxMs 내 last-known 을 stale 로(없으면 에러,
-  // 쿨다운은 503). TTL 은 로더가 결과와 함께 정한다(다음 발표 시각까지, 폴백이면 짧게).
+  // 쿨다운은 503). TTL 은 로더가 결과와 함께 정한다(다음 발표 시각까지, 폴백이면 짧게). 새로 받기가 늦으면
+  // last-known 을 먼저 준다(preferLastKnown — 새로 받기는 뒤에서 끝나 캐시를 채운다).
   private cached<T>(
     key: string,
     upstream: WeatherUpstream,
@@ -463,8 +466,10 @@ export class WeatherService {
     if (hit && nowMs <= hit.expiresAt) {
       return Promise.resolve({ data: hit.data as T, fetchedAt: hit.fetchedAt, stale: false });
     }
+    const lastKnown = hit && nowMs - hit.fetchedAt.getTime() <= hit.staleMaxMs ? (hit as CacheEntry & { data: T }) : null;
+    const waitMs = this.deps.staleWaitMs;
     const existing = this.inflight.get(key) as Promise<Cached<T>> | undefined;
-    if (existing) return existing;
+    if (existing) return preferLastKnown(existing, lastKnown, nowMs, waitMs);
     sweepStale(this.cache, nowMs);
 
     // 실패 쿨다운 — 업스트림·쿼터 없이 last-known 이나 503(E-V2).
@@ -486,7 +491,7 @@ export class WeatherService {
       this.inflight.delete(key);
     });
     this.inflight.set(key, task as Promise<Cached<unknown>>);
-    return task;
+    return preferLastKnown(task, lastKnown, nowMs, waitMs);
   }
 
   private async loadInto<T>(

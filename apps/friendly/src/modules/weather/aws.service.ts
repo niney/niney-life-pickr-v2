@@ -1,6 +1,6 @@
 import type { WeatherAwsItemType, WeatherAwsResultType } from '@repo/api-contract';
 import { haversineM } from '@repo/utils';
-import { UpstreamCooldown, retryAfterSec } from '../../lib/upstream-guard.js';
+import { UpstreamCooldown, preferLastKnown, retryAfterSec } from '../../lib/upstream-guard.js';
 import {
   KmaApiHubAuthError,
   KmaApiHubError,
@@ -49,6 +49,8 @@ export interface AwsServiceDeps {
     getAwsMinute?: typeof getAwsMinute;
   };
   now?: () => Date;
+  // 테스트 주입용 — 받아둔 값이 있을 때 새로 받기를 기다리는 상한(기본 UPSTREAM_STALE_WAIT_MS).
+  staleWaitMs?: number;
 }
 
 interface CacheEntry<T> {
@@ -115,7 +117,7 @@ export class AwsService {
   }
 
   // 단일 키 캐시 — TTL 히트 / in-flight 합류 / 실패 시 stale 폴백. 두 자료가 각자 1개 키라
-  // Map 없이 엔트리 하나씩.
+  // Map 없이 엔트리 하나씩. 새로 받기가 늦으면 last-known 을 먼저 준다(preferLastKnown).
   private async cachedOne<T>(
     slot: 'stations' | 'minute',
     ttlMs: number,
@@ -126,9 +128,9 @@ export class AwsService {
     const nowMs = now.getTime();
     const entry = (slot === 'stations' ? this.stationsCache : this.minuteCache) as CacheEntry<T> | null;
     if (entry && nowMs <= entry.expiresAt) return { data: entry.data, fetchedAt: entry.fetchedAt, stale: false };
-    const inflight = (slot === 'stations' ? this.inflightStations : this.inflightMinute) as Promise<Cached<T>> | null;
-    if (inflight) return inflight;
     const lastKnown = entry && nowMs - entry.fetchedAt.getTime() <= entry.staleMaxMs ? entry : null;
+    const inflight = (slot === 'stations' ? this.inflightStations : this.inflightMinute) as Promise<Cached<T>> | null;
+    if (inflight) return preferLastKnown(inflight, lastKnown, nowMs, this.deps.staleWaitMs);
     // 실패 쿨다운 — 업스트림 없이 last-known 이나 503.
     const blockedUntil = this.cooldown.blockedUntil('apihub', slot, nowMs);
     if (blockedUntil !== null) {
@@ -160,7 +162,7 @@ export class AwsService {
     })();
     if (slot === 'stations') this.inflightStations = task as Promise<Cached<AwsStation[]>>;
     else this.inflightMinute = task as Promise<Cached<{ tm: string | null; byStn: Map<string, RawAwsMinuteRow> }>>;
-    return task;
+    return preferLastKnown(task, lastKnown, nowMs, this.deps.staleWaitMs);
   }
 
   private loadStations(): Promise<Cached<AwsStation[]>> {

@@ -21,6 +21,51 @@ export const UPSTREAM_REQUEST_BUDGET_MS = 8_000;
 // 재시도를 걸 최소 남은 시간 — 이보다 적게 남았으면 재시도해도 끝까지 받기 어렵다.
 export const UPSTREAM_MIN_RETRY_WINDOW_MS = 2_000;
 
+// ── 늦는 새로 받기 ──────────────────────────────────────────────────────────
+// 캐시가 만료된 뒤 첫 요청(과 거기 합류한 요청)은 새로 받기를 기다린다. 받아둔 값(last-known)이 있으면 이 시간까지만
+// 기다리고, 늦으면 받아둔 값을 먼저 준다 — 새로 받기는 끊지 않고 뒤에서 끝나 캐시를 채운다. 운영(2026-12-17~26)에서
+// /air/stations/nearby 202건 중 19건이 예산(8초)을 다 기다렸고, 72건이 0.5초를 넘었다(만료 뒤 첫 요청). 받아둔 값이
+// 없으면(재시작 직후) 예산까지 기다린다.
+export const UPSTREAM_STALE_WAIT_MS = 1_500;
+
+// task 가 waitMs 안에 끝나면 그 결과, 아니면 late() 의 값. task 는 뒤에서 끝나게 두고, 거기서 난 거부는 잡아 둔다
+// (처리되지 않은 거부로 남지 않게 — 실패 처리는 task 안에서 한다).
+export const settleWithin = <T>(task: Promise<T>, waitMs: number, late: () => T): Promise<T> => {
+  task.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const fallback = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(late()), waitMs);
+  });
+  return Promise.race([task, fallback]).finally(() => clearTimeout(timer));
+};
+
+// 늦어서 받아둔 값을 줄 때의 stale — 만료된 지 그 값의 캐시 수명(fetchedAt→expiresAt) 안이면 평소 히트와 같은 정도로
+// 묵은 값이라 stale 이 아니다. 화면은 stale 을 '응답이 없어 받아둔 정보' 안내로 보여서, 잠깐 늦을 뿐인 새로 받기마다
+// 그 안내가 뜨지 않게 한다. 그보다 오래된 값(밤새 아무도 안 본 뒤의 첫 요청 등)은 stale 로 알린다.
+export const staleWhenLate = (fetchedAtMs: number, expiresAtMs: number, nowMs: number): boolean =>
+  nowMs - expiresAtMs > Math.max(0, expiresAtMs - fetchedAtMs);
+
+export interface LastKnownEntry<T> {
+  data: T;
+  fetchedAt: Date;
+  expiresAt: number;
+}
+
+// 캐시 레이어 공용 — 받아둔 값이 있으면 새로 받기를 waitMs 까지만 기다린다(없으면 task 그대로).
+export const preferLastKnown = <T>(
+  task: Promise<{ data: T; fetchedAt: Date; stale: boolean }>,
+  lastKnown: LastKnownEntry<T> | null | undefined,
+  nowMs: number,
+  waitMs: number = UPSTREAM_STALE_WAIT_MS,
+): Promise<{ data: T; fetchedAt: Date; stale: boolean }> => {
+  if (!lastKnown) return task;
+  return settleWithin(task, waitMs, () => ({
+    data: lastKnown.data,
+    fetchedAt: lastKnown.fetchedAt,
+    stale: staleWhenLate(lastKnown.fetchedAt.getTime(), lastKnown.expiresAt, nowMs),
+  }));
+};
+
 // ── 일일 쿼터 버킷 ──────────────────────────────────────────────────────────
 // 업스트림 서비스·오퍼레이션별로 나눈 카운터 — 한 기능의 남용(검색어·노선 id 순회 등)이 다른 기능(실시간
 // 도착)의 몫을 먹지 못하게 한다. consume 은 초과 시 소비 없이 throw(호출측이 stale 폴백), record 는 이미

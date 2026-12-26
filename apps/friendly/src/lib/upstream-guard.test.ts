@@ -7,9 +7,61 @@ import {
   SERVICE_BLOCK_BASE_MS,
   SERVICE_BLOCK_MAX_MS,
   UpstreamCooldown,
+  preferLastKnown,
   retryAfterSec,
   seoulDateKey,
+  settleWithin,
+  staleWhenLate,
 } from './upstream-guard.js';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const later = <T>(ms: number, v: T) => sleep(ms).then(() => v);
+
+describe('늦는 새로 받기', () => {
+  it('settleWithin — 제때 끝나면 그 값, 늦으면 late 값을 먼저 주고 원래 일은 끊지 않는다', async () => {
+    expect(await settleWithin(later(5, 'fresh'), 200, () => 'late')).toBe('fresh');
+    let done = false;
+    const slow = later(80, 'fresh').then((v) => {
+      done = true;
+      return v;
+    });
+    expect(await settleWithin(slow, 10, () => 'late')).toBe('late');
+    expect(done).toBe(false);
+    expect(await slow).toBe('fresh');
+  });
+
+  it('settleWithin — 늦게 실패한 원래 일은 처리되지 않은 거부로 남지 않는다', async () => {
+    const failing = sleep(30).then(() => {
+      throw new Error('upstream down');
+    });
+    expect(await settleWithin(failing, 5, () => 'late')).toBe('late');
+    await sleep(50); // 처리되지 않은 거부가 있으면 vitest 가 실패로 잡는다
+  });
+
+  it('staleWhenLate — 만료 뒤 그 값의 수명(fetchedAt→expiresAt) 안이면 false, 넘으면 true', () => {
+    const fetchedAt = 0;
+    const expiresAt = 60 * 60_000; // 1시간 수명
+    expect(staleWhenLate(fetchedAt, expiresAt, expiresAt + 1)).toBe(false);
+    expect(staleWhenLate(fetchedAt, expiresAt, expiresAt + 60 * 60_000)).toBe(false);
+    expect(staleWhenLate(fetchedAt, expiresAt, expiresAt + 60 * 60_000 + 1)).toBe(true);
+  });
+
+  it('preferLastKnown — 받아둔 값이 없으면 끝까지 기다리고, 있으면 늦을 때 받아둔 값(fetchedAt 보존)', async () => {
+    const fresh = { data: 'new', fetchedAt: new Date(2_000), stale: false };
+    expect(await preferLastKnown(later(40, fresh), null, 0, 5)).toBe(fresh);
+    const lastKnown = { data: 'old', fetchedAt: new Date(0), expiresAt: 1_000 };
+    // 만료 직후(수명 안) — 저장본 안내를 띄우지 않게 stale:false
+    expect(await preferLastKnown(later(40, fresh), lastKnown, 1_500, 5)).toEqual({
+      data: 'old',
+      fetchedAt: new Date(0),
+      stale: false,
+    });
+    // 수명의 두 배를 넘게 묵은 값 — stale:true
+    expect((await preferLastKnown(later(40, fresh), lastKnown, 2_500, 5)).stale).toBe(true);
+    // 제때 오면 새 값
+    expect(await preferLastKnown(later(1, fresh), lastKnown, 1_500, 200)).toBe(fresh);
+  });
+});
 
 const KST_NOON = new Date('2026-10-05T12:00:00+09:00');
 

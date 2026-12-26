@@ -30,6 +30,7 @@ import { intOrNull, numOrNull } from '../../lib/narrow.js';
 import {
   DailyQuota,
   UpstreamCooldown,
+  preferLastKnown,
   retryAfterSec,
   seoulDateKey,
 } from '../../lib/upstream-guard.js';
@@ -129,6 +130,8 @@ export interface AirQualityServiceDeps {
   // 테스트 주입용 — 모든 버킷에 같은 한도(dailyLimits 가 버킷별로 우선).
   dailyLimit?: number;
   dailyLimits?: Partial<Record<AirQuotaBucket, number>>;
+  // 테스트 주입용 — 받아둔 값이 있을 때 새로 받기를 기다리는 상한(기본 UPSTREAM_STALE_WAIT_MS).
+  staleWaitMs?: number;
 }
 
 interface CacheEntry {
@@ -503,7 +506,8 @@ export class AirQualityService {
   }
 
   // 키 1개 — TTL 내 히트는 fetchedAt 보존, 미스는 in-flight 합류(같은 키 동시 요청 업스트림 1회). 업스트림
-  // 실패·쿼터 소진·쿨다운 중에는 staleMaxMs 내 last-known 을 stale 로, 없으면 에러(쿨다운은 503).
+  // 실패·쿼터 소진·쿨다운 중에는 staleMaxMs 내 last-known 을 stale 로, 없으면 에러(쿨다운은 503). 새로 받기가
+  // 늦으면 last-known 을 먼저 준다(preferLastKnown — 새로 받기는 뒤에서 끝나 캐시를 채운다).
   private cached<T>(
     cache: LRUCache<string, CacheEntry>,
     key: string,
@@ -517,8 +521,10 @@ export class AirQualityService {
     if (hit && nowMs <= hit.expiresAt) {
       return Promise.resolve({ data: hit.data as T, fetchedAt: hit.fetchedAt, stale: false });
     }
+    const lastKnown = hit && nowMs - hit.fetchedAt.getTime() <= hit.staleMaxMs ? (hit as CacheEntry & { data: T }) : null;
+    const waitMs = this.deps.staleWaitMs;
     const existing = this.inflight.get(key) as Promise<Cached<T>> | undefined;
-    if (existing) return existing;
+    if (existing) return preferLastKnown(existing, lastKnown, nowMs, waitMs);
     sweepStale(cache, nowMs);
 
     // 실패 쿨다운 — 업스트림·쿼터 없이 last-known 이나 503(E-V2).
@@ -540,7 +546,7 @@ export class AirQualityService {
       this.inflight.delete(key);
     });
     this.inflight.set(key, task as Promise<Cached<unknown>>);
-    return task;
+    return preferLastKnown(task, lastKnown, nowMs, waitMs);
   }
 
   private async loadInto<T>(

@@ -11,7 +11,7 @@ import {
 } from '@repo/utils';
 import { LRUCache } from 'lru-cache';
 import { coerceStrOrNull, numOrNull } from '../../lib/narrow.js';
-import { DailyQuota, UpstreamCooldown, retryAfterSec } from '../../lib/upstream-guard.js';
+import { DailyQuota, UpstreamCooldown, preferLastKnown, retryAfterSec } from '../../lib/upstream-guard.js';
 import { KHOA_PATHS, KhoaApiError, callKhoaAll, callKhoaPage, type KhoaCallOptions } from './khoa.adapter.js';
 
 // 바다 예보 프록시 서비스 — DB 없음. 활동별 전량(7일 × 지점 × 오전/오후 × 세부)을 받아 한 슬롯 모양으로 정규화해
@@ -52,6 +52,8 @@ export interface SeaServiceDeps {
   // 테스트 주입용 — 모든 버킷에 같은 한도(dailyLimits 가 버킷별로 우선).
   dailyLimit?: number;
   dailyLimits?: Partial<Record<SeaQuotaBucket, number>>;
+  // 테스트 주입용 — 받아둔 값이 있을 때 새로 받기를 기다리는 상한(기본 UPSTREAM_STALE_WAIT_MS).
+  staleWaitMs?: number;
 }
 
 interface Entry<T> {
@@ -285,7 +287,8 @@ export class SeaService {
   }
 
   // 캐시 + 합류 + 쿨다운 + stale 폴백 — 로더가 던지면 STALE_MAX_MS 안 마지막 값으로. 실패한 키는 쿨다운(30초→5분,
-  // 인증·한도 오류면 그 API 전체) 동안 업스트림·카운터 없이 마지막 값이나 503(E-V2).
+  // 인증·한도 오류면 그 API 전체) 동안 업스트림·카운터 없이 마지막 값이나 503(E-V2). 새로 받기가 늦으면 마지막 값을
+  // 먼저 준다(preferLastKnown — 새로 받기는 뒤에서 끝나 캐시를 채운다).
   private cached<T>(
     store: EntryStore,
     key: string,
@@ -297,9 +300,9 @@ export class SeaService {
     const nowMs = now.getTime();
     const hit = store.get(key) as Entry<T> | undefined;
     if (hit && hit.expiresAt > nowMs) return Promise.resolve({ data: hit.data, fetchedAt: hit.fetchedAt, stale: false });
-    const existing = this.inflight.get(key) as Promise<{ data: T; fetchedAt: Date; stale: boolean }> | undefined;
-    if (existing) return existing;
     const lastKnown = hit && nowMs - hit.fetchedAt.getTime() <= SEA_STALE_MAX_MS ? hit : null;
+    const existing = this.inflight.get(key) as Promise<{ data: T; fetchedAt: Date; stale: boolean }> | undefined;
+    if (existing) return preferLastKnown(existing, lastKnown, nowMs, this.deps.staleWaitMs);
 
     const blockedUntil = this.cooldown.blockedUntil(upstream, key, nowMs);
     if (blockedUntil !== null) {
@@ -326,7 +329,7 @@ export class SeaService {
       }
     })().finally(() => this.inflight.delete(key));
     this.inflight.set(key, task as Promise<{ data: unknown; fetchedAt: Date; stale: boolean }>);
-    return task;
+    return preferLastKnown(task, lastKnown, nowMs, this.deps.staleWaitMs);
   }
 
   async getForecast(activity: SeaActivityType): Promise<SeaForecastResultType> {
