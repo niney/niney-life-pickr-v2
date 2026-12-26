@@ -1,7 +1,7 @@
 import fp from 'fastify-plugin';
 import { Cron } from 'croner';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { slowQueryLog } from '../lib/slow-query.js';
+import { slowQueryLog, watchTransactions } from '../lib/slow-query.js';
 
 // SQLite 연결 설정. Prisma 는 연결 풀을 쓰고 PRAGMA 는 실행한 그 연결에만 걸린다 — 예전엔
 // busy_timeout=30000·synchronous=NORMAL 을 한 번만 실행해 첫 연결만 30초를 기다리고 나머지 연결은
@@ -50,6 +50,8 @@ export default fp(
       const slow = slowQueryLog(e);
       if (slow) app.log.warn(slow, '[prisma] slow query');
     });
+    // 오래 걸린 트랜잭션(짧은 문장 여러 개로 잠금을 오래 쥔 것 포함) — 부른 곳과 함께.
+    watchTransactions(prisma, (slow) => app.log.warn(slow, '[prisma] slow transaction'));
 
     await prisma.$connect();
 
