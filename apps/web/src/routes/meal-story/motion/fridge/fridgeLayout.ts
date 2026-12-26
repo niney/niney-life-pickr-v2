@@ -81,6 +81,13 @@ export const swapSays = (scene: SwapScene, key: string): { text: string; warn: s
   return { text: parts.join(' '), warn };
 };
 
+/** 그림 표지(tools/meal-motion Poster)의 자석 — 앞에서부터 세 자리의 [레시피 재료, 대신 넣을 첫째 것]. 서버의 그림 표지 이름도 같은 것을 센다. */
+export const posterSwaps = (scene: SwapScene | null) =>
+  (scene?.slots ?? []).slice(0, 3).flatMap((s) => {
+    const [base, other] = s.options;
+    return base && other ? [{ base, other }] : [];
+  });
+
 /** 칸마다 지금 고른 것 — 냉장고에 그릴 이름·양·그림. */
 export const chosenOption = (scene: SwapScene, key: string, slot: number): SwapScene['slots'][number]['options'][number] | null =>
   scene.slots[slot]?.options[pickAt(key, slot)] ?? null;

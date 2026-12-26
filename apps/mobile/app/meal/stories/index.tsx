@@ -43,7 +43,14 @@ const StoryCard = ({
     >
       {story.coverUrl ? (
         <Image source={thumbUrl(story.coverUrl, 800)} style={styles.cover} contentFit="cover" transition={150} />
-      ) : null}
+      ) : (
+        // 표지가 없는 편 — 웹 목록과 같이 그 편의 머리말을 큰 글로(이름은 카드 전체가 읽어 준다).
+        <View style={[styles.textCover, { backgroundColor: theme.colors.text }]}>
+          <Text lineBreakStrategyIOS="hangul-word" style={[styles.textCoverLabel, { color: theme.colors.surface }]}>
+            {mealStoryCardLabel(story)}
+          </Text>
+        </View>
+      )}
       <View style={styles.body}>
         {flag ? <Text style={[styles.flag, { color: theme.colors.primary }]}>{flag}</Text> : null}
         <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{meta}</Text>
@@ -113,6 +120,8 @@ const styles = StyleSheet.create({
   intro: { fontSize: mealFont.footnote, lineHeight: 19, paddingHorizontal: 4 },
   card: { borderRadius: mealRadius.card, overflow: 'hidden' },
   cover: { width: '100%', aspectRatio: 16 / 9 },
+  textCover: { width: '100%', aspectRatio: 5 / 2, justifyContent: 'flex-end', padding: 16 },
+  textCoverLabel: { fontSize: mealFont.number, lineHeight: 32, fontWeight: '800' },
   body: { padding: 16, gap: 4 },
   flag: { fontSize: mealFont.footnote, lineHeight: 18, fontWeight: '700' },
   meta: { fontSize: mealFont.caption, lineHeight: 17 },

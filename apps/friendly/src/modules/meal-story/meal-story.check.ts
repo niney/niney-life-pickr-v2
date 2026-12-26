@@ -365,6 +365,9 @@ export const checkMealStory = (
       errors.push('게시하려면 표지가 있어야 한다 — 사진(cover) 또는 그림 표지(poster)');
     }
     if (s.script.recipe?.steps.some((st) => !st.image)) warnings.push('사진이 없는 레시피 단계가 있다');
+  } else if (!s.script.cover && !s.script.poster) {
+    // 초안도 목록에 뜬다(관리자) — 사진을 찍기 전에는 그림 표지로 채운다.
+    warnings.push(`표지가 없다 — 그림 표지(poster)를 만들어 넣는다(tools/meal-motion 에서 npm run poster, 이름 ${mealStoryPosterName(s.story)})`);
   }
 
   // 그림 표지 — 이름의 해시가 지금 원고의 그림(그림체·머리말·제목·소품)과 같아야 한다.

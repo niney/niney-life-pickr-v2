@@ -546,6 +546,26 @@ describe('건강식단 스토리', () => {
     expect(screen.getByRole('region', { name: '출처' })).toHaveTextContent('검수 2026-11-09');
   });
 
+  it('레시피 화면의 사진은 완성 사진만 — 그림 표지는 띄우지 않는다', async () => {
+    const poster = '/api/v1/meal-stories/x/images/poster-12345678.jpg';
+    const photo = '/api/v1/meal-stories/x/images/cover.jpg';
+    const withImages = (coverUrl: string, image: string | null): MealStoryType => ({
+      ...story,
+      coverUrl,
+      scenes: story.scenes.map((s) => (s.type === 'cover' ? { ...s, image } : s)),
+    });
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(withImages(poster, null))));
+    const first = renderAt(`/meal/stories/${story.slug}/recipe`);
+    expect(await screen.findByRole('heading', { name: '저염 토마토 스파게티' })).toBeInTheDocument();
+    expect(first.container.querySelector('.msr img')).toBeNull();
+    first.unmount();
+
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(withImages(photo, photo))));
+    const second = renderAt(`/meal/stories/${story.slug}/recipe`);
+    expect(await screen.findByRole('heading', { name: '저염 토마토 스파게티' })).toBeInTheDocument();
+    expect(second.container.querySelector('.msr img')).toHaveAttribute('src', photo);
+  });
+
   it('레시피의 나가는 단추는 하나 — 주소로 바로 들어왔으면 이 레시피의 이야기로, 이야기로 가는 링크는 제목 아래에', async () => {
     renderAt(`/meal/stories/${story.slug}/recipe`);
     expect(await screen.findByRole('heading', { name: '저염 토마토 스파게티' })).toBeInTheDocument();

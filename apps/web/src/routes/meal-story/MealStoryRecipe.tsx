@@ -31,6 +31,8 @@ export const MealStoryRecipe = () => {
     );
   }
   const recipe = story.recipe;
+  // 완성 사진만 — 그림 표지(poster)는 제목이 적힌 목록·공유용 그림이라 이 화면의 제목과 겹친다. 표지 장면에는 사진만 들어온다(서버).
+  const photo = story.scenes.find((s) => s.type === 'cover')?.image ?? null;
   return (
     <main className="msr">
       {back}
@@ -42,7 +44,7 @@ export const MealStoryRecipe = () => {
           <ArrowRight className="size-4" aria-hidden />
         </Link>
       </p>
-      {story.coverUrl ? <img src={story.coverUrl} alt="" className="msr-cover" /> : null}
+      {photo ? <img src={photo} alt="" className="msr-cover" /> : null}
       {recipe ? (
         <>
           <section className="msr-sec" aria-labelledby="msr-ingredients">

@@ -2,6 +2,8 @@ import { useCallback } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { CHALK, wobble } from '../../../apps/web/src/routes/meal-story/motion/chalk/chalkLayout';
 import { ChalkArt, ChalkGrain, ChalkStar, ChalkTag } from '../../../apps/web/src/routes/meal-story/motion/chalk/kit';
+import { FridgeArt } from '../../../apps/web/src/routes/meal-story/motion/fridge/FridgeArt';
+import { posterSwaps, type SwapScene } from '../../../apps/web/src/routes/meal-story/motion/fridge/fridgeLayout';
 import { titleLines, wrapText } from '../../../apps/web/src/routes/meal-story/motion/layout';
 import { Icon } from '../../../apps/web/src/routes/meal-story/motion/paper/Icon';
 import { Grain, Note, Paper, Patterns } from '../../../apps/web/src/routes/meal-story/motion/paper/kit';
@@ -95,17 +97,19 @@ const ChalkPoster = ({ kicker, title, topic }: { kicker: string; title: string; 
 
 const PaperPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; kicker: string; title: string }) => {
   const pal = paperPalette(story.topic?.nutrient ?? null, false);
-  const t = fitTitle(title, 470, [76, 66, 58, 50]);
+  // 손글씨 글꼴은 어림 폭의 70% 쯤으로 그려진다 — 쪽지 안쪽 폭(480)보다 넉넉한 폭으로 골라야 쪽지가 비지 않는다.
+  const t = fitTitle(title, 550, [82, 76, 70, 66, 58, 50]);
   const lineH = Math.round(t.size * 1.1);
   const cardTop = 128;
   const cardH = 76 + t.lines.length * lineH + 36;
   const icons = coverIcons(story);
-  // 식탁 위 소품 — 표지 식탁과 같은 차례(왼쪽·가운데·오른쪽).
+  // 식탁 위 소품 — 표지 식탁과 같은 차례(왼쪽·가운데·오른쪽). 완성 그릇(가운데)이 주인공이라 가장 크게 앞에, 재료 둘은 그 뒤에.
   const spots = [
-    { x: 772, y: 500, s: 0.54 },
-    { x: 880, y: 532, s: 0.62 },
-    { x: 972, y: 498, s: 0.46 },
+    { x: 790, y: 380, s: 0.72 },
+    { x: 866, y: 482, s: 1 },
+    { x: 934, y: 374, s: 0.64 },
   ] as const;
+  const order = [0, 2, 1] as const;
   return (
     <AbsoluteFill style={{ backgroundColor: pal.stage, fontFamily: FONT, color: pal.ink, overflow: 'hidden' }}>
       <svg width={POSTER.w} height={POSTER.h} viewBox={`0 0 ${POSTER.w} ${POSTER.h}`} style={{ position: 'absolute', inset: 0 }}>
@@ -116,13 +120,14 @@ const PaperPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']
           <Paper d={tornRect(190, cardTop, 520, cardH, { seed: 17, amp: 3.4, step: 8 })} fill={pal.paper} lift={1.6} />
         </g>
         <Note x={206} y={cardTop - 44} text={kicker} size={38} fill={pal.stage} color="#ffffff" font={HAND} weight={700} angle={-4} seed={27} anchor="start" tracking={-0.06} lift={1.2} />
-        {icons.map((icon, i) =>
-          icon ? (
-            <g key={i} transform={`translate(${spots[i]!.x} ${spots[i]!.y}) scale(${spots[i]!.s})`}>
+        {order.map((i) => {
+          const icon = icons[i];
+          return icon ? (
+            <g key={i} transform={`translate(${spots[i].x} ${spots[i].y}) scale(${spots[i].s})`}>
               <Icon icon={icon} fallback="" pal={pal} f={30} v={0} />
             </g>
-          ) : null,
-        )}
+          ) : null;
+        })}
       </svg>
       <div
         style={{
@@ -390,6 +395,79 @@ const SeaPoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; 
   );
 };
 
+// 냉장고 — 닫힌 냉장고 문. 왼쪽에 자석으로 붙인 쪽지(머리말·제목), 오른쪽에 바꿔 보기의 재료 자석이 '레시피 재료 ⇄ 대신 넣을 것'으로
+// 세 줄. 색과 재료 그림은 냉장고 화면(MealStoryFridge)과 같다. 손잡이까지 가운데 840 폭 안에 든다.
+const FRIDGE = { wall: '#e8ece9', door: ['#cbe6dc', '#a9d3c4'], seam: '#7fae9e', ink: '#18292f', green: '#11624f', soft: '#d5ebe4', orange: '#e8772e', tile: '#fbfbf8' } as const;
+const FRIDGE_MAGNET = { size: 126, gapY: 22, top: 122, x: [704, 882] } as const;
+const FridgePoster = ({ story, kicker, title }: { story: StoryVideoProps['story']; kicker: string; title: string }) => {
+  const swaps = posterSwaps(story.scenes.find((s): s is SwapScene => s.type === 'swap') ?? null);
+  const note = { x: 246, y: 132, w: 420, h: 418 };
+  const t = fitTitle(title, note.w - 76, [80, 72, 64, 56, 50]);
+  const lineH = Math.round(t.size * 1.15);
+  const titleTop = 112 + Math.max(0, (note.h - 112 - 34 - t.lines.length * lineH) / 2);
+  const tilt = [-5, 4, 3, -4, -3, 5];
+  const { size, gapY, top, x } = FRIDGE_MAGNET;
+  return (
+    <AbsoluteFill style={{ backgroundColor: FRIDGE.wall, fontFamily: FONT, color: FRIDGE.ink, overflow: 'hidden' }}>
+      <svg width={POSTER.w} height={POSTER.h} viewBox={`0 0 ${POSTER.w} ${POSTER.h}`} style={{ position: 'absolute', inset: 0 }}>
+        <defs>
+          <linearGradient id="poster-fridge" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={FRIDGE.door[0]} />
+            <stop offset="1" stopColor={FRIDGE.door[1]} />
+          </linearGradient>
+          <linearGradient id="poster-handle" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#ffffff" />
+            <stop offset="0.55" stopColor="#e6ecea" />
+            <stop offset="1" stopColor="#b4c4be" />
+          </linearGradient>
+        </defs>
+        {/* 몸통과 문 둘 — 위는 냉동실 아래 끝, 틈, 아래는 냉장실 */}
+        <rect x={52} y={-60} width={1096} height={760} rx={52} fill={FRIDGE.seam} />
+        <rect x={60} y={-60} width={1080} height={134} rx={26} fill="url(#poster-fridge)" />
+        <rect x={60} y={86} width={1080} height={620} rx={26} fill="url(#poster-fridge)" />
+        <path d="M 86 92 H 1114" stroke="#ffffff" strokeOpacity={0.6} strokeWidth={4} strokeLinecap="round" />
+        <path d="M 1010 86 H 1090 L 800 630 H 720 Z" fill="#ffffff" opacity={0.13} />
+        {/* 손잡이 */}
+        <rect x={198} y={-20} width={24} height={72} rx={12} fill="url(#poster-handle)" />
+        <rect x={203} y={146} width={24} height={330} rx={12} fill="#2f6355" opacity={0.2} />
+        <rect x={198} y={138} width={24} height={330} rx={12} fill="url(#poster-handle)" />
+      </svg>
+      {/* 쪽지 */}
+      <div style={{ position: 'absolute', left: note.x, top: note.y, width: note.w, height: note.h, borderRadius: 14, backgroundColor: '#fffdf6', boxShadow: '0 18px 30px -12px rgba(20,60,50,0.42), 0 2px 0 rgba(20,60,50,0.1)', transform: 'rotate(-1.6deg)' }}>
+        <span style={{ position: 'absolute', left: 36, top: 44, padding: '7px 20px 8px', borderRadius: 999, backgroundColor: FRIDGE.soft, color: FRIDGE.green, fontSize: 32, lineHeight: '38px', fontWeight: 800, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>{kicker}</span>
+        <div style={{ position: 'absolute', left: 38, top: titleTop, fontSize: t.size, lineHeight: `${lineH}px`, fontWeight: 850, letterSpacing: '-0.05em' }}>
+          {t.lines.map((l, i) => (
+            <div key={i} style={{ whiteSpace: 'nowrap' }}>
+              {l}
+            </div>
+          ))}
+        </div>
+        <span style={{ position: 'absolute', left: note.w / 2 - 25, top: -22, width: 50, height: 50, borderRadius: 25, background: `radial-gradient(circle at 36% 30%, #ffb07c 0 16%, ${FRIDGE.orange} 46%)`, boxShadow: '0 7px 10px -3px rgba(20,60,50,0.5)' }} />
+      </div>
+      {/* 재료 자석 — 줄마다 레시피 재료 ⇄ 대신 넣을 것 */}
+      {swaps.map((s, row) => {
+        const y = top + row * (size + gapY) + ((3 - swaps.length) * (size + gapY)) / 2;
+        return (
+          <div key={row}>
+            {[s.base, s.other].map((o, k) => (
+              <span
+                key={k}
+                style={{ position: 'absolute', left: x[k], top: y, width: size, height: size, borderRadius: 30, backgroundColor: FRIDGE.tile, display: 'grid', placeItems: 'center', boxShadow: '0 14px 20px -10px rgba(20,60,50,0.5), 0 2px 0 rgba(20,60,50,0.08)', transform: `rotate(${tilt[row * 2 + k]}deg)` }}
+              >
+                <FridgeArt item={o.item} label={o.label} size={102} />
+              </span>
+            ))}
+            <svg width={54} height={54} viewBox="0 0 54 54" style={{ position: 'absolute', left: (x[0] + size + x[1]) / 2 - 27, top: y + size / 2 - 27 }}>
+              <circle cx={27} cy={27} r={26} fill={FRIDGE.green} />
+              <path d="M 15 21 H 38 M 32 15 L 38 21 L 32 27 M 39 33 H 16 M 22 27 L 16 33 L 22 39" fill="none" stroke="#ffffff" strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
 /** 그림 표지 한 장 — 그 편의 그림체로. 입력은 영상과 같은 JSON(export:meal-story). */
 export const Poster = ({ story }: StoryVideoProps) => {
   const cover = story.scenes.find((s) => s.type === 'cover');
@@ -400,5 +478,6 @@ export const Poster = ({ story }: StoryVideoProps) => {
   if (story.look === 'table') return <TablePoster story={story} kicker={kicker} title={title} />;
   if (story.look === 'pixel') return <PixelPoster story={story} kicker={kicker} title={title} />;
   if (story.look === 'sea') return <SeaPoster story={story} kicker={kicker} title={title} />;
+  if (story.look === 'fridge') return <FridgePoster story={story} kicker={kicker} title={title} />;
   return <PaperPoster story={story} kicker={kicker} title={title} />;
 };

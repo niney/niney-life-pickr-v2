@@ -6,6 +6,7 @@
   "topic": { "nutrient": "vitaminC", "direction": "increase" },
   "publishedAt": "2026-11-11",
   "reviewedAt": null,
+  "poster": "poster-e5ea8823.jpg",
   "sources": [],
   "foods": [
     { "id": "chicken-breast", "label": "삶은 닭가슴살", "ref": { "db": "raw", "code": "R209-008000546-0000" } },

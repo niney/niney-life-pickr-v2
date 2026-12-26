@@ -439,6 +439,7 @@ describe('따라가기(journey)', () => {
   const days = (journeys: MealStoryScriptType['scenes'], over: Partial<MealStoryScriptType> = {}) =>
     base({
       look: 'route',
+      cover: 'step-1.jpg',
       recipe: undefined,
       scenes: [{ type: 'cover', kicker: '시험', title: '시험 표지' }, ...journeys, { type: 'outro', title: '끝', actions: ['share'] }],
       ...over,
@@ -601,6 +602,7 @@ describe('한 상(spread)', () => {
   const tables = (spreads: MealStoryScriptType['scenes'], over: Partial<MealStoryScriptType> = {}) =>
     base({
       look: 'table',
+      cover: 'step-1.jpg',
       recipe: undefined,
       scenes: [{ type: 'cover', kicker: '시험', title: '시험 표지' }, ...spreads, { type: 'outro', title: '끝', actions: ['share'] }],
       ...over,
@@ -722,6 +724,7 @@ describe('칸 채우기(board)', () => {
   const blocks = (boards: MealStoryScriptType['scenes'], over: Partial<MealStoryScriptType> = {}) =>
     base({
       look: 'pixel',
+      cover: 'step-1.jpg',
       recipe: undefined,
       scenes: [{ type: 'cover', kicker: '시험', title: '시험 표지' }, ...boards, { type: 'outro', title: '끝', actions: ['share'] }],
       ...over,
@@ -888,6 +891,7 @@ describe('깊이 내려가기(dive)', () => {
   const sea = (scene: DiveScript = dive, over: Partial<MealStoryScriptType> = {}) =>
     base({
       look: 'sea',
+      cover: 'step-1.jpg',
       topic: { nutrient: 'sodium', direction: 'reduce' },
       recipe: undefined,
       scenes: [{ type: 'cover', kicker: '시험', title: '시험 바다' }, scene, { type: 'outro', title: '끝', actions: ['log', 'share'] }],
@@ -1557,6 +1561,12 @@ describe('checkMealStory', () => {
     // 레시피가 있는 편은 그림 표지가 있어도 사진 표지가 있어야 게시한다(직접 만들어 본 사진).
     const recipePoster = mealStoryPosterName(resolveMealStory(base(), foods, anyImage).story);
     expect(check(base({ ...live, poster: recipePoster }))).toEqual(expect.arrayContaining([expect.stringContaining('표지 사진(cover)')]));
+    // 초안은 표지가 없으면 경고(만들 이름과 함께), 그림 표지를 넣으면 경고가 없다 — 레시피 편도.
+    const noCover = (script: MealStoryScriptType) =>
+      checkMealStory({ ...resolveMealStory(script, foods, anyImage), script, dir: '/x' }).warnings.filter((w) => w.startsWith('표지가 없다'));
+    expect(noCover(base())).toEqual([expect.stringContaining(recipePoster)]);
+    expect(noCover(base({ poster: recipePoster }))).toEqual([]);
+    expect(noCover(base({ cover: 'cover.jpg' }))).toEqual([]);
   });
 
   it('영상 틀의 한도 — 형식은 통과해도 영상에서 글씨가 작아지거나 잘리는 원고는 경고로 알린다', () => {
@@ -1658,6 +1668,15 @@ describe('바꿔 보기(swap) — 냉장고 그림체', () => {
       { name: '가볍게', say: '곤약면으로', picks: { noodle: 'konjac' } },
     ],
   };
+
+  it('그림 표지의 이름 — 표지에 그리는 자석(레시피 재료 ⇄ 대신 넣을 첫째 것)이 바뀌면 바뀌고, 그리지 않는 것은 바꾸지 않는다', () => {
+    const nameOf = (scene: Record<string, unknown>) => mealStoryPosterName(resolveMealStory(swapScript(scene), swapFoods, imageUrl).story);
+    const [slot, ...rest] = fridgeScene.slots;
+    const [first, second] = slot!.options;
+    const name = nameOf(fridgeScene);
+    expect(nameOf({ ...fridgeScene, slots: [{ ...slot, options: [second, first] }, ...rest], courses: [] })).not.toBe(name);
+    expect(nameOf({ ...fridgeScene, slots: [{ ...slot, options: [first] }, ...rest], courses: [] })).toBe(name);
+  });
 
   it('조합마다의 한 그릇 값 — 레시피 그대로는 영양정보와 같고, 바꾼 것은 그 재료만 대신 넣어 같은 계산(같은 반올림)으로 낸다', () => {
     const r = resolveMealStory(swapScript(fridgeScene), swapFoods, imageUrl);

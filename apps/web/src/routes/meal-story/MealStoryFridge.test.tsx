@@ -8,7 +8,7 @@ import type { MealStoryFigureType, MealStorySceneType, MealStoryType } from '@re
 import { useAuthStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { MealEntry } from '../meal/MealEntry';
-import { SWAP_SAYS, baseKey, keyWith, swapDiff, swapDiffText, swapSays, swapTone, validKey } from './motion/fridge/fridgeLayout';
+import { SWAP_SAYS, baseKey, keyWith, posterSwaps, swapDiff, swapDiffText, swapSays, swapTone, validKey } from './motion/fridge/fridgeLayout';
 import { buildTimeline, swapLineup } from './motion/timeline';
 
 // 냉장고 이야기(look: fridge) — 재료를 눌러 대신 넣을 것으로 바꿔 보는 화면(MealStoryFridge)과 그 글 판(바꿔 보기 장면).
@@ -255,6 +255,16 @@ describe('fridgeLayout', () => {
     expect(swapSays(swap, '01')).toEqual({ text: '열량은 거의 같아요.', warn: '나트륨이 345mg 늘어요 — 양념은 맛을 보며 덜어 넣어요.' });
     const protein: Swap = { ...swap, combos: { ...swap.combos, '10': { name: 'x', kcal: 357, proteinG: 21, sodiumMg: 541 } } };
     expect(swapSays(protein, '10').text).toBe('열량은 거의 같아요. 단백질은 7g 더해져요.');
+  });
+
+  it('그림 표지의 자석 — 앞에서부터 세 자리의 레시피 재료와 대신 넣을 첫째 것. 바꿔 보기가 없으면 비운다', () => {
+    expect(posterSwaps(swap).map((s) => [s.base.item, s.other.item])).toEqual([
+      ['konjac', 'cabbage'],
+      ['gochujang', 'soy'],
+    ]);
+    const slot = swap.slots[0]!;
+    expect(posterSwaps({ ...swap, slots: [slot, slot, slot, slot] })).toHaveLength(3);
+    expect(posterSwaps(null)).toEqual([]);
   });
 
   it('영상 도구로 그리면 줄 세우기로 대신한다 — 레시피 그대로와 이름 붙인 조합의 열량', () => {

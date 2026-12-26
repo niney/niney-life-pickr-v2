@@ -6,6 +6,7 @@
   "topic": { "nutrient": "sodium", "direction": "reduce" },
   "publishedAt": "2026-11-09",
   "reviewedAt": null,
+  "poster": "poster-c91809ac.jpg",
   "sources": [],
   "foods": [
     { "id": "spaghetti", "label": "스파게티(건면)", "ref": { "db": "raw", "code": "R101-024020002-0000" } },

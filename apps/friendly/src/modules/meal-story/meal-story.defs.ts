@@ -82,6 +82,9 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   // 바다의 그림 표지는 깊이 내려가기 장면의 음식 몇을 제 깊이(기준 대비 %)에, 기준선을 그 값과 함께 그린다.
   const dive = story.scenes.find((s) => s.type === 'dive');
   if (dive?.type === 'dive') drawn.push([dive.limit.label, dive.limit.figure.value, dive.items.map((it) => [it.creature, it.percent])]);
+  // 냉장고의 그림 표지는 바꿔 보기의 앞 세 자리를 '레시피 재료 ⇄ 대신 넣을 첫째 것' 자석으로 그린다(웹 fridgeLayout 의 posterSwaps 와 같게).
+  const swap = story.scenes.find((s) => s.type === 'swap');
+  if (swap?.type === 'swap') drawn.push(swap.slots.slice(0, 3).map((s) => s.options.slice(0, 2).map((o) => [o.item, o.label])));
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 
