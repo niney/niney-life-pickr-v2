@@ -28,7 +28,15 @@ export const thumbnailCacheKey = (url: string, w: number, q: number): string =>
 
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024; // 10MB
+// 동시 변환(sharp) — CPU·디코드 메모리.
 const DEFAULT_MAX_CONCURRENT = 4;
+// 원본 받기~변환 사이 동시 미스. 받기(네트워크 대기)는 변환 칸 밖에서 해 CPU 칸이 네트워크를 기다리며 놀지 않게
+// 한다 — 예전엔 4칸 안에서 받기까지 해, 사진 수십 장인 화면의 미스가 받기+변환을 4개씩 차례로 기다렸다(운영 12-17~26
+// p95 0.79초·p99 1.4초). 받은 원본(최대 10MB, 보통 수백 kB)을 쥐고 변환을 기다리는 수가 이 값으로 묶인다.
+const DEFAULT_MAX_IN_FLIGHT = 8;
+// mozjpeg 는 같은 화질에서 15~25% 작지만 인코딩이 2~4배 느리다(실측 300px 13→6ms, 1200px 79→19ms). 목록·리뷰의 작은
+// 썸네일(≤480)은 차이가 몇 kB 라 빠른 쪽, 큰 사진(900·1200 — 상세 대표 사진은 LCP)은 매번 내려받는 바이트를 아끼는 쪽.
+export const MOZJPEG_MIN_WIDTH = 900;
 // 대기열 상한 — 정상 화면(목록·상세 콜드 캐시)의 동시 이미지 수십 장은 받고, 그 이상 몰리면 503.
 const DEFAULT_MAX_QUEUE = 128;
 const DEFAULT_MAX_CACHE_BYTES = 2 * 1024 * 1024 * 1024; // 2GB
@@ -89,15 +97,44 @@ export const renderThumbnail = async (src: Buffer, w: number, q: number): Promis
   return sharp(src)
     .rotate() // honor EXIF orientation
     .resize({ width: w, withoutEnlargement: true })
-    .jpeg({ quality: q, mozjpeg: true })
+    .jpeg({ quality: q, mozjpeg: w >= MOZJPEG_MIN_WIDTH })
     .toBuffer();
 };
+
+// 대기열 붙은 칸 — release 가 칸을 그대로 넘겨준다(active 유지 — 새로 온 요청이 새치기하지 못한다).
+class Slots {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(
+    private readonly max: number,
+    private readonly maxQueue: number,
+  ) {}
+
+  async acquire(): Promise<void> {
+    if (this.active < this.max) {
+      this.active += 1;
+      return;
+    }
+    if (this.waiters.length >= this.maxQueue) throw new ThumbnailBusyError();
+    await new Promise<void>((resolve) => this.waiters.push(resolve));
+  }
+
+  release(): void {
+    const next = this.waiters.shift();
+    if (next) next();
+    else this.active -= 1;
+  }
+}
 
 export interface ThumbnailServiceOptions {
   cacheDir: string;
   fetchSource?: (url: string) => Promise<Buffer>;
   render?: (src: Buffer, w: number, q: number) => Promise<Buffer>;
+  // 동시 변환 수(기본 4).
   maxConcurrent?: number;
+  // 원본 받기~변환 사이 동시 미스(기본 8, maxConcurrent 이상). 넘으면 대기열, 대기열이 maxQueue 를 넘으면 503.
+  maxInFlight?: number;
   maxQueue?: number;
   maxCacheBytes?: number;
   logger?: FastifyBaseLogger | null;
@@ -114,18 +151,19 @@ export interface ThumbnailSweepResult {
 
 export class ThumbnailService {
   private readonly inflight = new Map<string, Promise<Buffer>>();
-  private active = 0;
-  private readonly waiters: Array<() => void> = [];
+  // 받기~변환 칸(대기열 상한 maxQueue — 넘치면 503) 안에 변환 칸. 변환 칸의 대기는 바깥 칸 수로 묶인다.
+  private readonly missSlots: Slots;
+  private readonly renderSlots: Slots;
   // 디스크 사용량 추정 — 스캔 전엔 null. 쓰기마다 더해 상한을 넘으면 정리를 당긴다.
   private approxBytes: number | null = null;
   private sweeping: Promise<ThumbnailSweepResult> | null = null;
-  private readonly maxConcurrent: number;
-  private readonly maxQueue: number;
   private readonly maxCacheBytes: number;
 
   constructor(private readonly opts: ThumbnailServiceOptions) {
-    this.maxConcurrent = opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
-    this.maxQueue = opts.maxQueue ?? DEFAULT_MAX_QUEUE;
+    const maxConcurrent = opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+    const maxInFlight = Math.max(maxConcurrent, opts.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT);
+    this.missSlots = new Slots(maxInFlight, opts.maxQueue ?? DEFAULT_MAX_QUEUE);
+    this.renderSlots = new Slots(maxConcurrent, Number.POSITIVE_INFINITY);
     this.maxCacheBytes = opts.maxCacheBytes ?? DEFAULT_MAX_CACHE_BYTES;
   }
 
@@ -188,31 +226,21 @@ export class ThumbnailService {
     q: number,
     key: string,
   ): Promise<{ out: Buffer; written: Promise<void> }> {
-    await this.acquire();
+    await this.missSlots.acquire();
     try {
       const src = await (this.opts.fetchSource ?? fetchImageSource)(url);
-      const out = await (this.opts.render ?? renderThumbnail)(src, w, q);
+      await this.renderSlots.acquire();
+      let out: Buffer;
+      try {
+        out = await (this.opts.render ?? renderThumbnail)(src, w, q);
+      } finally {
+        this.renderSlots.release();
+      }
       // 캐시 쓰기는 응답을 막지 않는다 — 실패해도 이번 응답은 나간다.
       return { out, written: this.writeAtomic(key, out) };
     } finally {
-      this.release();
+      this.missSlots.release();
     }
-  }
-
-  private async acquire(): Promise<void> {
-    if (this.active < this.maxConcurrent) {
-      this.active += 1;
-      return;
-    }
-    if (this.waiters.length >= this.maxQueue) throw new ThumbnailBusyError();
-    // release 가 슬롯을 그대로 넘겨준다(active 유지) — 새로 온 요청이 새치기하지 못한다.
-    await new Promise<void>((resolve) => this.waiters.push(resolve));
-  }
-
-  private release(): void {
-    const next = this.waiters.shift();
-    if (next) next();
-    else this.active -= 1;
   }
 
   // tmp → rename 원자 쓰기. 같은 키 동시 미스가 같은 파일을 덮어쓰거나, 히트 경로가 반쯤 쓴 JPEG 를

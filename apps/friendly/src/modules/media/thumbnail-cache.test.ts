@@ -76,25 +76,48 @@ describe('ThumbnailService', () => {
     expect(new Set(outs).size).toBe(1);
   });
 
-  it('서로 다른 키 미스는 전역 동시 상한까지만 동시에 변환한다', async () => {
-    let running = 0;
-    let peak = 0;
+  it('서로 다른 키 미스는 변환을 전역 동시 상한까지만, 원본 받기는 변환 칸 밖에서 받기~변환 상한까지 겹친다', async () => {
+    let rendering = 0;
+    let renderPeak = 0;
+    let fetching = 0;
+    let fetchPeak = 0;
     const svc = new ThumbnailService({
       cacheDir: dir,
       maxConcurrent: 2,
+      maxInFlight: 4,
       fetchSource: async () => {
-        running += 1;
-        peak = Math.max(peak, running);
+        fetching += 1;
+        fetchPeak = Math.max(fetchPeak, fetching);
         await sleep(20);
-        running -= 1;
+        fetching -= 1;
         return Buffer.from('src');
       },
-      render: async () => Buffer.from('out'),
+      render: async () => {
+        rendering += 1;
+        renderPeak = Math.max(renderPeak, rendering);
+        await sleep(20);
+        rendering -= 1;
+        return Buffer.from('out');
+      },
     });
     await Promise.all(
-      Array.from({ length: 7 }, (_, i) => svc.render(`https://x/${i}`, 80, 78, `key-${i}`)),
+      Array.from({ length: 9 }, (_, i) => svc.render(`https://x/${i}`, 80, 78, `key-${i}`)),
     );
-    expect(peak).toBe(2);
+    expect(renderPeak).toBe(2);
+    expect(fetchPeak).toBeGreaterThan(2); // 받기가 변환 칸(2)에 묶이지 않는다
+    expect(fetchPeak).toBeLessThanOrEqual(4);
+  });
+
+  it('작은 폭(≤480)은 mozjpeg 를 끄고 큰 폭(900·1200)은 켠다', async () => {
+    const src = await makeJpeg(1600, 1200);
+    const make = async (w: number) => {
+      const svc = new ThumbnailService({ cacheDir: mkdtempSync(join(tmpdir(), 'thumb-moz-')), fetchSource: async () => src });
+      return svc.render(`https://x/${w}`, w, 78, `moz-${w}`);
+    };
+    const direct = (w: number, mozjpeg: boolean) =>
+      sharp(src).rotate().resize({ width: w, withoutEnlargement: true }).jpeg({ quality: 78, mozjpeg }).toBuffer();
+    expect((await make(300)).equals(await direct(300, false))).toBe(true);
+    expect((await make(1200)).equals(await direct(1200, true))).toBe(true);
   });
 
   it('대기열 상한을 넘으면 ThumbnailBusyError — 이미 대기 중인 요청은 끝까지 처리된다', async () => {
@@ -103,6 +126,7 @@ describe('ThumbnailService', () => {
     const svc = new ThumbnailService({
       cacheDir: dir,
       maxConcurrent: 1,
+      maxInFlight: 1,
       maxQueue: 1,
       fetchSource: async () => {
         await gate;

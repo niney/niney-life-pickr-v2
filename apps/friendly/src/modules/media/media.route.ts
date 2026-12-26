@@ -57,6 +57,10 @@ const imageHeaders = (reply: FastifyReply, etag: string | null): FastifyReply =>
   return reply;
 };
 
+// 오류 응답은 어디에도 저장하지 않게 — Cloudflare 캐시 규칙으로 이 경로를 엣지에 저장해도 일시 실패(502·503·404)가
+// 몇 시간씩 남지 않는다(정적 확장자 경로에서 실패가 4시간 저장된 적이 있다 — /api/ 의 .jpg·.png).
+const noStore = (reply: FastifyReply): FastifyReply => reply.header('Cache-Control', 'no-store');
+
 const mediaRoutes: FastifyPluginAsync<{ thumbnails?: ThumbnailService }> = async (app, opts) => {
   const thumbs = opts.thumbnails ?? new ThumbnailService({ cacheDir: CACHE_DIR, logger: app.log });
   await thumbs.ensureDir();
@@ -92,10 +96,10 @@ const mediaRoutes: FastifyPluginAsync<{ thumbnails?: ThumbnailService }> = async
       try {
         host = new URL(url).hostname;
       } catch {
-        return reply.code(400).send({ error: 'invalid_url' });
+        return noStore(reply).code(400).send({ error: 'invalid_url' });
       }
       if (!ALLOWED_HOSTS.has(host)) {
-        return reply.code(400).send({ error: 'host_not_allowed', host });
+        return noStore(reply).code(400).send({ error: 'host_not_allowed', host });
       }
 
       const key = thumbnailCacheKey(url, w, q);
@@ -115,10 +119,10 @@ const mediaRoutes: FastifyPluginAsync<{ thumbnails?: ThumbnailService }> = async
         return imageHeaders(reply, etag).send(out);
       } catch (e) {
         if (e instanceof ThumbnailBusyError) {
-          return reply.code(503).header('Retry-After', '5').send({ error: 'busy' });
+          return noStore(reply).code(503).header('Retry-After', '5').send({ error: 'busy' });
         }
         app.log.warn({ err: e, url, host }, 'thumbnail proxy failed');
-        return reply.code(502).send({ error: 'upstream_failed' });
+        return noStore(reply).code(502).send({ error: 'upstream_failed' });
       }
     },
   });
@@ -138,7 +142,7 @@ const mediaRoutes: FastifyPluginAsync<{ thumbnails?: ThumbnailService }> = async
       try {
         fh = await open(panoramaFilePath(req.params.placeId), 'r');
       } catch {
-        return reply.code(404).send({ error: 'not_found' });
+        return noStore(reply).code(404).send({ error: 'not_found' });
       }
       return imageHeaders(reply, null).send(fh.createReadStream());
     },

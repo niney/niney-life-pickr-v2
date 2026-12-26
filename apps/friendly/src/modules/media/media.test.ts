@@ -46,6 +46,7 @@ describe('media thumbnail proxy (app)', () => {
     const res = await app.inject({ method: 'GET', url: thumbUrl('https://example.com/foo.jpg') });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: 'host_not_allowed' });
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 });
 
@@ -97,7 +98,7 @@ describe('media thumbnail proxy (route)', () => {
     }
   });
 
-  it('업스트림 실패는 502 JSON — 이미지 헤더·30일 immutable 캐시·ETag 를 달지 않는다', async () => {
+  it('업스트림 실패는 502 JSON — 이미지 헤더·30일 immutable 캐시·ETag 대신 no-store', async () => {
     // 이전: Content-Type image/jpeg 를 먼저 달아 객체 본문 직렬화가 실패 → 500 + immutable 캐시 헤더.
     fetchSource.mockRejectedValue(new Error('upstream 404'));
     const res = await app.inject({
@@ -107,7 +108,8 @@ describe('media thumbnail proxy (route)', () => {
     expect(res.statusCode).toBe(502);
     expect(res.headers['content-type']).toMatch(/application\/json/);
     expect(res.json()).toEqual({ error: 'upstream_failed' });
-    expect(res.headers['cache-control']).toBeUndefined();
+    // 엣지(Cloudflare 캐시 규칙)가 일시 실패를 저장하지 않게.
+    expect(res.headers['cache-control']).toBe('no-store');
     expect(res.headers.etag).toBeUndefined();
   });
 
@@ -153,6 +155,7 @@ describe('media thumbnail proxy (route)', () => {
       new ThumbnailService({
         cacheDir: busyDir,
         maxConcurrent: 1,
+        maxInFlight: 1,
         maxQueue: 0,
         fetchSource: async () => {
           await gate;
@@ -166,7 +169,7 @@ describe('media thumbnail proxy (route)', () => {
       const second = await busy.inject({ method: 'GET', url: thumbUrl('https://phinf.pstatic.net/2.jpg') });
       expect(second.statusCode).toBe(503);
       expect(second.headers['retry-after']).toBe('5');
-      expect(second.headers['cache-control']).toBeUndefined();
+      expect(second.headers['cache-control']).toBe('no-store');
       release();
       expect((await first).statusCode).toBe(200);
     } finally {
