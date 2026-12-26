@@ -14,8 +14,30 @@ export const MEAL_PATH = {
   edit: (id: string) => `/meal/${id}/edit`,
 } as const;
 
-/** 영양 탭 '지난 기록에 한꺼번에 답하기'를 펼친 채 여는 주소(통계 한눈에의 '기록상 부족' 안내, 2026-12-25). */
-export const MEAL_EXTRAS_REVIEW_PATH = `${MEAL_PATH.nutrition}?extras=open`;
+/** 영양 탭의 점검 기간(일) — 영양 탭의 기간 단추와 같다. */
+export const MEAL_NUTRITION_PERIODS = [7, 14, 28] as const;
+export type MealNutritionPeriod = (typeof MEAL_NUTRITION_PERIODS)[number];
+
+/** 다른 화면의 기간(일)에 가장 가까운 영양 탭 기간 — 영양 탭은 28일까지다(홈의 30일·통계의 1달·3달 → 28일). */
+export const nearestNutritionPeriod = (days: number): MealNutritionPeriod =>
+  MEAL_NUTRITION_PERIODS.reduce<MealNutritionPeriod>(
+    (best, period) => (Math.abs(period - days) < Math.abs(best - days) ? period : best),
+    MEAL_NUTRITION_PERIODS[0],
+  );
+
+/** 주소의 영양 탭 기간(?days=) — 없거나 영양 탭 기간이 아니면 null. */
+export const nutritionPeriodOf = (value: string | null): MealNutritionPeriod | null =>
+  MEAL_NUTRITION_PERIODS.find((period) => String(period) === value) ?? null;
+
+/**
+ * 다른 화면에서 영양 탭을 그 화면의 기간에 가깝게 여는 주소(2026-12-26) — 홈 '최근 30일'의 '영양 자세히'가 영양 탭의 기본
+ * 14일로 열려 숫자·판정이 달라 보였다. extras — '지난 기록에 한꺼번에 답하기'를 펼친 채(통계 한눈에의 '기록상 부족' 안내).
+ */
+export const mealNutritionPath = (days: number, opts: { extras?: boolean } = {}): string => {
+  const params = new URLSearchParams({ days: String(nearestNutritionPeriod(days)) });
+  if (opts.extras) params.set('extras', 'open');
+  return `${MEAL_PATH.nutrition}?${params.toString()}`;
+};
 
 // 건강식단 스토리(2026-11-09) — 이야기 한 편(story)과 레시피(recipe)는 로그인 없이 누구나 보는 전체 화면이라 식단 셸 밖에서
 // 띄운다(App 의 /meal/stories/:slug/* 가 /meal/* 보다 먼저 잡힌다). 목록(list)은 로그인하면 식단 셸 안의 한 구역이고 로그인

@@ -1,12 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { prepareMealEntry, setMealDraftPrincipal, useAuthStore, useMealDraftStore } from '@repo/shared';
+import { emptyMealItem, setMealDraftPrincipal, useAuthStore, useMealDraftStore } from '@repo/shared';
 import { toLocalDateKey } from '@repo/utils';
 import { server } from '~/test/msw';
-import { MEAL_SECTION_PATHS, legacyMealPath, mealPanelKindOf } from './mealPaths';
+import { mealEntryHandoffOf } from './mealEntryStart';
+import {
+  MEAL_SECTION_PATHS,
+  legacyMealPath,
+  mealNutritionPath,
+  mealPanelKindOf,
+  nearestNutritionPeriod,
+  nutritionPeriodOf,
+} from './mealPaths';
 import { MealHomePage } from './MealHomePage';
 import { MealPageHeader } from './MealPageHeader';
 import { MealShell } from './MealShell';
@@ -23,6 +31,19 @@ const FREQUENT_URL = '/api/v1/meals/items/frequent';
 const SKIPS_URL = '/api/v1/meals/skips';
 const SKIPS_BATCH_URL = '/api/v1/meals/skips/batch';
 const STORIES_URL = '/api/v1/meal-stories';
+const PRESETS_URL = '/api/v1/meals/time-presets';
+
+// 새 기록 화면 자리 — 입구가 넘긴 판정(남은 draft 를 값을 바꾸기 전에 본 것)을 찍는다. 새로 여는 것은 입력 화면이 한다.
+const NewEntryProbe = () => {
+  const handoff = mealEntryHandoffOf(useLocation().state);
+  return (
+    <>
+      <p>새 기록 화면</p>
+      <output data-testid="handoff">{JSON.stringify(handoff)}</output>
+    </>
+  );
+};
+const handoff = () => JSON.parse(screen.getByTestId('handoff').textContent ?? 'null');
 
 const signIn = () =>
   useAuthStore.setState({
@@ -62,52 +83,12 @@ describe('건강식단 목록 주소(/meal/stories)', () => {
   });
 });
 
-describe('prepareMealEntry — 홈에서 새 기록 시작', () => {
-  beforeEach(async () => {
-    signIn();
-    await setMealDraftPrincipal('u1');
-    useMealDraftStore.getState().clear();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    useMealDraftStore.getState().clear();
-  });
-
-  it('새로 열면 그 끼니·그 끼니의 보통 시각으로 시작하고 빈 음식 줄을 하나 둔다', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 10, 8, 15, 10)); // 오후 3시 — 지금 끼니는 간식
-    prepareMealEntry({ slot: 'dinner' });
-    const draft = useMealDraftStore.getState();
-    expect(draft.entryId).toBeNull();
-    expect(draft.slot).toBe('dinner');
-    const at = new Date(draft.eatenAt);
-    expect([at.getHours(), at.getMinutes()]).toEqual([19, 0]);
-    expect(draft.eatenDate).toBe('2026-11-08');
-    expect(draft.items.map((i) => i.name)).toEqual(['']);
-  });
-
-  it('자주 먹은 음식으로 시작하면 그 음식을 넣고, 쓰던 새 기록에는 같은 음식을 두 번 넣지 않는다', () => {
-    const quick = {
-      name: '김치찌개',
-      foodId: 'f1',
-      dishType: 'stew' as const,
-      mainIngredient: 'pork' as const,
-      cuisine: 'korean' as const,
-      isMain: true,
-      portion: null,
-      servings: null,
-      portionSource: null,
-      count: 5,
-      lastEatenDate: '2026-11-01',
-      from: 'history' as const,
-    };
-    prepareMealEntry({ quick, slot: 'lunch' });
-    expect(useMealDraftStore.getState().items.map((i) => i.name)).toEqual(['김치찌개']);
-    prepareMealEntry({ quick, slot: 'dinner' });
-    const draft = useMealDraftStore.getState();
-    expect(draft.items.map((i) => i.name)).toEqual(['김치찌개']);
-    // 쓰던 새 기록이면 그 기록에 이어 쓰고 끼니만 고른 쪽으로 바꾼다.
-    expect(draft.slot).toBe('dinner');
+describe('영양 탭 주소의 기간(?days=)', () => {
+  it('다른 화면의 기간에 가장 가까운 영양 탭 기간으로 — 홈 30일·통계 1달·3달은 28일, 1주는 7일', () => {
+    expect([7, 14, 30, 90].map(nearestNutritionPeriod)).toEqual([7, 14, 28, 28]);
+    expect(mealNutritionPath(30)).toBe('/meal/nutrition?days=28');
+    expect(mealNutritionPath(7, { extras: true })).toBe('/meal/nutrition?days=7&extras=open');
+    expect(['28', '7', '30', null].map(nutritionPeriodOf)).toEqual([28, 7, null, null]);
   });
 });
 
@@ -205,6 +186,9 @@ describe('MealHomePage — 식단 홈', () => {
     server.use(
       http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(diet())),
       http.get(STORIES_URL, () => HttpResponse.json({ items: [] })),
+      // 오늘 '안 먹음'·평소 시각 — 오늘 칸과 새 기록의 기본 끼니·시각이 쓴다. 기본은 표시 없음.
+      http.get(SKIPS_URL, () => HttpResponse.json({ skips: [] })),
+      http.get(PRESETS_URL, () => HttpResponse.json({ presets: [] })),
       http.get(ENTRIES_URL, () =>
         HttpResponse.json({
           items: [
@@ -363,7 +347,7 @@ describe('MealHomePage — 식단 홈', () => {
         <MemoryRouter initialEntries={['/meal']}>
           <Routes>
             <Route path="/meal" element={<MealHomePage />} />
-            <Route path="/meal/new" element={<p>새 기록 화면</p>} />
+            <Route path="/meal/new" element={<NewEntryProbe />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -399,7 +383,8 @@ describe('MealHomePage — 식단 홈', () => {
     expect(within(label).getByText('기록 20일 기준')).toBeInTheDocument();
     expect(within(label).getByText('하루 1.5끼 · 한 끼 757kcal')).toBeInTheDocument();
     expect(within(label).getByRole('link', { name: '통계 자세히' })).toHaveAttribute('href', '/meal/stats');
-    expect(within(label).getByRole('link', { name: '영양 자세히' })).toHaveAttribute('href', '/meal/nutrition');
+    // 영양 탭을 최근 30일에 가장 가까운 28일로 연다(기본 14일로 열려 숫자·판정이 달라 보였다).
+    expect(within(label).getByRole('link', { name: '영양 자세히' })).toHaveAttribute('href', '/meal/nutrition?days=28');
 
     // 한 줄 결론 — 통계 한눈에와 같은 문장. 기록 빈도의 주간 비교(예전 '식사 습관')는 보이지 않는다.
     const headline = (await screen.findByRole('heading', { name: '최근 30일 식사' })).closest('section')!;
@@ -697,14 +682,90 @@ describe('MealHomePage — 식단 홈', () => {
     const dinner = screen.getByText('저녁', { selector: '.meal-slot-label' }).closest('button')!;
     fireEvent.click(dinner);
     expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
-    expect(useMealDraftStore.getState().slot).toBe('dinner');
+    // 이어 쓸 것이 없어 새로 — 입력 화면이 저녁(그 끼니의 평소 시각)으로 연다.
+    expect(handoff()).toMatchObject({ ask: { slot: 'dinner' }, opening: 'fresh' });
   });
 
   it('자주 먹은 음식을 누르면 그 음식을 넣은 새 기록을 시작한다', async () => {
     renderHome();
     fireEvent.click(await screen.findByRole('button', { name: '제육볶음' }));
     expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
-    expect(useMealDraftStore.getState().items.map((i) => i.name)).toEqual(['제육볶음']);
+    expect(handoff()).toMatchObject({ ask: { quick: { name: '제육볶음' } }, opening: 'fresh' });
+  });
+
+  // 2026-12-26 — 예전엔 끼니 칸이 쓰다 둔 기록의 끼니를 말없이 바꾸고(이어 쓰기 알림도 안 떴다), 자주 먹은 음식은 말없이 얹었다.
+  it('쓰다 둔 새 기록이 있으면 끼니 칸은 그 기록을 바꾸지 않고(입력 화면이 알린다), 자주 먹은 음식은 그 위에 얹는다', async () => {
+    useMealDraftStore.getState().start({ eatenAt: '2026-11-01T03:00:00.000Z', eatenDate: '2026-11-01', slot: 'lunch' });
+    useMealDraftStore.getState().addItem({ ...emptyMealItem(), name: '비빔밥' });
+    const first = renderHome();
+    await screen.findByText('김치찌개');
+    fireEvent.click(screen.getByText('저녁', { selector: '.meal-slot-label' }).closest('button')!);
+    expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
+    expect(handoff()).toMatchObject({ ask: { slot: 'dinner' }, opening: 'leftover' });
+    const draft = useMealDraftStore.getState();
+    expect([draft.slot, draft.eatenDate, draft.items.map((i) => i.name)]).toEqual(['lunch', '2026-11-01', ['비빔밥']]);
+    first.unmount();
+
+    renderHome();
+    fireEvent.click(await screen.findByRole('button', { name: '제육볶음' }));
+    expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
+    expect(handoff()).toMatchObject({ opening: 'added', sessionId: useMealDraftStore.getState().draftSessionId });
+    expect(useMealDraftStore.getState().items.map((i) => i.name)).toEqual(['비빔밥', '제육볶음']);
+    expect(useMealDraftStore.getState().slot).toBe('lunch');
+  });
+
+  // 2026-12-26 — 웹 홈은 오늘 '안 먹음'을 무시했다(앱은 반영).
+  describe("오늘 칸의 '안 먹음'", () => {
+    const todayTiles = () => screen.getByRole('region', { name: '오늘 먹은 것' });
+    const withTodaySkips = (initial: { date: string; slot: string }[]) => {
+      let skips = [...initial];
+      const calls: string[] = [];
+      server.use(
+        http.get(SKIPS_URL, () => HttpResponse.json({ skips })),
+        http.put(SKIPS_URL, async ({ request }) => {
+          const body = (await request.json()) as { date: string; slot: string };
+          calls.push(`PUT ${body.date} ${body.slot}`);
+          skips = [...skips, body];
+          return HttpResponse.json(body);
+        }),
+        http.delete(SKIPS_URL, ({ request }) => {
+          const q = new URL(request.url).searchParams;
+          calls.push(`DELETE ${q.get('date')} ${q.get('slot')}`);
+          skips = skips.filter((s) => !(s.date === q.get('date') && s.slot === q.get('slot')));
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      return calls;
+    };
+
+    it("표시한 끼니는 칸에 '안 먹음 · 취소', 빈 아침·점심·저녁 칸은 '안 먹음'으로 표시할 수 있다(간식 칸은 아니다)", async () => {
+      const calls = withTodaySkips([{ date: today, slot: 'breakfast' }]);
+      renderHome();
+      await screen.findByText('김치찌개');
+      const tiles = todayTiles();
+      const undo = await within(tiles).findByRole('button', { name: '아침 안 먹음 취소' });
+      expect(undo.closest('.meal-slot')).toHaveTextContent('아침안 먹음취소');
+      // 기록이 있는 점심·표시한 아침에는 '안 먹음' 단추가 없고, 간식 칸은 표시하지 않는다.
+      expect(within(tiles).queryByRole('button', { name: '점심 안 먹음' })).not.toBeInTheDocument();
+      expect(within(tiles).queryByRole('button', { name: '아침 안 먹음' })).not.toBeInTheDocument();
+      expect(within(tiles).queryByRole('button', { name: '간식 안 먹음' })).not.toBeInTheDocument();
+
+      fireEvent.click(within(tiles).getByRole('button', { name: '저녁 안 먹음' }));
+      expect(await within(tiles).findByRole('button', { name: '저녁 안 먹음 취소' })).toBeInTheDocument();
+      fireEvent.click(within(tiles).getByRole('button', { name: '아침 안 먹음 취소' }));
+      expect(await within(tiles).findByRole('button', { name: '아침 안 먹음' })).toBeInTheDocument();
+      expect(calls).toEqual([`PUT ${today} dinner`, `DELETE ${today} breakfast`]);
+    });
+
+    it('다른 날의 표시는 오늘 칸에 보이지 않고, 빈 칸을 누르면 그 끼니로 새 기록', async () => {
+      withTodaySkips([{ date: '2026-01-01', slot: 'dinner' }]);
+      renderHome();
+      await screen.findByText('김치찌개');
+      const tiles = todayTiles();
+      expect(await within(tiles).findByRole('button', { name: '저녁 안 먹음' })).toBeInTheDocument();
+      fireEvent.click(within(tiles).getByText('아침', { selector: '.meal-slot-label' }).closest('button')!);
+      await waitFor(() => expect(handoff()).toMatchObject({ ask: { slot: 'breakfast' } }));
+    });
   });
 
   // 어제가 한 끼만 적혀 영양 평균에서 빠지면 빈 끼니를 묻는다(달력의 끼니 칸으로 알아낸다).
@@ -738,9 +799,8 @@ describe('MealHomePage — 식단 홈', () => {
     expect(screen.queryByRole('link', { name: '한 번에 정리' })).not.toBeInTheDocument();
     fireEvent.click(within(within(nudge).getAllByRole('listitem')[1]!).getByRole('button', { name: '기록하기' }));
     expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
-    const draft = useMealDraftStore.getState();
-    expect([draft.slot, draft.eatenDate]).toEqual(['dinner', yesterday]);
-    expect(new Date(draft.eatenAt).getHours()).toBe(19);
+    // 입력 화면이 어제 저녁(그 끼니의 평소 시각)으로 연다.
+    expect(handoff()).toMatchObject({ ask: { slot: 'dinner', date: yesterday }, opening: 'fresh' });
   });
 
   it('지난 2주에 한 끼만 적혀 평균에서 빠진 날이 둘 이상이면 영양 탭 정리(펼친 채)로 가는 한 줄을 띄운다', async () => {

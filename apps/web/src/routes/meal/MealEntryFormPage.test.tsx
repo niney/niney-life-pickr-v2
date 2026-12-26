@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useParams, type InitialEntry } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import type { MealRecommendationType } from '@repo/api-contract';
+import type { FrequentMealItemType, MealEntryType, MealRecommendationType } from '@repo/api-contract';
+import { toLocalDateKey } from '@repo/utils';
 import {
+  emptyMealItem,
+  mealDraftInitForRepeat,
+  prepareMealEntry,
   setMealDraftPrincipal,
   startMealDraftFromRecommendation,
   useAuthStore,
   useMealDraftStore,
+  type MealEntryAsk,
 } from '@repo/shared';
 import { exifJpeg } from '~/test/fixtures/exifJpeg';
 import { server } from '~/test/msw';
 import { MealEditPage, MealNewPage } from './MealEntryFormPage';
+import { mealEntryState } from './mealEntryStart';
 
 // 식단 입력(웹) — 새 기록과 수정. 저장 payload(출처·추천 연결·사진·인식 원본), 사진 넣기(고르기·끌어다 놓기·
 // 붙여넣기 → 올리기 → 인식, 촬영 시각 반영)와 draft 복원 대기·이어 쓰기 규칙을 고정한다.
@@ -35,6 +41,7 @@ const RECOGNIZE_URL = '/api/v1/meals/recognize';
 const PLACE_MENUS_URL = '/api/v1/meals/place-menus';
 const EXTRAS_URL = '/api/v1/meals/extras';
 const RESTAURANTS_URL = '/api/v1/restaurants/public';
+const SKIPS_URL = '/api/v1/meals/skips';
 
 const placeMenu = (over: Partial<Record<string, unknown>> = {}) => ({
   menuName: '묵은지 김치찌개',
@@ -137,6 +144,10 @@ const quickItem = (over: Partial<Record<string, unknown>> = {}) => ({
   ...over,
 });
 
+// 입구가 들고 오는 자주 먹은 음식(계약 타입).
+const quickAsk = (over: Partial<Record<string, unknown>> = {}) =>
+  quickItem(over) as unknown as FrequentMealItemType;
+
 const savedEntry = (over: Partial<Record<string, unknown>> = {}) => ({
   id: 'e1',
   eatenAt: '2026-09-27T03:30:00.000Z',
@@ -185,7 +196,8 @@ const savedEntry = (over: Partial<Record<string, unknown>> = {}) => ({
 // 상세 자리 — 어느 기록으로 갔는지 보이게 id 를 찍는다.
 const DetailProbe = () => <p>상세 화면 {useParams().id}</p>;
 
-const renderAt = (path: string) =>
+// path 는 주소 또는 화면 기록(state)까지 실은 위치 — 새 기록의 입구가 넘긴 판정을 싣는다(withEntry).
+const renderAt = (path: InitialEntry) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
@@ -198,6 +210,25 @@ const renderAt = (path: string) =>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
+// 입구(홈 끼니 칸·자주 먹은 음식·식당의 먹었어요·같은 메뉴로 새 기록…)를 거쳐 연 새 기록 — 입구처럼 남은 draft 를 판정해 싣는다.
+const withEntry = (ask: MealEntryAsk): InitialEntry => ({
+  pathname: '/meal/new',
+  state: mealEntryState(prepareMealEntry(ask)),
+});
+
+// 쓰다 둔 새 기록 — 9월 28일 점심, 김치찌개.
+const startLeftover = () => {
+  useMealDraftStore.getState().start({
+    eatenAt: '2026-09-28T03:00:00.000Z',
+    eatenDate: '2026-09-28',
+    slot: 'lunch',
+  });
+  useMealDraftStore.getState().addItem({ ...emptyMealItem(), name: '김치찌개' });
+};
+
+const foodNames = () =>
+  screen.getAllByLabelText('음식 이름').map((input) => (input as HTMLInputElement).value);
 
 describe('MealEntryFormPage', () => {
   beforeEach(async () => {
@@ -213,6 +244,9 @@ describe('MealEntryFormPage', () => {
         }),
       ),
       http.get(FREQUENT_URL, () => HttpResponse.json({ items: [] })),
+      // 새로 열 때 기본 끼니의 재료 — 오늘 적은 기록·'안 먹음'. 기본은 둘 다 없다.
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(SKIPS_URL, () => HttpResponse.json({ skips: [] })),
       // 같이 먹은 것 — 기본은 낼 칩이 없어 묻지 않는다('같이 먹은 것' describe 가 칩을 준다).
       http.get(EXTRAS_URL, ({ request }) =>
         HttpResponse.json({
@@ -696,14 +730,206 @@ describe('MealEntryFormPage', () => {
     });
   });
 
-  it('수정 — 취소하면 draft 를 버리고 상세로 돌아간다', async () => {
+  // 2026-12-26 — '취소'가 묻지 않고 초안을 지웠다. 같은 화면의 닫기(✕·Esc)와 같게 한다.
+  it('수정 — 취소는 닫기와 같다: 고친 것이 없으면 묻지 않고 상세로, 고쳤으면 버릴지 묻는다', async () => {
     server.use(
       http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(savedEntry({ photos: [] }))),
     );
-    renderAt('/meal/e1/edit');
+    const first = renderAt('/meal/e1/edit');
     fireEvent.click(await screen.findByRole('button', { name: '취소' }));
     expect(await screen.findByText('상세 화면 e1')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    first.unmount();
+    // 다음 화면은 서버 기록을 받아 새로 채운다(고친 것과 견줄 원본이 먼저 와 있게).
+    useMealDraftStore.getState().clear();
+
+    renderAt('/meal/e1/edit');
+    fireEvent.change(await screen.findByLabelText('메모'), { target: { value: '팀 점심 · 고치는 중' } });
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    const ask = screen.getByRole('alertdialog', { name: '고친 내용 버리기' });
+    fireEvent.click(within(ask).getByRole('button', { name: '계속 고치기' }));
+    expect(screen.getByLabelText('메모')).toHaveValue('팀 점심 · 고치는 중');
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog', { name: '고친 내용 버리기' })).getByRole('button', { name: '버리고 닫기' }),
+    );
+    expect(await screen.findByText('상세 화면 e1')).toBeInTheDocument();
     expect(useMealDraftStore.getState().entryId).toBeNull();
+  });
+
+  it('새 기록 — 취소는 쓰던 것을 남겨 두고 닫는다(다시 열면 그대로 이어 쓴다)', async () => {
+    const first = renderAt('/meal/new');
+    fireEvent.change(await screen.findByLabelText('메모'), { target: { value: '쓰던 메모' } });
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(await screen.findByText('목록 화면')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(useMealDraftStore.getState().memo).toBe('쓰던 메모');
+    first.unmount();
+
+    renderAt('/meal/new');
+    expect(await screen.findByLabelText('메모')).toHaveValue('쓰던 메모');
+  });
+
+  // 2026-12-26 — 쓰다 둔 새 기록이 있을 때 입구가 그 위에 값을 말없이 얹거나(알림도 없이) 지우던 것. 앱과 같은 판정으로 연다.
+  describe('입구로 열 때 쓰다 둔 새 기록', () => {
+    it('끼니를 정해 왔으면(홈 저녁 칸) 쓰던 점심을 저녁으로 바꾸지 않고 알린다 — 새로 쓰기는 저녁으로 새로', async () => {
+      startLeftover();
+      renderAt(withEntry({ slot: 'dinner' }));
+      const note = await screen.findByText(/9월 28일 점심 기록을 쓰다 둔 그대로 열었어요/);
+      expect(note).toHaveTextContent('오늘 저녁은 새로 쓰기로 적어 주세요.');
+      expect(foodNames()).toEqual(['김치찌개']);
+      expect(useMealDraftStore.getState().slot).toBe('lunch');
+
+      fireEvent.click(within(note).getByRole('button', { name: '새로 쓰기' }));
+      await waitFor(() => expect(foodNames()).toEqual(['']));
+      const draft = useMealDraftStore.getState();
+      expect([draft.slot, draft.eatenDate]).toEqual(['dinner', toLocalDateKey(new Date())]);
+      expect(screen.queryByText(/쓰다 둔/)).not.toBeInTheDocument();
+    });
+
+    it('자주 먹은 음식은 쓰던 기록에 얹고 알린다', async () => {
+      startLeftover();
+      renderAt(withEntry({ quick: quickAsk({ name: '제육볶음', foodId: 'f-jeyuk', isMain: true }), slot: 'dinner' }));
+      expect(await screen.findByText(/쓰다 둔 9월 28일 점심 기록에 ‘제육볶음’도 넣었어요/)).toBeInTheDocument();
+      expect(foodNames()).toEqual(['김치찌개', '제육볶음']);
+      expect(useMealDraftStore.getState().slot).toBe('lunch');
+    });
+
+    it("다른 식당에서 쓰다 둔 기록은 식당을 바꾸지 않고 알린다 — 새로 쓰기는 이 식당으로 새로", async () => {
+      startLeftover();
+      useMealDraftStore.getState().setPlace({ placeId: 'p2', placeName: '만감' });
+      renderAt(withEntry({ place: { placeId: 'p1', placeName: '미스터유' } }));
+      const note = await screen.findByText(/‘만감’ 기록을 쓰다 둔 그대로 열었어요/);
+      expect(note).toHaveTextContent('‘미스터유’에서 먹은 것은 새로 쓰기로 적어 주세요.');
+      expect(useMealDraftStore.getState().placeId).toBe('p2');
+
+      fireEvent.click(within(note).getByRole('button', { name: '새로 쓰기' }));
+      await waitFor(() => expect(useMealDraftStore.getState().placeId).toBe('p1'));
+      expect(foodNames()).toEqual(['']);
+    });
+
+    it('같은 메뉴로 새 기록·추천의 먹은 메뉴는 쓰던 기록을 지우지 않는다 — 새로 쓰기를 눌러야 고른 메뉴로', async () => {
+      startLeftover();
+      const repeat = mealDraftInitForRepeat(savedEntry() as unknown as MealEntryType, new Date());
+      renderAt(withEntry({ init: repeat, slot: 'lunch' }));
+      const note = await screen.findByText(/점심 기록을 쓰다 둔 그대로 열었어요/);
+      expect(note).toHaveTextContent('고른 메뉴는 새로 쓰기로 적어 주세요.');
+      expect(foodNames()).toEqual(['김치찌개']);
+      expect(useMealDraftStore.getState().placeName).toBeNull();
+
+      fireEvent.click(within(note).getByRole('button', { name: '새로 쓰기' }));
+      await waitFor(() => expect(useMealDraftStore.getState().placeName).toBe('숯토리'));
+      expect(useMealDraftStore.getState().slot).toBe('lunch');
+      expect(useMealDraftStore.getState().memo).toBe('');
+    });
+
+    it('쓰다 둔 것이 없으면 들고 온 것으로 새로 연다(알림 없이)', async () => {
+      renderAt(withEntry({ quick: quickAsk({ name: '제육볶음', isMain: true }), slot: 'lunch' }));
+      await waitFor(() => expect(foodNames()).toEqual(['제육볶음']));
+      expect(useMealDraftStore.getState().slot).toBe('lunch');
+      expect(screen.queryByText(/쓰다 둔/)).not.toBeInTheDocument();
+    });
+
+    it('수정 — 쓰다 둔 새 기록이 있으면 말없이 덮지 않고, 쓰던 기록을 열지 지우고 고칠지 고르게 한다', async () => {
+      server.use(http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(savedEntry({ photos: [] }))));
+      startLeftover();
+      const first = renderAt('/meal/e1/edit');
+      const box = await screen.findByRole('region', { name: '쓰다 둔 기록' });
+      expect(box).toHaveTextContent('쓰다 둔 9월 28일 점심 기록(김치찌개)이 있어요.');
+      expect(useMealDraftStore.getState().entryId).toBeNull();
+      // 쓰던 기록 열기 — 새 기록 화면에서 그대로(이어 쓰기 알림은 붙이지 않는다).
+      fireEvent.click(within(box).getByRole('button', { name: '쓰던 기록 열기' }));
+      await waitFor(() => expect(foodNames()).toEqual(['김치찌개']));
+      expect(screen.queryByText(/쓰다 둔/)).not.toBeInTheDocument();
+      first.unmount();
+
+      renderAt('/meal/e1/edit');
+      const again = await screen.findByRole('region', { name: '쓰다 둔 기록' });
+      fireEvent.click(within(again).getByRole('button', { name: '지우고 고치기' }));
+      expect(await screen.findByDisplayValue('팀 점심')).toBeInTheDocument();
+      expect(useMealDraftStore.getState().entryId).toBe('e1');
+    });
+  });
+
+  // 2026-12-26 — '+'로 열면 시계 구간만으로 끼니를 정해 오후 3시 점심이 '간식', 밤 10시 저녁이 '야식'이 됐다.
+  describe('기본 끼니·시각', () => {
+    const presets = (times: Record<string, string>) =>
+      http.get(PRESETS_URL, () =>
+        HttpResponse.json({
+          presets: Object.entries(times).map(([slot, time]) => ({ slot, time, fromRecords: true, sampleCount: 9 })),
+        }),
+      );
+    const timeInput = () => screen.getByLabelText('먹은 시각');
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("'+'로 열면 오늘 빈 끼니·평소 시각으로 — 오후 3시에 점심이 비었으면 평소 점심 시각의 점심, 밤 10시 저녁이 비었으면 저녁", async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 15, 0) });
+      server.use(
+        presets({ lunch: '12:40', dinner: '19:30' }),
+        http.get(ENTRIES_URL, () =>
+          HttpResponse.json({ items: [savedEntry({ id: 'b1', slot: 'breakfast', eatenDate: '2026-12-26' })], nextCursor: null }),
+        ),
+      );
+      const first = renderAt('/meal/new');
+      expect(await screen.findByRole('button', { name: '점심' })).toHaveAttribute('aria-pressed', 'true');
+      expect(timeInput()).toHaveValue('12:40');
+      first.unmount();
+
+      // 밤 10시 — 저녁이 비었고 '안 먹음'도 아니다(평소 저녁 19:30 에서 세 시간 안).
+      useMealDraftStore.getState().clear();
+      vi.setSystemTime(new Date(2026, 11, 26, 22, 0));
+      renderAt('/meal/new');
+      expect(await screen.findByRole('button', { name: '저녁' })).toHaveAttribute('aria-pressed', 'true');
+      expect(timeInput()).toHaveValue('19:30');
+    });
+
+    it("오늘 그 끼니를 적었거나 '안 먹음'이면 시계 구간 그대로", async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 15, 0) });
+      server.use(
+        presets({ lunch: '12:40' }),
+        http.get(SKIPS_URL, () => HttpResponse.json({ skips: [{ date: '2026-12-26', slot: 'lunch' }] })),
+      );
+      renderAt('/meal/new');
+      expect(await screen.findByRole('button', { name: '간식' })).toHaveAttribute('aria-pressed', 'true');
+      expect(timeInput()).toHaveValue('15:00');
+    });
+
+    it('끼니를 정해 왔으면 그 끼니의 평소 시각 — 손대지 않은 시각은 끼니 칩을 바꾸면 그 끼니의 평소 시각으로 함께 옮긴다', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 15, 0) });
+      server.use(presets({ lunch: '12:40', dinner: '18:20' }));
+      renderAt(withEntry({ slot: 'dinner' }));
+      expect(await screen.findByRole('button', { name: '저녁' })).toHaveAttribute('aria-pressed', 'true');
+      expect(timeInput()).toHaveValue('18:20');
+
+      fireEvent.click(screen.getByRole('button', { name: '점심' }));
+      expect(timeInput()).toHaveValue('12:40');
+      // 지금 끼니(간식)로 바꾸면 지금.
+      fireEvent.click(screen.getByRole('button', { name: '간식' }));
+      expect(timeInput()).toHaveValue('15:00');
+      // 날짜만 옮겨도 시각은 손대지 않은 것 — 그날 그 끼니의 평소 시각으로.
+      fireEvent.change(screen.getByLabelText('먹은 날짜'), { target: { value: '2026-12-24' } });
+      fireEvent.click(screen.getByRole('button', { name: '저녁' }));
+      expect(timeInput()).toHaveValue('18:20');
+      expect(useMealDraftStore.getState().eatenDate).toBe('2026-12-24');
+
+      // 시각을 손으로 정하면 끼니를 바꿔도 그대로.
+      fireEvent.change(timeInput(), { target: { value: '17:05' } });
+      fireEvent.click(screen.getByRole('button', { name: '점심' }));
+      expect(timeInput()).toHaveValue('17:05');
+      expect(useMealDraftStore.getState().slot).toBe('lunch');
+    });
+
+    it('수정은 저장된 시각이라 끼니 칩을 바꿔도 시각을 옮기지 않는다', async () => {
+      server.use(http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(savedEntry({ photos: [] }))));
+      renderAt('/meal/e1/edit');
+      const before = await screen.findByLabelText('먹은 시각');
+      const value = (before as HTMLInputElement).value;
+      fireEvent.click(screen.getByRole('button', { name: '저녁' }));
+      expect(timeInput()).toHaveValue(value);
+      expect(useMealDraftStore.getState().slot).toBe('dinner');
+    });
   });
 
   it('사진을 고르면 올리고 인식해 음식 줄을 채우고, 사진·인식 원본과 함께 photo 출처로 저장한다', async () => {
@@ -829,7 +1055,7 @@ describe('MealEntryFormPage', () => {
     expect(body).toMatchObject({ source: 'photo', photoTokens: ['tok-1'], recognition: null });
   });
 
-  it('올리는 동안은 저장을 막고, 그사이 취소하면 방금 올린 사진을 지운다', async () => {
+  it('올리는 동안은 저장을 막고, 수정 중 그사이 취소하면 버릴지 묻고 버리면 방금 올린 사진을 지운다', async () => {
     let releaseUpload: (() => void) | null = null;
     const deleted: string[] = [];
     server.use(
@@ -844,24 +1070,9 @@ describe('MealEntryFormPage', () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    useMealDraftStore.getState().start({
-      eatenAt: '2026-09-28T10:00:00.000Z',
-      eatenDate: '2026-09-28',
-      slot: 'dinner',
-    });
-    useMealDraftStore.getState().addItem({
-      name: '김밥',
-      foodId: null,
-      dishType: null,
-      mainIngredient: null,
-      cuisine: null,
-      portion: null,
-      isMain: true,
-      confidence: null,
-      source: 'manual',
-      candidates: [],
-    });
-    renderAt('/meal/new');
+    // 수정 중 — 올리는 동안 닫으면(취소) 고치는 중이라 버릴지 묻는다(2026-12-26 전엔 취소가 묻지 않고 버렸다).
+    server.use(http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(savedEntry({ photos: [] }))));
+    renderAt('/meal/e1/edit');
     const save = await screen.findByRole('button', { name: '저장' });
     expect(save).toBeEnabled();
 
@@ -871,10 +1082,40 @@ describe('MealEntryFormPage', () => {
     await waitFor(() => expect(releaseUpload).not.toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: '취소' }));
-    expect(await screen.findByText('목록 화면')).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole('alertdialog', { name: '고친 내용 버리기' })).getByRole('button', { name: '버리고 닫기' }),
+    );
+    expect(await screen.findByText('상세 화면 e1')).toBeInTheDocument();
     releaseUpload!();
     await waitFor(() => expect(deleted).toEqual(['tok-late']));
     expect(useMealDraftStore.getState().photos).toEqual([]);
+  });
+
+  it('새 기록 — 올리는 동안 닫아도(취소) 쓰던 기록이라 올린 사진은 그 기록에 남는다', async () => {
+    photoHandlers();
+    let releaseUpload: (() => void) | null = null;
+    const deleted: string[] = [];
+    server.use(
+      http.post(PHOTOS_URL, async () => {
+        await new Promise<void>((resolve) => {
+          releaseUpload = resolve;
+        });
+        return HttpResponse.json({ token: 'tok-late', previewUrl: '', thumbUrl: '', width: 1, height: 1, byteSize: 1 });
+      }),
+      http.delete(`${PHOTOS_URL}/:token`, ({ params }) => {
+        deleted.push(String(params.token));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderAt('/meal/new');
+    await screen.findByLabelText('음식 이름');
+    fireEvent.change(fileInput(), { target: { files: [photoFile()] } });
+    await waitFor(() => expect(releaseUpload).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(await screen.findByText('목록 화면')).toBeInTheDocument();
+    releaseUpload!();
+    await waitFor(() => expect(useMealDraftStore.getState().photos.map((p) => p.token)).toEqual(['tok-late']));
+    expect(deleted).toEqual([]);
   });
 
   it('사진 칸 — 사진을 누르면 크게 보고, 모서리 X 는 크게 보지 않고 사진만 뺀다', async () => {

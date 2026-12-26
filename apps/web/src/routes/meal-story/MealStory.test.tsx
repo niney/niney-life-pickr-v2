@@ -8,6 +8,7 @@ import type { MealStoryFigureType, MealStoryType } from '@repo/api-contract';
 import { setMealDraftPrincipal, useAuthStore, useMealDraftStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { MealEntry } from '../meal/MealEntry';
+import { mealEntryHandoffOf } from '../meal/mealEntryStart';
 import { startStoryFonts } from './mealStoryFont';
 import { toMotionMine } from './mealStoryMine';
 import type { StoryVideoProps } from './motion/StoryVideo';
@@ -204,13 +205,21 @@ const Where = () => {
   return <p data-testid="where">{`${loc.pathname}${loc.search}`}</p>;
 };
 
+// 새 기록 화면 자리 — 입구가 넘긴 판정(남은 draft 를 본 것과 들고 온 음식)을 찍는다. 새로 여는 것은 입력 화면이 한다.
+const NewEntryProbe = () => (
+  <>
+    <p>새 기록 화면</p>
+    <output data-testid="handoff">{JSON.stringify(mealEntryHandoffOf(useLocation().state))}</output>
+  </>
+);
+
 const renderAt = (path: string) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
         <Suspense fallback={null}>
           <Routes>
-            <Route path="/meal/new" element={<p>새 기록 화면</p>} />
+            <Route path="/meal/new" element={<NewEntryProbe />} />
             <Route path="/meal/*" element={<MealEntry />} />
             <Route path="/login" element={<p>로그인 화면</p>} />
           </Routes>
@@ -382,7 +391,7 @@ describe('건강식단 스토리', () => {
     expect(screen.getByTestId('where')).toHaveTextContent(`/login?next=${encodeURIComponent(`/meal/stories/${story.slug}?s=4`)}`);
   });
 
-  it('이 레시피로 기록(로그인) — 음식을 받아 draft 에 담고 /meal/new 로 간다', async () => {
+  it('이 레시피로 기록(로그인) — 음식을 받아 /meal/new 로 넘긴다(쓰다 둔 기록이 있으면 그 위에 얹는다)', async () => {
     useAuthStore.setState({ token: 't', user, isGuest: false });
     await setMealDraftPrincipal('u1');
     useMealDraftStore.getState().clear();
@@ -391,11 +400,24 @@ describe('건강식단 스토리', () => {
         HttpResponse.json({ foodId: 'food-1', name: '저염 토마토 스파게티', dishType: 'noodle' }),
       ),
     );
+    const first = renderAt(`/meal/stories/${story.slug}?s=4`);
+    fireEvent.click(await screen.findByRole('button', { name: '이 레시피로 기록' }));
+    expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
+    // 이어 쓸 것이 없어 새로 — 입력 화면이 이 음식으로 연다.
+    const handed = JSON.parse(screen.getByTestId('handoff').textContent ?? 'null');
+    expect(handed.opening).toBe('fresh');
+    expect(handed.ask.quick).toMatchObject({ name: '저염 토마토 스파게티', foodId: 'food-1', dishType: 'noodle' });
+    first.unmount();
+
+    // 쓰다 둔 기록이 있으면 그 위에 얹고(입력 화면이 알린다) — 말없이 섞지 않는다.
+    useMealDraftStore.getState().start({ eatenAt: '2026-12-20T03:00:00.000Z', eatenDate: '2026-12-20', slot: 'lunch', memo: '쓰던 것' });
     renderAt(`/meal/stories/${story.slug}?s=4`);
     fireEvent.click(await screen.findByRole('button', { name: '이 레시피로 기록' }));
     expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
+    expect(JSON.parse(screen.getByTestId('handoff').textContent ?? 'null').opening).toBe('added');
     const items = useMealDraftStore.getState().items;
     expect(items.map((i) => [i.name, i.foodId, i.source])).toEqual([['저염 토마토 스파게티', 'food-1', 'catalog']]);
+    expect(useMealDraftStore.getState().memo).toBe('쓰던 것');
   });
 
   it('먹은 메뉴 기록하기(레시피 없이 메뉴를 견주는 편) — 비로그인은 로그인으로(돌아올 주소), 레시피 단추는 없다', async () => {

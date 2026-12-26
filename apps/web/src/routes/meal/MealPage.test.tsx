@@ -45,6 +45,23 @@ const skipsBackend = (initial: { date: string; slot: string }[] = []) => {
   };
 };
 
+// 새 기록 화면(입력)이 열리며 묻는 것 — 계정·평소 시각·자주 먹은 음식, 그리고 기본 끼니의 재료인 오늘 '안 먹음'(테스트가 이미
+// '안 먹음' 대역을 깔았으면 skips: false). 오늘 기록 목록은 테스트마다 깐 기록 목록 대역이 받는다.
+const entryFormHandlers = ({ skips = true }: { skips?: boolean } = {}) => [
+  http.get('/api/v1/auth/me', () =>
+    HttpResponse.json({
+      id: 'u1',
+      email: 'u@x.com',
+      role: 'USER',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+  ),
+  http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
+  http.get('/api/v1/meals/items/frequent', () => HttpResponse.json({ items: [] })),
+  ...(skips ? [http.get(SKIPS_URL, () => HttpResponse.json({ skips: [] }))] : []),
+];
+
 // 통계 — 묶음별 영양 몫(나트륨: 찌개 60% · 김치(반찬) 30% · 밥 10%).
 const groupNutrient = (key: string, label: string, unit: string, amount: number, share: number) => ({
   key,
@@ -846,10 +863,10 @@ describe('MealPage', () => {
     expect(within(glance).getByText('기록상 부족', { selector: 'b' }).closest('p')).toHaveTextContent(
       '안 적은 반찬·과일·우유가 있을 수 있어 단정하지 않았어요. 식단을 적을 때 반찬·우유·과일을 묻는 칸에 답해 주세요(안 먹었으면 ‘없음’). 4일 중 3일쯤 답하면',
     );
-    // 지난 기록은 영양 탭에서 한꺼번에 답한다 — 펼친 채 여는 주소.
+    // 지난 기록은 영양 탭에서 한꺼번에 답한다 — 펼친 채, 고른 기간(1달)에 가까운 28일로 여는 주소.
     expect(within(glance).getByRole('link', { name: '지난 기록에 한꺼번에 답하기' })).toHaveAttribute(
       'href',
-      '/meal/nutrition?extras=open',
+      '/meal/nutrition?days=28&extras=open',
     );
     // 아래 영양소 묶음의 머리도 같은 글자 — 줄('기록상 부족')과 어긋나지 않는다.
     const card = screen.getByRole('region', { name: '영양소 자세히 · 1달' });
@@ -860,6 +877,14 @@ describe('MealPage', () => {
     expect(sodium).toHaveAttribute('data-dashed', 'true');
     expect(sodium).toHaveClass('meal-flag', 'meal-faint');
     expect(within(card).queryByText('기준 안')).not.toBeInTheDocument();
+
+    // 1주로 바꾸면 영양 탭도 7일로 연다(고른 기간에 가깝게).
+    fireEvent.click(screen.getByRole('button', { name: '1주' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: /^한눈에/ })).getByRole('link', { name: '지난 기록에 한꺼번에 답하기' }),
+      ).toHaveAttribute('href', '/meal/nutrition?days=7&extras=open'),
+    );
   });
 
   it('통계 한눈에 — 기록이 모자라 판정하지 않은 기간은 축을 늘어놓지 않고 까닭만 말한다', async () => {
@@ -1292,6 +1317,76 @@ describe('MealPage', () => {
     expect(second.closest('.opacity-60')).toBeNull();
   });
 
+  // 2026-12-26 — 빈 날은 '이 날은 기록이 없어요.'로 끝났다. 그 날짜로 시작하는 길을 둔다.
+  it('달력 — 고른 날에 [이 날 기록하기]: 지난날은 그날 아직 빈 첫 끼니로 그 날짜의 새 기록을 열고, 앞으로 올 날에는 없다', async () => {
+    await setMealDraftPrincipal('u1');
+    useMealDraftStore.getState().clear();
+    const first = new Date();
+    first.setDate(1);
+    const monthOf = (offset: number) => {
+      const d = new Date(first);
+      d.setMonth(d.getMonth() + offset);
+      return toLocalDateKey(d).slice(0, 7);
+    };
+    const prev = monthOf(-1);
+    server.use(
+      http.get(ENTRIES_URL, ({ request }) => {
+        const from = new URL(request.url).searchParams.get('from');
+        return HttpResponse.json({
+          items: from === `${prev}-11` ? [entry({ id: 'p11', eatenDate: from, slot: 'breakfast' })] : [],
+          nextCursor: null,
+        });
+      }),
+      http.get(CALENDAR_URL, ({ request }) => {
+        const month = new URL(request.url).searchParams.get('month') ?? '';
+        return HttpResponse.json({
+          month,
+          days: month === prev ? [{ date: `${prev}-11`, count: 1, slots: ['breakfast'], hasPhoto: false, kcal: 400 }] : [],
+        });
+      }),
+      ...entryFormHandlers(),
+    );
+    renderPage(undefined, '/meal/calendar');
+    // 다음 달 — 앞으로 올 날은 적을 수 없다.
+    fireEvent.click(await screen.findByRole('button', { name: '다음 달' }));
+    fireEvent.click(await screen.findByRole('button', { name: /월 10일,/ }));
+    expect(await screen.findByText('이 날은 기록이 없어요.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '이 날 기록하기' })).not.toBeInTheDocument();
+
+    // 지난달 — 빈 날에도, 아침만 적힌 날에도.
+    fireEvent.click(screen.getByRole('button', { name: '이전 달' }));
+    fireEvent.click(screen.getByRole('button', { name: '이전 달' }));
+    fireEvent.click(await screen.findByRole('button', { name: /월 10일,/ }));
+    expect(await screen.findByText('이 날은 기록이 없어요.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '이 날 기록하기' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /월 11일,/ }));
+    await screen.findByText(/숯토리/);
+    fireEvent.click(screen.getByRole('button', { name: '이 날 기록하기' }));
+    await waitFor(() => {
+      const draft = useMealDraftStore.getState();
+      expect([draft.eatenDate, draft.slot]).toEqual([`${prev}-11`, 'lunch']);
+    });
+  });
+
+  it("기록 목록 — 한 끼만 적힌 지난날에 [이 날 기록하기] — '안 먹음'뿐이던 자리에서 그날 남은 첫 끼니로 연다", async () => {
+    await setMealDraftPrincipal('u1');
+    useMealDraftStore.getState().clear();
+    const backend = skipsBackend();
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [entry()], nextCursor: null })),
+      ...backend.handlers,
+      ...entryFormHandlers({ skips: false }),
+    );
+    renderPage();
+    const day = await screen.findByRole('region', { name: /8월 20일.* 기록|2026-08-20 기록|기록$/ });
+    fireEvent.click(await within(day).findByRole('button', { name: '이 날 기록하기' }));
+    // 점심만 적힌 날 — 남은 아침·저녁 가운데 아침으로.
+    await waitFor(() => {
+      const draft = useMealDraftStore.getState();
+      expect([draft.eatenDate, draft.slot]).toEqual(['2026-08-20', 'breakfast']);
+    });
+  });
+
   const photoEntry = () =>
     entry({ photos: [{ token: 'a'.repeat(8), width: 40, height: 30, byteSize: 100, sortOrder: 0 }] });
 
@@ -1553,14 +1648,40 @@ describe('MealPage — 추천·설정 탭', () => {
       http.get(RECOMMENDATIONS_URL, () => HttpResponse.json({ items: [recommendation] })),
     );
     renderPage(undefined, '/meal/recommend');
+    server.use(...entryFormHandlers());
     fireEvent.click(await screen.findByRole('button', { name: '연어초밥 먹은 메뉴로 기록' }));
 
+    // 쓰다 둔 기록이 없어 입력 화면이 고른 메뉴로 새로 연다.
+    await waitFor(() => expect(useMealDraftStore.getState().originRecommendationId).toBe('r1'));
     const s = useMealDraftStore.getState();
-    expect(s.originRecommendationId).toBe('r1');
     expect(s.slot).toBe('dinner');
     expect(s.items).toEqual([
       expect.objectContaining({ name: '연어초밥', foodId: 'f2', source: 'recommendation' }),
     ]);
+  });
+
+  it('먹은 메뉴 기록 — 쓰다 둔 새 기록이 있으면 지우지 않고 알리고, 새로 쓰기를 눌러야 고른 메뉴로 연다', async () => {
+    await setMealDraftPrincipal('u1');
+    useMealDraftStore.getState().clear();
+    useMealDraftStore.getState().start({ eatenAt: '2026-08-21T03:00:00.000Z', eatenDate: '2026-08-21', slot: 'lunch', memo: '쓰던 메모' });
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(CONTEXT_URL, () =>
+        HttpResponse.json({ entryCount: 12, recentFoods: [], preference, latest: recommendation }),
+      ),
+      http.get(RECOMMENDATIONS_URL, () => HttpResponse.json({ items: [recommendation] })),
+      ...entryFormHandlers(),
+    );
+    renderPage(undefined, '/meal/recommend');
+    fireEvent.click(await screen.findByRole('button', { name: '연어초밥 먹은 메뉴로 기록' }));
+    const note = await screen.findByText(/점심 기록을 쓰다 둔 그대로 열었어요/);
+    expect(note).toHaveTextContent('고른 메뉴는 새로 쓰기로 적어 주세요.');
+    expect(useMealDraftStore.getState().memo).toBe('쓰던 메모');
+    expect(useMealDraftStore.getState().originRecommendationId).toBeNull();
+
+    fireEvent.click(within(note).getByRole('button', { name: '새로 쓰기' }));
+    await waitFor(() => expect(useMealDraftStore.getState().originRecommendationId).toBe('r1'));
+    expect(useMealDraftStore.getState().memo).toBe('');
   });
 
   it('이미 기록으로 이어진 추천은 기록 버튼 대신 그 기록으로 보낸다', async () => {
@@ -2050,10 +2171,30 @@ describe('MealPage — 영양 탭', () => {
     expect(within(review).getByText(/2일의 빈 끼니 3칸을 ‘안 먹음’으로 표시했어요/)).toBeInTheDocument();
     await waitFor(() => expect(analyses).toBeGreaterThan(1));
 
-    // [기록하기] — 어제 그 끼니(저녁)로 새 기록을 시작한다.
+    // [기록하기] — 어제 그 끼니(저녁)로 새 기록을 시작한다(입력 화면이 연다).
+    server.use(...entryFormHandlers({ skips: false }));
     fireEvent.click(within(dayGroup(day(-1))).getByRole('button', { name: '저녁 기록하기' }));
-    const draft = useMealDraftStore.getState();
-    expect([draft.slot, draft.eatenDate]).toEqual(['dinner', day(-1)]);
+    await waitFor(() => {
+      const draft = useMealDraftStore.getState();
+      expect([draft.slot, draft.eatenDate]).toEqual(['dinner', day(-1)]);
+    });
+  });
+
+  it('다른 화면이 실어 보낸 기간(?days=)으로 연다 — 홈 최근 30일은 28일', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(NUTRITION_URL, ({ request }) => {
+        const days = new URL(request.url).searchParams.get('days') ?? '';
+        asked.push(days);
+        return HttpResponse.json(analysis(Number(days)));
+      }),
+      http.get(ADVICE_URL, () => HttpResponse.json({ advice: null })),
+    );
+    renderPage(undefined, '/meal/nutrition?days=28');
+    expect(await screen.findByText(/최근 28일 중/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '28일' })).toHaveAttribute('aria-pressed', 'true');
+    expect(asked).not.toContain('14');
   });
 
   it('빠진 날 정리 — 홈 링크(?skips=open)로 오면 펼친 채, 모두 해제·선택이 되고, 되돌리기는 방금 표시한 칸만 지운다', async () => {

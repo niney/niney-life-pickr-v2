@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Camera, ChevronLeft, ChevronRight, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Loader2, Plus, SlidersHorizontal } from 'lucide-react';
 import type {
   MealDietAxisKeyType,
   MealEntrySourceType,
@@ -14,6 +14,7 @@ import {
   MEAL_BAR_METRICS,
   comparesPreviousPeriod,
   flaggedNutrients,
+  mealFirstEmptySlot,
   useInfiniteMealEntries,
   useMealCalendar,
   useMealEntries,
@@ -48,6 +49,7 @@ import { MEAL_MAIN_CLASS, MEAL_SIDE_CLASS, MEAL_SPLIT_CLASS } from './mealLayout
 import { MealBarSummary } from './MealBarSummary';
 import { dietGroupDomId } from './mealDiet';
 import { MealDietGlance } from './MealDietGlance';
+import { useOpenMealEntry } from './mealEntryStart';
 import { MealGroupBars } from './MealGroupBars';
 import { MealLink } from './MealLink';
 import { MEAL_PATH } from './mealPaths';
@@ -494,6 +496,7 @@ const MealCalendar = () => {
     selected ? { from: selected, to: selected, limit: 20 } : {},
     selected !== null,
   );
+  const startEntry = useOpenMealEntry();
 
   const cells = useMemo(() => {
     if (!monthRange(month)) return [];
@@ -621,6 +624,23 @@ const MealCalendar = () => {
                   ))}
                 </ul>
               )}
+              {/* 그 날짜로 새 기록(2026-12-26) — 빈 날·한 끼만 적힌 날을 여기서 채운다. 지난날은 그날 아직 빈 아침·점심·저녁 중
+                  첫 끼니로(오늘은 입력 화면이 오늘 빈 끼니·평소 시각으로 정한다). 앞으로 올 날은 적을 수 없다. */}
+              {!dayList.isLoading && selected <= today ? (
+                <button
+                  type="button"
+                  className="meal-btn-line mt-3"
+                  onClick={() =>
+                    startEntry({
+                      date: selected,
+                      slot: selected === today ? undefined : mealFirstEmptySlot(byDate.get(selected)?.slots ?? []),
+                    })
+                  }
+                >
+                  <Plus className="size-4" aria-hidden />
+                  이 날 기록하기
+                </button>
+              ) : null}
             </div>
           </section>
         </div>
@@ -747,6 +767,7 @@ const MealStats = () => {
             data={nutrients.data}
             loading={nutrients.isLoading}
             rangeLabel={rangeLabel}
+            days={days}
             onPickAxis={pickAxis}
           />
           <MealStatsNutrients

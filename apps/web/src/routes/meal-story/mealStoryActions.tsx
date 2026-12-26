@@ -2,13 +2,15 @@ import { Loader2, NotebookPen, Share2, Utensils } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { MealStoryType } from '@repo/api-contract';
-import { prepareMealEntry, useAuthStore, useMealStoryFood } from '@repo/shared';
+import { useAuthStore, useMealStoryFood } from '@repo/shared';
 import { cn } from '~/lib/utils';
-import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
+import { useNavigateMealEntry } from '../meal/mealEntryStart';
+import { MEAL_STORY_PATH } from '../meal/mealPaths';
 
 // 스토리 끝의 행동 — [이 레시피로 기록]은 레시피를 카탈로그 음식으로 맞춘 뒤(서버) 새 기록을 그 음식으로 채워 입력 화면으로
 // 간다. 로그인 전이면 로그인 뒤 이 장면으로 돌아온다. [공유하기]는 휴대폰 공유창, 없으면 링크 복사.
 // [먹은 메뉴 기록하기](레시피 없이 메뉴를 견주는 편)는 새 기록 화면으로 — 맨 위 '어디서 먹었나요'에서 식당을 고르고 그 집 메뉴에서 넣는다.
+// 쓰다 둔 새 기록이 있으면 다른 식단 입구와 같은 판정으로 — 레시피 음식은 그 기록에 얹고 입력 화면이 알린다(새로 쓰기).
 
 export const RecordRecipeButton = ({
   story,
@@ -27,6 +29,7 @@ export const RecordRecipeButton = ({
   const token = useAuthStore((s) => s.token);
   const navigate = useNavigate();
   const location = useLocation();
+  const startEntry = useNavigateMealEntry();
   const food = useMealStoryFood();
   if (!story.recipe) return null;
 
@@ -37,7 +40,7 @@ export const RecordRecipeButton = ({
     }
     food.mutate(swapped ? { slug: story.slug, swap } : story.slug, {
       onSuccess: (f) => {
-        prepareMealEntry({
+        startEntry({
           quick: {
             name: f.name,
             foodId: f.foodId,
@@ -53,7 +56,6 @@ export const RecordRecipeButton = ({
             from: 'default',
           },
         });
-        navigate(MEAL_PATH.new);
       },
       onError: () => toast.error('기록을 준비하지 못했어요. 잠시 뒤 다시 해 주세요.'),
     });
@@ -89,13 +91,13 @@ export const LogMealButton = ({
   const token = useAuthStore((s) => s.token);
   const navigate = useNavigate();
   const location = useLocation();
+  const startEntry = useNavigateMealEntry();
   const onClick = () => {
     if (!token) {
       navigate(`/login?next=${encodeURIComponent(returnTo ?? `${location.pathname}${location.search}`)}`);
       return;
     }
-    prepareMealEntry();
-    navigate(MEAL_PATH.new);
+    startEntry();
   };
   return (
     <button type="button" className={cn('mss-btn', primary && 'mss-btn-primary')} onClick={onClick}>

@@ -975,33 +975,45 @@ export const mealDraftInitForRepeat = (entry: MealEntryType, now: Date): MealDra
 
 // 추천 후보 → 먹은 기록 draft. 원본 추천 id 를 달아 두면 저장이 성공할 때만 서버가 추천과 기록을
 // 잇는다(`logged` 이벤트). 입력 화면으로의 이동은 호출하는 화면이 한다.
+// 웹은 쓰다 둔 기록이 있으면 덮지 않고 입력 화면에서 고르게 하려고 값(init)으로 넘긴다(2026-12-26) — 앱은 바로 연다.
+export const mealDraftInitFromRecommendation = (
+  rec: MealRecommendationType,
+  name: string,
+  mealType: MealTypeType | null,
+  now: Date = new Date(),
+): MealDraftInit => {
+  const item = rec.items.find((i) => i.name === name);
+  return {
+    eatenAt: now.toISOString(),
+    eatenDate: toLocalDateKey(now),
+    slot: rec.targetSlot,
+    mealType,
+    originRecommendationId: rec.id,
+    items: [
+      {
+        clientId: nextClientId(),
+        name,
+        foodId: item?.foodId ?? null,
+        dishType: item?.dishType ?? null,
+        mainIngredient: item?.mainIngredient ?? null,
+        cuisine: item?.cuisine ?? null,
+        portion: null,
+        isMain: true,
+        confidence: null,
+        source: 'recommendation',
+        candidates: [],
+      },
+    ],
+  };
+};
+
 export const startMealDraftFromRecommendation = (
   rec: MealRecommendationType,
   name: string,
   mealType: MealTypeType | null,
   now: Date = new Date(),
 ): void => {
-  const item = rec.items.find((i) => i.name === name);
-  const draft = useMealDraftStore.getState();
-  draft.start({
-    eatenAt: now.toISOString(),
-    eatenDate: toLocalDateKey(now),
-    slot: rec.targetSlot,
-    mealType,
-    originRecommendationId: rec.id,
-  });
-  draft.addItem({
-    name,
-    foodId: item?.foodId ?? null,
-    dishType: item?.dishType ?? null,
-    mainIngredient: item?.mainIngredient ?? null,
-    cuisine: item?.cuisine ?? null,
-    portion: null,
-    isMain: true,
-    confidence: null,
-    source: 'recommendation',
-    candidates: [],
-  });
+  useMealDraftStore.getState().start(mealDraftInitFromRecommendation(rec, name, mealType, now));
 };
 
 // draft 항목 → 서버 입력. candidates·clientId 는 계약에 없다.

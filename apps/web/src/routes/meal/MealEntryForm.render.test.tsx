@@ -43,6 +43,9 @@ describe('입력 폼 — 바뀐 칸만 다시 그린다', () => {
       http.get('/api/v1/auth/me', () => HttpResponse.json(USER)),
       http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
       http.get('/api/v1/meals/items/frequent', () => HttpResponse.json({ items: [] })),
+      // 새 기록의 기본 끼니 재료 — 오늘 적은 기록·'안 먹음'.
+      http.get('/api/v1/meals', () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get('/api/v1/meals/skips', () => HttpResponse.json({ skips: [] })),
       http.get('/api/v1/meals/extras', ({ request }) =>
         HttpResponse.json({
           date: new URL(request.url).searchParams.get('date'),

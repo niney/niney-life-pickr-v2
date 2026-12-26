@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { Loader2, Plus } from 'lucide-react';
 import { MEAL_MAX_ITEMS_PER_ENTRY, type MealSlotType } from '@repo/api-contract';
 import {
@@ -9,20 +9,29 @@ import {
   getMealDraftIdentity,
   isMealDraftChanged,
   isMealDraftIdentityCurrent,
-  isMealDraftStale,
+  isMealDraftLeftover,
   mealDraftInitFromEntry,
+  mealDraftNeedsFresh,
   mealDraftNoExtras,
+  mealDraftOpening,
+  mealEatenAtFor,
   mealItemNameKey,
+  mealLeftoverText,
+  mealUsualTimes,
   runMealDraftSaveSingleFlight,
-  startFreshMealDraft,
+  startMealEntryDraft,
   useCreateMealEntry,
   useCurrentUser,
   useFrequentMealItems,
   useMealDraftStore,
+  useMealEntries,
   useMealEntry,
+  useMealSkips,
   useMealTimePresets,
   useUpdateMealEntry,
+  type MealDraftDefaults,
   type MealDraftItem,
+  type MealEntryHandoff,
 } from '@repo/shared';
 import {
   MEAL_NEARBY_AUTO_WINDOW_MS,
@@ -31,6 +40,7 @@ import {
   MEAL_TYPES,
   MEAL_TYPE_LABEL,
   guessMealSlot,
+  mealDateLabel,
   parseLocalDateKey,
   parseTimeOfDay,
   toLocalDateKey,
@@ -50,18 +60,21 @@ import { useMealNearbyPlaces } from './useMealNearbyPlaces';
 import { useMealPhotoIntake } from './useMealPhotoIntake';
 import { useMealFrame, useMealLeave, useMealOpen } from './mealPanel';
 import { receiveMealPhotos } from './mealPhotoHandoff';
+import { mealEntryHandoffOf, mealEntryState } from './mealEntryStart';
 import { MEAL_PATH } from './mealPaths';
 
 // 식단 입력(웹) — 새 기록 / 기존 기록 수정. 사진을 넣으면 음식을 인식해 채우고(useMealPhotoIntake), 손으로
 // 적어도 된다. 사진·인식 규칙은 앱과 같다.
 //
-// 앱과 같은 mealDraftStore 를 쓴다(웹은 sessionStorage, 탭 수명). 그래서 새로고침해도 쓰던
-// 기록이 남고, 추천 탭의 "먹은 메뉴 기록"·상세의 "수정"·"같은 메뉴로 새 기록"이 draft 를 채운 뒤 이 화면으로
-// 넘어온다. 새로고침 직후에는 draft 복원이 끝날 때까지(useMealDraftReady) 화면을 열지 않는다.
+// 앱과 같은 mealDraftStore 를 쓴다(웹은 sessionStorage, 탭 수명). 그래서 새로고침해도 쓰던 기록이 남는다. 상세의 "수정"은
+// draft 를 채운 뒤 넘어오고, 새 기록의 입구(홈 끼니 칸·추천의 먹은 메뉴·같은 메뉴로 새 기록 등)는 남은 draft 를 판정해 화면
+// 기록에 실어 넘긴다(mealEntryStart) — 이 화면이 그대로 새로 열거나, 쓰다 둔 것을 열고 알린다. 새로고침 직후에는 draft 복원이
+// 끝날 때까지(useMealDraftReady) 화면을 열지 않는다.
 //
 // 2026-11-08 리뉴얼: 데스크톱은 모달 패널(약 880px — 왼쪽 사진·음식, 오른쪽 언제·어떻게, 아래 저장 줄), 좁은 화면은
-// 자체 상단바 + 아래 고정 저장 줄. 닫기(✕·Esc·바깥·←)는 새 기록이면 쓰던 것을 남겨 두고(다음에 이어 쓴다), 수정이면
-// 고친 내용이 있을 때 버릴지 묻는다(다시 '수정'을 누르면 서버 기록으로 새로 채워 고친 것이 사라진다).
+// 자체 상단바 + 아래 고정 저장 줄. 닫기(✕·Esc·바깥·←)와 '취소'는 새 기록이면 쓰던 것을 남겨 두고(다음에 이어 쓴다), 수정이면
+// 고친 내용이 있을 때 버릴지 묻는다(다시 '수정'을 누르면 서버 기록으로 새로 채워 고친 것이 사라진다). 2026-12-26 전에는 '취소'만
+// 묻지 않고 초안을 지웠다.
 
 // 'HH:MM' — eatenAt(ISO)은 UTC 지만 입력·표시는 로컬.
 const timeValue = (iso: string): string => {
@@ -70,6 +83,27 @@ const timeValue = (iso: string): string => {
 };
 
 const NEW_FALLBACK = { to: MEAL_PATH.home, label: '식단 홈' };
+
+// 화면이 정해 둔 시각(새로 열 때·끼니를 바꿀 때·평소 시각 칩) — draft 의 시:분이 아직 이것이면 사람이 손대지 않은 것이라, 끼니를
+// 바꿀 때 그 끼니의 평소 시각으로 함께 옮긴다. 시각 칸·'지금'·사진의 촬영 시각은 사람이 정한 것이라 옮기지 않는다. 수정은 저장된
+// 시각이라 적지 않는다. 화면 밖(모듈)에 둬 화면 폭이 바뀌어 다시 그려도 남는다. draft 는 한 번에 하나라 하나만 기억한다.
+let autoTime: { sessionId: string; minutes: number } | null = null;
+const minutesOf = (iso: string): number => {
+  const d = new Date(iso);
+  return d.getHours() * 60 + d.getMinutes();
+};
+const rememberAutoTime = (): void => {
+  const d = useMealDraftStore.getState();
+  autoTime = { sessionId: d.draftSessionId, minutes: minutesOf(d.eatenAt) };
+};
+const isAutoTime = (d: { draftSessionId: string; eatenAt: string }): boolean =>
+  autoTime !== null && autoTime.sessionId === d.draftSessionId && autoTime.minutes === minutesOf(d.eatenAt);
+
+// 새로 열 때 기본 끼니·시각의 재료(오늘 적은 끼니·평소 시각)를 기다리는 가장 긴 시간 — 서버가 늦으면 그때까지 받은 것으로(하나도
+// 없으면 시계 구간으로) 연다. 홈에서 들어오면 이미 받아 둔 조회라 기다리지 않는다.
+const DEFAULTS_WAIT_MS = 1500;
+
+const settled = (query: { status: string }): boolean => query.status !== 'pending';
 
 export const MealNewPage = () => (
   <MealDraftGate fallback={NEW_FALLBACK}>
@@ -104,44 +138,101 @@ const MealDraftGate = ({ fallback, children }: { fallback: Fallback; children: R
 };
 
 const NewMealDraft = () => {
-  const needsStart = useMealDraftStore((s) => s.entryId !== null || s.eatenDate === '');
-  const started = useRef(false);
-  // 한참 전에 쓰다 둔 새 기록으로 열리면 알린다 — 닫기(✕)가 쓰던 것을 남겨 두기 때문이다. 방금 채워 넘어온 draft
-  // (홈의 끼니 칸·추천의 먹은 메뉴·같은 메뉴로 새 기록)는 새것이라 알리지 않는다.
-  const [continued, setContinued] = useState(() =>
-    isMealDraftStale(useMealDraftStore.getState(), Date.now()),
-  );
+  const location = useLocation();
+  const today = toLocalDateKey(new Date());
+  // 기본 끼니·시각의 재료 — 오늘 적은 끼니·'안 먹음'과 끼니별 평소 시각. 홈과 같은 조회라 홈에서 들어오면 다시 받지 않는다.
+  const todayEntries = useMealEntries({ from: today, to: today, limit: 30 });
+  const todaySkips = useMealSkips(today, today);
+  const presets = useMealTimePresets();
+  const sessionId = useMealDraftStore((s) => s.draftSessionId);
+  const notInProgress = useMealDraftStore((s) => s.entryId !== null || s.eatenDate === '');
+  // 열 때 한 번 — 입구가 넘긴 판정(값을 바꾸기 전에 내렸다, mealEntryStart). 주소로 바로 열거나 '+'로 열었으면 지금 draft 로 같은
+  // 규칙을 쓴다. 새로 열지(fresh), 아니면 쓰다 둔 것을 열며 무엇이라고 알릴지(notice)를 정해 둔다.
+  const [opened] = useState(() => {
+    const d = useMealDraftStore.getState();
+    const now = Date.now();
+    const handed = mealEntryHandoffOf(location.state);
+    const handoff: MealEntryHandoff = handed ?? {
+      ask: {},
+      opening: mealDraftOpening(d, now),
+      sessionId: d.draftSessionId,
+    };
+    // 입구가 '새로'로 판정한 그 draft 가 그대로면 새로 연다 — 새로 연 뒤(세대가 바뀐 뒤) 다시 그려도 또 열지 않는다.
+    const fresh = handed
+      ? d.entryId !== null ||
+        d.eatenDate === '' ||
+        (handed.opening === 'fresh' && handed.sessionId === d.draftSessionId)
+      : mealDraftNeedsFresh(d, now);
+    return {
+      handoff,
+      fresh,
+      // 새로 열기 전의 draft 세대 — 새로 열면 바뀐다(그때까지 '불러오는 중').
+      startSession: d.draftSessionId,
+      notice: fresh ? null : mealLeftoverText(d, handoff.opening, handoff.ask, toLocalDateKey(new Date(now))),
+    };
+  });
+  const waiting = opened.fresh && sessionId === opened.startSession;
 
-  // 이어 쓸 새 기록이 없으면(처음 열었거나 수정하던 draft 가 남아 있으면) 지금 시각으로 연다.
-  // 탭 안에서 쓰다 만 새 기록은 그대로 이어진다(앱과 같은 규칙). draft 가 외부 저장소라 effect 다.
+  const defaults = (): MealDraftDefaults => ({
+    now: new Date(),
+    filled: todayEntries.data
+      ? [
+          ...todayEntries.data.items.map((entry) => entry.slot),
+          ...(todaySkips.data?.skips ?? []).filter((skip) => skip.date === today).map((skip) => skip.slot),
+        ]
+      : undefined,
+    usual: mealUsualTimes(presets.data),
+  });
+  const ready = settled(todayEntries) && settled(todaySkips) && settled(presets);
+  // 기다리다 시간이 다 되면 그때까지 받은 것으로 연다 — 타이머가 최신 재료를 읽게 한다.
+  const latestDefaults = useRef(defaults);
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    const current = useMealDraftStore.getState();
-    if (current.entryId === null && current.eatenDate !== '') return;
-    startFreshMealDraft(new Date());
-  }, []);
+    latestDefaults.current = defaults;
+  });
+  const started = useRef(false);
 
-  if (needsStart) {
+  // 새로 열기 — draft 가 외부 저장소라 effect 다. 재료가 오면 바로, 늦으면 DEFAULTS_WAIT_MS 뒤에.
+  useEffect(() => {
+    if (!waiting || started.current) return undefined;
+    const begin = () => {
+      if (started.current) return;
+      started.current = true;
+      startMealEntryDraft(opened.handoff.ask, latestDefaults.current());
+      rememberAutoTime();
+    };
+    if (ready) {
+      begin();
+      return undefined;
+    }
+    const timer = window.setTimeout(begin, DEFAULTS_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting, ready, opened]);
+
+  if (waiting || notInProgress) {
     return (
       <MealSurface title="식단 기록" fallback={NEW_FALLBACK}>
         <Loading />
       </MealSurface>
     );
   }
+  // 알림은 판정한 그 draft 를 보는 동안만 — '새로 쓰기'로 갈아 끼우면 세대가 바뀌어 사라진다.
+  const showNotice = opened.notice !== null && opened.handoff.sessionId === sessionId;
   return (
     <MealEntryForm
+      // 새로 쓰면 처음부터 그린다 — 앞 기록의 사진 위치·안내가 남지 않게.
+      key={sessionId}
       entryId={null}
       notice={
-        continued ? (
+        showNotice ? (
           <p className="meal-note">
-            쓰다 둔 기록을 이어서 열었어요.
+            {opened.notice}
             <button
               type="button"
               className="meal-note-action"
               onClick={() => {
-                startFreshMealDraft(new Date());
-                setContinued(false);
+                // 쓰다 둔 것을 비우고 입구가 들고 온 것(끼니·날짜·음식·식당·고른 메뉴)으로 새로 연다.
+                startMealEntryDraft(opened.handoff.ask, defaults());
+                rememberAutoTime();
               }}
             >
               새로 쓰기
@@ -156,19 +247,35 @@ const NewMealDraft = () => {
 const EditMealDraft = ({ id }: { id: string }) => {
   const entry = useMealEntry(id);
   const draftEntryId = useMealDraftStore((s) => s.entryId);
+  const open = useMealOpen();
   const initialized = useRef(false);
+  // 쓰다 둔 새 기록이 있으면 말없이 덮지 않는다(draft 는 한 번에 하나다) — 지우고 고칠지, 쓰던 것을 열지 고르게 한다. 열 때 한 번
+  // 본다(상세의 '수정'·영양 탭의 '먹은 것 넣기'·주소로 연 수정이 모두 여기로 온다).
+  const [leftover] = useState(() => {
+    const d = useMealDraftStore.getState();
+    if (d.entryId === id || !isMealDraftLeftover(d)) return null;
+    const foods = d.items.map((item) => item.name.trim()).filter(Boolean);
+    return {
+      sessionId: d.draftSessionId,
+      what: [
+        `${mealDateLabel(d.eatenDate, toLocalDateKey(new Date()))} ${MEAL_SLOT_LABEL[d.slot]} 기록`,
+        foods.length > 0 ? `(${foods.slice(0, 2).join(', ')}${foods.length > 2 ? ` 외 ${foods.length - 2}` : ''})` : '',
+      ].join(''),
+    };
+  });
 
   // 상세의 "수정"은 draft 를 채운 뒤 들어온다. 주소로 바로 열었을 때만 서버 기록으로 채우고,
   // 같은 기록을 고치던 draft 가 탭에 남아 있으면(새로고침) 그대로 이어 쓴다.
   useEffect(() => {
-    if (!entry.data || initialized.current) return;
+    if (!entry.data || initialized.current || leftover) return;
     initialized.current = true;
     if (useMealDraftStore.getState().entryId !== entry.data.id) {
       useMealDraftStore.getState().start(mealDraftInitFromEntry(entry.data));
     }
-  }, [entry.data]);
+  }, [entry.data, leftover]);
 
   if (draftEntryId === id) return <MealEntryForm entryId={id} />;
+  const loaded = entry.data;
   return (
     <MealSurface
       title="식단 수정"
@@ -184,6 +291,33 @@ const EditMealDraft = ({ id }: { id: string }) => {
           }
           onRetry={() => void entry.refetch()}
         />
+      ) : leftover && loaded ? (
+        <section className="meal-note meal-note-block my-4" data-tone="warn" aria-label="쓰다 둔 기록">
+          <p className="font-bold">쓰다 둔 {leftover.what}이 있어요.</p>
+          <p className="text-sm text-muted-foreground">이 기록을 고치면 쓰다 둔 기록은 지워져요.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="meal-btn-line"
+              // 쓰던 기록으로 이 자리를 바꾼다(뒤로 = 들어온 곳). 그대로 여는 것이니 이어 쓰기 알림은 붙이지 않는다.
+              onClick={() =>
+                open(MEAL_PATH.new, {
+                  replace: true,
+                  state: { ...mealEntryState({ ask: {}, opening: 'handed', sessionId: leftover.sessionId }) },
+                })
+              }
+            >
+              쓰던 기록 열기
+            </button>
+            <button
+              type="button"
+              className="meal-btn"
+              onClick={() => useMealDraftStore.getState().start(mealDraftInitFromEntry(loaded))}
+            >
+              지우고 고치기
+            </button>
+          </div>
+        </section>
       ) : (
         <Loading />
       )}
@@ -238,12 +372,13 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
   const leave = useMealLeave(fallbackPath);
   const Heading = frame.type === 'panel' ? 'h3' : 'h2';
 
-  // 닫기(✕·Esc·바깥·←) — 고치던 기록에 저장 안 한 내용이 있으면 묻는다. 새 기록은 남겨 두고 닫는다.
+  // 닫기(✕·Esc·바깥·←·취소) — 고치던 기록에 저장 안 한 내용이 있으면 묻는다. 사진을 올리거나 인식하는 중도 고치는 중이다(닫은 뒤에
+  // 끝나면 저장 안 한 사진이 그 draft 에 붙는다 — 버리면 방금 올린 사진을 지운다). 새 기록은 남겨 두고 닫는다(올리던 사진도 그 기록에).
   const requestClose = () => {
     if (
       entryId &&
-      original.data &&
-      isMealDraftChanged(useMealDraftStore.getState(), original.data)
+      (photoIntake.busy ||
+        (original.data && isMealDraftChanged(useMealDraftStore.getState(), original.data)))
     ) {
       setDiscardOpen(true);
       return;
@@ -352,14 +487,12 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
               {error}
             </p>
           ) : null}
+          {/* 닫기(✕·Esc)와 같다 — 새 기록은 남겨 두고, 고친 수정은 버릴지 묻는다(예전엔 묻지 않고 초안을 지웠다). */}
           <button
             type="button"
             className="meal-btn-line ml-auto"
             disabled={saving}
-            onClick={() => {
-              useMealDraftStore.getState().clear();
-              leave();
-            }}
+            onClick={requestClose}
           >
             취소
           </button>
@@ -490,6 +623,19 @@ const MealWhenSection = ({ heading: Heading }: { heading: SectionHeading }) => {
   const timePresets = useMealTimePresets();
   const today = toLocalDateKey(new Date());
 
+  // 끼니 칩 — 시각을 손대지 않았으면(화면이 정한 그대로) 그 끼니의 평소 시각으로 함께 옮긴다(날짜는 그대로, 지금 끼니면 지금).
+  // 오후 3시에 연 기록을 점심 → 저녁으로 바꾸면 시각도 저녁으로 — 예전엔 끼니만 바뀌어 '저녁 12:30'이 됐다.
+  const pickSlot = (slot: MealSlotType) => {
+    const d = useMealDraftStore.getState();
+    if (isAutoTime(d)) {
+      setField('eatenAt', mealEatenAtFor(slot, new Date(), d.eatenDate, mealUsualTimes(timePresets.data)).toISOString());
+      setField('slot', slot);
+      rememberAutoTime();
+      return;
+    }
+    setField('slot', slot);
+  };
+
   const setEatenAt = (d: Date) => {
     setField('eatenAt', d.toISOString());
     setField('eatenDate', toLocalDateKey(d));
@@ -549,10 +695,11 @@ const MealWhenSection = ({ heading: Heading }: { heading: SectionHeading }) => {
               <Chip
                 key={preset.slot}
                 label={`${MEAL_SLOT_LABEL[preset.slot]} ${preset.time}`}
-                // 시각과 끼니를 함께 정하고 날짜는 건드리지 않는다.
+                // 시각과 끼니를 함께 정하고 날짜는 건드리지 않는다. 그 끼니의 평소 시각이라 끼니 칩을 바꾸면 함께 옮긴다.
                 onClick={() => {
                   changeTime(preset.time);
                   setField('slot', preset.slot);
+                  rememberAutoTime();
                 }}
               />
             ))}
@@ -564,7 +711,7 @@ const MealWhenSection = ({ heading: Heading }: { heading: SectionHeading }) => {
               key={slot}
               label={MEAL_SLOT_LABEL[slot]}
               selected={currentSlot === slot}
-              onClick={() => setField('slot', slot)}
+              onClick={() => pickSlot(slot)}
             />
           ))}
         </Field>

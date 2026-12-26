@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
-import { prepareMealEntry } from '@repo/shared';
-import { useMealOpen } from './mealPanel';
-import { MEAL_PATH } from './mealPaths';
+import { useOpenMealEntry } from './mealEntryStart';
 import { handOffMealPhotos, hasMealPhotoReceiver } from './mealPhotoHandoff';
 import { useMealDraftReady } from './useMealDraftReady';
 
@@ -17,11 +15,11 @@ const hasFiles = (event: DragEvent): boolean =>
 export const MealPhotoDrop = () => {
   // dragenter/leave 는 자식 요소를 지날 때마다 짝으로 난다 — 깊이로 세어 창 밖으로 나갔을 때만 끈다.
   const [depth, setDepth] = useState(0);
-  const open = useMealOpen();
+  const startEntry = useOpenMealEntry();
   const draftReady = useMealDraftReady();
-  const latest = useRef({ open, draftReady });
+  const latest = useRef({ startEntry, draftReady });
   useEffect(() => {
-    latest.current = { open, draftReady };
+    latest.current = { startEntry, draftReady };
   });
 
   useEffect(() => {
@@ -31,11 +29,11 @@ export const MealPhotoDrop = () => {
         handOffMealPhotos(files);
         return;
       }
-      // 계정의 draft 복원 전(새로고침 직후)에는 쓴 값이 사라진다 — 그동안은 받지 않는다.
+      // 계정의 draft 복원 전(새로고침 직후)에는 남은 draft 를 판정할 수 없다 — 그동안은 받지 않는다.
       if (!latest.current.draftReady) return;
-      prepareMealEntry();
+      // 맡겨 두면 새 기록 화면이 열리며 받는다. 쓰다 둔 기록이 있으면 그 기록에 넣고 알린다(다른 입구와 같은 판정).
       handOffMealPhotos(files);
-      latest.current.open(MEAL_PATH.new);
+      latest.current.startEntry();
     };
     const onEnter = (event: DragEvent) => {
       if (!hasFiles(event)) return;

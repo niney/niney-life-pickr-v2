@@ -18,10 +18,10 @@ import {
   type MealTypeType,
 } from '@repo/api-contract';
 import {
+  mealDraftInitFromRecommendation,
   recommendationHistoryFoods,
   recommendationProgressLabel,
   recommendationWhenLabel,
-  startMealDraftFromRecommendation,
   useAirLocation,
   useCreateMealRecommendation,
   useDeleteAllMealRecommendations,
@@ -48,8 +48,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { ConfirmDialog } from '~/components/ui/confirm-dialog';
 import { cn } from '~/lib/utils';
 import { useMealDraftReady } from './useMealDraftReady';
+import { useOpenMealEntry } from './mealEntryStart';
 import { MealLink } from './MealLink';
-import { useMealOpen } from './mealPanel';
 import { MEAL_PATH } from './mealPaths';
 
 // 다음 끼니 추천 — 끼니·상황을 고르고 받는다. 서버가 같은 날·끼니·프로필이면 캐시를 주므로
@@ -72,7 +72,7 @@ const shownEventIdsOf = (client: QueryClient): Set<string> => {
 
 export const MealRecommendTab = () => {
   const now = new Date();
-  const open = useMealOpen();
+  const startEntry = useOpenMealEntry();
   const draftReady = useMealDraftReady();
   const [slot, setSlot] = useState<MealSlotType>(() => guessMealSlot(new Date()));
   // undefined = 사용자가 아직 고르지 않음(설정의 첫 식사 유형을 기본값으로 사용),
@@ -284,13 +284,11 @@ export const MealRecommendTab = () => {
               )
             }
             allergyFilteringEnabled={(ctx.data?.preference.allergens?.length ?? 0) > 0}
-            // draft 복원 전(새로고침 직후)에 옮기면 입력 화면에서 사라지므로 그동안은 막는다.
+            // draft 복원 전(새로고침 직후)에는 남은 draft 를 판정할 수 없어 막는다. 쓰다 둔 기록이 있으면 덮지 않고 입력 화면이
+            // 알린다(새로 쓰기 — 2026-12-26 전엔 말없이 지웠다).
             onRecord={
               draftReady
-                ? (name) => {
-                    startMealDraftFromRecommendation(shown, name, effectiveMealType);
-                    open(MEAL_PATH.new);
-                  }
+                ? (name) => startEntry({ init: mealDraftInitFromRecommendation(shown, name, effectiveMealType) })
                 : null
             }
             onCandidateRating={(name, rank, rating) => {

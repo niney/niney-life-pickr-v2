@@ -126,6 +126,8 @@ describe('음식 찾기 시트 — 휴대폰', () => {
     server.use(
       http.get('/api/v1/auth/me', () => HttpResponse.json(USER)),
       http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
+      // 새 기록의 기본 끼니 재료 — 오늘 '안 먹음'(오늘 적은 기록은 아래 기록 목록 대역이 받는다).
+      http.get('/api/v1/meals/skips', () => HttpResponse.json({ skips: [] })),
       http.get('/api/v1/meals/items/frequent', ({ request }) => {
         const q = new URL(request.url).searchParams.get('q');
         asked.frequent.push(q);

@@ -1,11 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { setMealDraftPrincipal, useAuthStore, useMealDraftStore } from '@repo/shared';
+import { emptyMealItem, setMealDraftPrincipal, useAuthStore, useMealDraftStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { MealDetailPage } from './MealDetailPage';
+import { mealEntryHandoffOf } from './mealEntryStart';
+
+// 새 기록 화면 자리 — 입구가 넘긴 판정을 찍는다(새로 여는 것은 입력 화면이 한다).
+const NewEntryProbe = () => (
+  <>
+    <p>새 기록 화면</p>
+    <output data-testid="handoff">{JSON.stringify(mealEntryHandoffOf(useLocation().state))}</output>
+  </>
+);
 
 // 식단 상세(웹) — 표시, 수정·같은 메뉴로 새 기록이 채우는 draft, 삭제 확인과 요청을 고정한다.
 
@@ -86,7 +95,7 @@ const renderDetail = () =>
       <MemoryRouter initialEntries={['/meal/e1']}>
         <Routes>
           <Route path="/meal/records" element={<p>목록 화면</p>} />
-          <Route path="/meal/new" element={<p>새 기록 화면</p>} />
+          <Route path="/meal/new" element={<NewEntryProbe />} />
           <Route path="/meal/stories/:slug" element={<p>이야기 화면</p>} />
           <Route path="/meal/:id" element={<MealDetailPage />} />
           <Route path="/meal/:id/edit" element={<p>수정 화면</p>} />
@@ -236,15 +245,35 @@ describe('MealDetailPage', () => {
     expect(s.items.map((item) => item.name)).toEqual(['김치찌개', '계란말이']);
   });
 
-  it('같은 메뉴로 새 기록은 사진·메모를 뺀 새 draft 로 새 기록 화면에 간다', async () => {
+  it('같은 메뉴로 새 기록은 사진·메모를 뺀 새 기록을 원래 끼니로 새 기록 화면에 넘긴다', async () => {
     renderDetail();
     fireEvent.click(await screen.findByRole('button', { name: /같은 메뉴로 새 기록/ }));
     expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
-    const s = useMealDraftStore.getState();
-    expect(s.entryId).toBeNull();
-    expect(s.memo).toBe('');
-    expect(s.placeName).toBe('숯토리');
-    expect(s.items).toHaveLength(2);
+    const handoff = JSON.parse(screen.getByTestId('handoff').textContent ?? 'null');
+    expect(handoff.opening).toBe('fresh');
+    // 원래 끼니(점심)를 따른다 — 시계 구간으로 정하면 오후에 적은 점심이 '간식'이 됐다. 시각은 입력 화면이 그 끼니의 평소 시각으로.
+    expect(handoff.ask.slot).toBe('lunch');
+    expect(handoff.ask.init).toMatchObject({ memo: '', placeName: '숯토리', photos: [] });
+    expect(handoff.ask.init.items).toHaveLength(2);
+    expect(handoff.ask.init.entryId).toBeUndefined();
+  });
+
+  // 2026-12-26 — 수정·같은 메뉴로 새 기록이 쓰다 둔 새 기록을 말없이 지웠다.
+  it('쓰다 둔 새 기록이 있으면 수정은 그 기록을 덮지 않고 수정 화면으로(거기서 고르게 한다), 같은 메뉴로 새 기록도 덮지 않는다', async () => {
+    useMealDraftStore.getState().start({ eatenAt: '2026-09-28T03:00:00.000Z', eatenDate: '2026-09-28', slot: 'dinner' });
+    useMealDraftStore.getState().addItem({ ...emptyMealItem(), name: '라면' });
+    const first = renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: '수정' }));
+    expect(await screen.findByText('수정 화면')).toBeInTheDocument();
+    expect(useMealDraftStore.getState().entryId).toBeNull();
+    expect(useMealDraftStore.getState().items.map((item) => item.name)).toEqual(['라면']);
+    first.unmount();
+
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: /같은 메뉴로 새 기록/ }));
+    expect(await screen.findByText('새 기록 화면')).toBeInTheDocument();
+    expect(JSON.parse(screen.getByTestId('handoff').textContent ?? 'null').opening).toBe('leftover');
+    expect(useMealDraftStore.getState().items.map((item) => item.name)).toEqual(['라면']);
   });
 
   it('삭제는 확인 뒤에만 요청하고, 성공하면 목록으로 가며 이 기록을 고치던 draft 도 버린다', async () => {

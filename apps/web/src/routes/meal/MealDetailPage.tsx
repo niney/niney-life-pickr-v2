@@ -5,6 +5,7 @@ import { Copy, Loader2, Pencil, Trash2 } from 'lucide-react';
 import type { MealEntrySourceType, MealEntryType } from '@repo/api-contract';
 import {
   ApiError,
+  isMealDraftLeftover,
   mealDraftInitForRepeat,
   mealDraftInitFromEntry,
   mealEntryQuery,
@@ -36,11 +37,13 @@ import { MealPhotoLightbox } from './MealPhotoLightbox';
 import { MealSurface, type MealSurfaceNav } from './MealSurface';
 import { RecipeStoryLink } from './MealStoryLink';
 import { useMealDraftReady } from './useMealDraftReady';
+import { useOpenMealEntry } from './mealEntryStart';
 import { mealPanelStateOf, useMealFrame, useMealLeave, useMealOpen } from './mealPanel';
 import { MEAL_PATH } from './mealPaths';
 
 // 식단 상세(웹) — 한 끼의 음식·영양·사진을 보고 수정·같은 메뉴로 새 기록·삭제로 넘어간다.
-// 수정과 같은 메뉴로 새 기록은 앱 상세와 같은 shared 도우미로 draft 를 채운 뒤 입력으로 보낸다.
+// 수정은 앱 상세와 같은 shared 도우미로 draft 를 채운 뒤, 같은 메뉴로 새 기록은 채울 값을 새 기록의 입구(mealEntryStart)로
+// 입력에 보낸다 — 쓰다 둔 새 기록이 있으면 둘 다 말없이 덮지 않는다(2026-12-26).
 // 2026-11-08 리뉴얼: 데스크톱은 목록 옆 패널(비모달 — 옆 목록 눌러 바꾸기·↑↓ 이전·다음), 좁은 화면은 자체 상단바 + 아래
 // 동작 줄. 이 끼니의 영양은 포장 식품 '영양정보' 표의 말투로 — % 는 식품 표시의 1일 영양성분 기준치 대비다.
 
@@ -64,6 +67,7 @@ export const MealDetailPage = () => {
   const location = useLocation();
   const frame = useMealFrame();
   const open = useMealOpen();
+  const startEntry = useOpenMealEntry();
   const leave = useMealLeave(MEAL_PATH.records);
   // 목록·달력·홈이 이미 받은 기록이면 그것부터 그린다 — 열 때와 ↑↓ 로 넘길 때마다 '불러오는 중'을 거쳐 상세 조회를 기다렸다.
   // 그렇게 먼저 그린 동안(isPlaceholderData) 수정·같은 메뉴로 새 기록을 누르면 상세가 오기를 기다려 그 값으로 초안을 만든다(아래 withFresh).
@@ -125,17 +129,19 @@ export const MealDetailPage = () => {
     void queryClient.fetchQuery(mealEntryQuery(data.id)).then(run, () => undefined);
   };
 
+  // 쓰다 둔 새 기록이 있으면 말없이 덮지 않는다 — 수정 화면이 지우고 고칠지 묻는다(draft 는 한 번에 하나다).
   const startEdit = () =>
     withFresh((fresh) => {
-      useMealDraftStore.getState().start(mealDraftInitFromEntry(fresh));
+      if (!isMealDraftLeftover(useMealDraftStore.getState())) {
+        useMealDraftStore.getState().start(mealDraftInitFromEntry(fresh));
+      }
       open(MEAL_PATH.edit(fresh.id));
     });
 
+  // 같은 메뉴로 새 기록 — 원래 끼니를 따라(오후에 적은 점심이 시계 구간으로 '간식'이 되지 않게) 입력 화면이 그 끼니의 평소 시각으로
+  // 연다. 쓰다 둔 기록이 있으면 덮지 않고 입력 화면이 알린다(새로 쓰기).
   const repeatEntry = () =>
-    withFresh((fresh) => {
-      useMealDraftStore.getState().start(mealDraftInitForRepeat(fresh, new Date()));
-      open(MEAL_PATH.new);
-    });
+    withFresh((fresh) => startEntry({ init: mealDraftInitForRepeat(fresh, new Date()), slot: fresh.slot }));
 
   const confirmDelete = () => {
     setRemoveError(null);
@@ -271,7 +277,7 @@ export const MealDetailPage = () => {
           <div className="space-y-1 text-xs text-muted-foreground">
             {data.recognition?.model ? <p>사진 인식: {data.recognition.model}</p> : null}
             <p>
-              같은 메뉴로 새 기록은 음식·양·장소만 지금 시각의 새 기록으로 복사해요(사진·메모 제외).
+              같은 메뉴로 새 기록은 음식·양·장소만 오늘 같은 끼니의 새 기록으로 복사해요(사진·메모 제외).
               이 기록은 그대로 남아요.
             </p>
           </div>

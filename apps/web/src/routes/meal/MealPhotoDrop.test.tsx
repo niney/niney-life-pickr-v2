@@ -39,6 +39,8 @@ describe('사진으로 어디서든 기록 시작', () => {
     server.use(
       http.get('/api/v1/auth/me', () => HttpResponse.json(USER)),
       http.get('/api/v1/meals', () => HttpResponse.json({ items: [], nextCursor: null })),
+      // 새 기록의 기본 끼니 재료 — 오늘 '안 먹음'.
+      http.get('/api/v1/meals/skips', () => HttpResponse.json({ skips: [] })),
       http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
       http.get('/api/v1/meals/items/frequent', () => HttpResponse.json({ items: [] })),
       http.post('/api/v1/meals/photos', () => {

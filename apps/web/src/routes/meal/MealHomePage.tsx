@@ -6,22 +6,28 @@ import type {
   MealNutritionAnalysisType,
   MealPreferenceType,
   MealRecommendationType,
+  MealSkipSlotType,
   MealSlotType,
   MealStatsNutrientsResultType,
 } from '@repo/api-contract';
 import {
+  MEAL_SKIP_CLEAR_ERROR,
+  MEAL_SKIP_MARK_ERROR,
+  isMealSkippableSlot,
   mealDietVerdictLabel,
   mealTodayEnergy,
   mealTodayTiles,
-  prepareMealEntry,
   useFrequentMealItems,
   useMealCalendar,
+  useMealDaySkipActions,
   useMealEntries,
   useMealHomeStory,
   useMealNutrition,
   useMealRecommendationContext,
+  useMealSkips,
   useMealStats,
   useMealStatsNutrients,
+  useMealTimePresets,
   type MealTodayTile,
 } from '@repo/shared';
 import {
@@ -31,14 +37,15 @@ import {
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
 import { DIET_VERDICT_TONE } from './mealDiet';
+import { useOpenMealEntry } from './mealEntryStart';
 import { MealLink } from './MealLink';
-import { useMealOpen } from './mealPanel';
-import { MEAL_PATH, MEAL_STORY_PATH } from './mealPaths';
+import { MEAL_PATH, MEAL_STORY_PATH, mealNutritionPath } from './mealPaths';
 import { MealMissedDaysLink, MealSkipNudge } from './MealSkip';
 
 // 식단 홈(2026-11-08 리뉴얼) — 간단명료한 대시보드. 오늘(끼니 4칸 + 열량), 다음 끼니 추천, 영양정보 라벨(최근 30일 식단의
 // 다섯 축 — 2026-11-27, 그 전엔 최근 14일 영양소 줄), 최근 7일, 한 줄 결론, 자주 먹은 음식. 새 API 없이 기존 조회를 함께 부른다.
 // 오늘 칸에서는 영양소를 판정하지 않는다 — 하루 중간엔 무엇이든 '부족'으로 보여서, 식단의 구성은 라벨이 맡는다.
+// 2026-12-26: 오늘 칸이 오늘의 '안 먹음'을 보인다(앱처럼) — 표시한 칸은 '안 먹음 · 취소', 빈 아침·점심·저녁 칸은 '안 먹음'으로 표시.
 
 const DAY_MS = 86_400_000;
 // 영양정보 라벨·한 줄 결론의 기간 — 통계의 기본 기간(1달)과 같아 같은 조회를 나눠 쓴다.
@@ -64,12 +71,15 @@ const dayTitle = (key: string): string => {
 const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
 export const MealHomePage = () => {
-  const open = useMealOpen();
+  const startEntry = useOpenMealEntry();
   const today = toLocalDateKey(new Date());
   const weekStart = shiftDate(today, -6);
   const slotNow = guessMealSlot(new Date());
 
+  // 오늘 기록·'안 먹음'·평소 시각은 새 기록의 기본 끼니·시각도 정한다 — 입력 화면과 같은 조회라 열자마자 뜬다.
   const entries = useMealEntries({ from: today, to: today, limit: 30 });
+  const todaySkips = useMealSkips(today, today);
+  useMealTimePresets();
   const nutrition = useMealNutrition(14);
   const ctx = useMealRecommendationContext();
   const calStart = useMealCalendar(weekStart.slice(0, 7));
@@ -90,13 +100,11 @@ export const MealHomePage = () => {
     return { date, kcal: d?.kcal ?? null, count: d?.count ?? 0 };
   });
 
-  const start = (opts: { slot?: MealSlotType; quick?: FrequentMealItemType; date?: string }) => {
-    prepareMealEntry(opts);
-    open(MEAL_PATH.new);
-  };
   // 어제 — 한 끼만 적혀 영양 평균에서 빠지면 빈 끼니를 묻는다(달력 조회에 끼니 칸이 이미 있다).
   const yesterday = shiftDate(today, -1);
   const yesterdayInfo = byDate.get(yesterday);
+  // 오늘 '안 먹음' — 조회는 오늘 하루만 묻지만 날짜를 한 번 더 본다.
+  const skipped = (todaySkips.data?.skips ?? []).filter((s) => s.date === today).map((s) => s.slot);
 
   return (
     <>
@@ -105,22 +113,24 @@ export const MealHomePage = () => {
       </header>
       {/* 최근 90일 기록이 없으면(처음 쓰는 사람·오래 쉰 사람) 대시보드 위에 시작 단계를 둔다. */}
       {ctx.data && ctx.data.entryCount === 0 ? (
-        <StartGuide preference={ctx.data.preference ?? null} onStart={() => start({})} />
+        <StartGuide preference={ctx.data.preference ?? null} onStart={() => startEntry()} />
       ) : null}
       <MealSkipNudge
         date={yesterday}
         meals={yesterdayInfo?.count ?? 0}
         recorded={yesterdayInfo?.slots ?? []}
-        onRecord={(slot) => start({ slot, date: yesterday })}
+        onRecord={(slot) => startEntry({ slot, date: yesterday })}
       />
       {/* 지난 2주에 한 끼만 적힌 날이 둘 이상이면 영양 탭 '빠진 날 정리'(체크 목록)로 — 한 번에 정리. */}
       <MealMissedDaysLink />
       <HomeStory analysis={nutrition.data ?? null} diet={diet.data ?? null} today={today} />
       <div className="meal-dash">
         <Today
+          date={today}
           entries={dayEntries}
+          skipped={skipped}
           requirement={requirement}
-          onStart={(slot) => start({ slot })}
+          onStart={(slot) => startEntry({ slot })}
         />
         <Recommendation latest={ctx.data?.latest ?? null} />
         <DietLabel diet={diet.data ?? null} loading={diet.isLoading} />
@@ -134,7 +144,7 @@ export const MealHomePage = () => {
         <QuickAdd
           items={frequent.data?.items ?? []}
           slot={slotNow}
-          onPick={(quick) => start({ quick, slot: slotNow })}
+          onPick={(quick) => startEntry({ quick, slot: slotNow })}
         />
       </div>
     </>
@@ -211,25 +221,66 @@ const StartGuide = ({
 };
 
 // ── 오늘 ──────────────────────────────────────────────────────────────────────
+interface SlotSkipActions {
+  busy: boolean;
+  mark: (slot: MealSkipSlotType) => void;
+  clear: (slot: MealSkipSlotType) => void;
+}
+
 const SlotTile = ({
   tile,
   siblings,
   onStart,
+  skips,
 }: {
   tile: MealTodayTile;
   siblings: string[];
   onStart: (slot: MealSlotType) => void;
+  skips: SlotSkipActions;
 }) => {
-  const { slot, entry, foods, kcal } = tile;
-  if (!entry) {
+  const { slot, entry, foods, kcal, skipped } = tile;
+  const label = MEAL_SLOT_LABEL[slot];
+  // '안 먹음'으로 표시한 칸 — 표시와 취소만(먹었으면 취소하고 기록한다. 기록하면 서버가 표시를 지운다).
+  if (!entry && skipped && isMealSkippableSlot(slot)) {
     return (
-      <button type="button" onClick={() => onStart(slot)} className="meal-slot meal-slot-empty">
-        <span className="meal-slot-label">{MEAL_SLOT_LABEL[slot]}</span>
-        <span className="meal-slot-add">
-          <Plus className="size-4" aria-hidden />
-          기록하기
-        </span>
-      </button>
+      <div className="meal-slot meal-slot-empty meal-slot-skipped">
+        <span className="meal-slot-label">{label}</span>
+        <span className="meal-slot-skip-text">안 먹음</span>
+        <button
+          type="button"
+          className="meal-btn-quiet self-start"
+          disabled={skips.busy}
+          aria-label={`${label} 안 먹음 취소`}
+          onClick={() => skips.clear(slot)}
+        >
+          취소
+        </button>
+      </div>
+    );
+  }
+  if (!entry) {
+    // 칸 전체가 '기록하기'. '안 먹음'은 칸 아래 모서리에 겹쳐 둔다(단추 안에 단추를 둘 수 없다) — 간식 칸은 표시하지 않는다.
+    return (
+      <div className="meal-slot-cell">
+        <button type="button" onClick={() => onStart(slot)} className="meal-slot meal-slot-empty">
+          <span className="meal-slot-label">{label}</span>
+          <span className="meal-slot-add">
+            <Plus className="size-4" aria-hidden />
+            기록하기
+          </span>
+        </button>
+        {isMealSkippableSlot(slot) ? (
+          <button
+            type="button"
+            className="meal-slot-skip"
+            disabled={skips.busy}
+            aria-label={`${label} 안 먹음`}
+            onClick={() => skips.mark(slot)}
+          >
+            안 먹음
+          </button>
+        ) : null}
+      </div>
     );
   }
   return (
@@ -248,15 +299,23 @@ const SlotTile = ({
 };
 
 const Today = ({
+  date,
   entries,
+  skipped,
   requirement,
   onStart,
 }: {
+  /** 오늘 'YYYY-MM-DD' — '안 먹음' 표시·취소가 쓴다. */
+  date: string;
   entries: MealEntryType[];
+  /** 오늘 '안 먹음'으로 표시한 끼니. */
+  skipped: readonly MealSkipSlotType[];
   requirement: number | null;
   onStart: (slot: MealSlotType) => void;
 }) => {
-  const tiles = mealTodayTiles(entries);
+  // 표시·취소는 기록 목록·어제 묻기와 같은 훅(@repo/shared useMealDaySkipActions) — 바뀌면 오늘 '안 먹음' 조회를 다시 받는다.
+  const skipActions = useMealDaySkipActions(date);
+  const tiles = mealTodayTiles(entries, skipped);
   const { kcal, percent: pct } = mealTodayEnergy(entries, requirement);
   const meals = tiles.filter((t) => t.entry !== null).length;
   // 상세 패널의 ↑↓ — 칸 순서(아침 → 간식)대로 각 칸의 첫 기록.
@@ -271,9 +330,11 @@ const Today = ({
       </div>
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         {tiles.map((tile) => (
-          <SlotTile key={tile.slot} tile={tile} siblings={siblings} onStart={onStart} />
+          <SlotTile key={tile.slot} tile={tile} siblings={siblings} onStart={onStart} skips={skipActions} />
         ))}
       </div>
+      {skipActions.markFailed ? <p className="mt-2 text-sm meal-over">{MEAL_SKIP_MARK_ERROR}</p> : null}
+      {skipActions.clearFailed ? <p className="mt-2 text-sm meal-over">{MEAL_SKIP_CLEAR_ERROR}</p> : null}
       <div className="mt-6">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="meal-display meal-kcal-num">{fmt(kcal ?? 0)}</span>
@@ -351,7 +412,8 @@ const Recommendation = ({ latest }: { latest: MealRecommendationType | null }) =
 // 2026-11-27: 영양소를 '부족' 순으로 일곱 줄 늘어놓던 표를 통계 한눈에와 같은 다섯 축(짠맛·기름·채소과일·칼슘·단백질)으로
 // 바꿨다 — 하루 한두 끼를 적는 사람은 하루 양 기준으로 거의 모든 줄이 '부족'이고 나트륨만 '충분'이라, 표가 식단이 아니라
 // 기록한 양을 말했다. 판정은 서버가 먹은 양 대비로 낸다(계약 MealDietSummary). 통계의 기본 기간(1달)과 같은 조회라
-// 통계로 넘어가면 그대로 이어진다. 영양소마다의 하루 양·영양제 조언은 영양 탭(최근 14일)이 맡는다.
+// 통계로 넘어가면 그대로 이어진다. 영양소마다의 하루 양·영양제 조언은 영양 탭이 맡는다 — '영양 자세히'는 영양 탭을 28일로
+// 연다(영양 탭의 가장 긴 기간 — 2026-12-26 전엔 기본 14일로 열려 숫자·판정이 달라 보였다).
 const DietLabel = ({ diet, loading }: { diet: MealStatsNutrientsResultType | null; loading: boolean }) => {
   const kcal = diet?.rows.find((r) => r.key === 'kcal')?.intakePerDay ?? null;
   return (
@@ -409,7 +471,7 @@ const DietRows = ({ diet }: { diet: MealStatsNutrientsResultType }) => {
         <Link to={MEAL_PATH.stats} className="meal-btn-line">
           통계 자세히
         </Link>
-        <Link to={MEAL_PATH.nutrition} className="meal-btn-line">
+        <Link to={mealNutritionPath(DIET_DAYS)} className="meal-btn-line">
           영양 자세히
         </Link>
       </div>

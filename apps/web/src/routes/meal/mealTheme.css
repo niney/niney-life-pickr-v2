@@ -253,6 +253,25 @@ html.dark:has(.meal-app) {
   .meal-slot-foods { margin-top: 0.35rem; font-size: 1rem; font-weight: 700; line-height: 1.35; }
   .meal-slot-kcal { margin-top: auto; padding-top: 0.5rem; font-size: 1.25rem; }
   .meal-slot-add { margin: auto 0; display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 700; color: var(--muted-foreground); }
+  /* 오늘 '안 먹음'(2026-12-26) — 빈 칸은 칸 전체가 '기록하기'라 '안 먹음' 단추를 아래 모서리에 겹쳐 둔다(단추 안에 단추를 둘 수 없다).
+     표시한 칸은 누르는 칸이 아니라 '안 먹음'과 취소만 보인다. */
+  .meal-slot-cell { position: relative; display: flex; }
+  .meal-slot-cell > .meal-slot { flex: 1; min-width: 0; }
+  .meal-slot-skip {
+    position: absolute;
+    right: 0.45rem;
+    bottom: 0.45rem;
+    min-height: 1.875rem;
+    padding: 0 0.6rem;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--muted-foreground);
+    border-radius: var(--radius);
+  }
+  .meal-slot-skip:not(:disabled):hover { background: var(--muted); color: var(--foreground); }
+  .meal-slot-skip:disabled { opacity: 0.45; cursor: not-allowed; }
+  .meal-slot-skipped:hover { border-color: var(--meal-faint); }
+  .meal-slot-skip-text { margin: auto 0 0.25rem; font-weight: 700; color: var(--muted-foreground); }
 
   .meal-kcal-num { font-size: 3.25rem; line-height: 1; }
   .meal-bar { position: relative; height: 0.5rem; background: var(--border); }

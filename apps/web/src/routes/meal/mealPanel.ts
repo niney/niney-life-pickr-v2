@@ -140,19 +140,19 @@ export const useMealLeave = (fallback: string): (() => void) => {
 
 /**
  * 상세·수정·새 기록으로 이동 — 데스크톱은 패널, 좁은 화면은 전환과 함께 화면을 바꾼다.
- * replace 를 주면 그 값이 swap 계산보다 앞선다.
+ * replace 를 주면 그 값이 swap 계산보다 앞선다. state 는 그 화면에 함께 넘길 값(패널 배경과 함께 싣는다 — 새 기록의 입구 판정).
  */
 export const useMealOpen = (): ((
   to: string,
-  opts?: MealLinkOptions & { replace?: boolean },
+  opts?: MealLinkOptions & { replace?: boolean; state?: Record<string, unknown> },
 ) => void) => {
   const navigate = useNavigate();
   const link = useMealLink();
   const env = useMealPanelEnv();
   return (to, opts = {}) => {
     const target = link(to, opts);
-    const go = () =>
-      navigate(target.to, { state: target.state, replace: opts.replace ?? target.replace });
+    const state = opts.state ? { ...target.state, ...opts.state } : target.state;
+    const go = () => navigate(target.to, { state, replace: opts.replace ?? target.replace });
     if (env.panelsOn) go();
     else runMealViewTransition('forward', go);
   };

@@ -123,6 +123,8 @@ describe('식단 패널 — 데스크톱', () => {
       ),
       http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
       http.get('/api/v1/meals/items/frequent', () => HttpResponse.json({ items: [] })),
+      // 새 기록의 기본 끼니 재료 — 오늘 '안 먹음'(아래 기록 한 건 조회가 'skips' 를 기록 id 로 잡지 않게 먼저).
+      http.get('/api/v1/meals/skips', () => HttpResponse.json({ skips: [] })),
       http.get('/api/v1/meals/:id', ({ params }) => {
         const found = ENTRIES[params.id as keyof typeof ENTRIES];
         return found

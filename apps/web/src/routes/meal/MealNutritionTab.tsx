@@ -23,7 +23,6 @@ import {
   mealNutritionAdviceSupplementLabel,
   mealNutritionGroupNames,
   mealNutritionGroups,
-  prepareMealEntry,
   useCreateMealNutritionAdvice,
   useLatestMealNutritionAdvice,
   useMealNutrition,
@@ -41,10 +40,11 @@ import {
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { cn } from '~/lib/utils';
+import { useOpenMealEntry } from './mealEntryStart';
 import { MealLink } from './MealLink';
 import { MealNutrientLine, MealNutrientMeter } from './MealNutrientLine';
 import { useMealOpen } from './mealPanel';
-import { MEAL_PATH } from './mealPaths';
+import { MEAL_NUTRITION_PERIODS, MEAL_PATH, nutritionPeriodOf, type MealNutritionPeriod } from './mealPaths';
 import { NutrientStoryLink } from './MealStoryLink';
 import { MealExtrasReview } from './MealExtrasReview';
 import { MealSkipReview } from './MealSkip';
@@ -55,8 +55,6 @@ import { MealSkipReview } from './MealSkip';
 // 2026-12-25: 점검 줄을 판정의 성격으로 묶고(먼저 볼 것만 펼침) 줄의 덧말·채우는 법은 눌러야 펼친다 — 기록이 적은 사람에게
 // 열다섯 줄 중 열셋이 모자라 보였고 휴대폰에서 점검만 2,800px 이었다. 조언은 고른 기간으로 받은 것만 보이고, 판정이 달라진
 // 지난 조언은 접는다(@repo/shared meal/nutritionGroups — 앱과 같은 묶음·글).
-
-const PERIODS = [7, 14, 28] as const;
 
 const amount = (v: number, unit: string) => `${formatNutrientAmount(v)}${unit}`;
 
@@ -71,18 +69,18 @@ const adviceSourceLabel = (advice: MealNutritionAdviceType): string =>
         : '계산 결과';
 
 export const MealNutritionTab = () => {
-  const [days, setDays] = useState<(typeof PERIODS)[number]>(14);
+  const [params] = useSearchParams();
+  // 다른 화면이 기간을 실어 보내면(?days= — 홈 '최근 30일'은 28일, 통계는 고른 기간에 가깝게) 그 기간으로 연다. 기본 14일.
+  // 단추로 바꾼 기간은 이 화면에만 둔다(주소를 바꾸면 화면이 맨 위로 튄다).
+  const [days, setDays] = useState<MealNutritionPeriod>(() => nutritionPeriodOf(params.get('days')) ?? 14);
   // 기간을 바꾸는 동안 이전 기간 결과를 흐리게 둔다 — 로딩으로 바꾸면 긴 목록이 접혔다 펴지며 화면이 튄다.
   const analysis = useMealNutrition(days, true, { keepPrevious: true });
   const open = useMealOpen();
+  const startEntry = useOpenMealEntry();
   // 빠진 날 정리의 [기록하기] — 그날 그 끼니로 새 기록을 연다(홈의 어제 묻기와 같은 시작).
-  const recordMissing = (date: string, slot: MealSkipSlotType) => {
-    prepareMealEntry({ slot, date });
-    open(MEAL_PATH.new);
-  };
+  const recordMissing = (date: string, slot: MealSkipSlotType) => startEntry({ slot, date });
   // 홈의 '한 번에 정리'(?skips=open)로 오면 빠진 날 정리를, 통계 한눈에의 '한꺼번에 답하기'(?extras=open)로 오면 곁들인 것
   // 답하기를 펼친 채 연다.
-  const [params] = useSearchParams();
   const openSkips = params.get('skips') === 'open';
   const openExtras = params.get('extras') === 'open';
   // 곁들인 것 답하기의 '먹은 것 넣기' — 그 기록의 수정 화면(같이 먹은 것 물음이 칩과 함께 나온다).
@@ -96,7 +94,7 @@ export const MealNutritionTab = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base">영양소 점검</CardTitle>
             <div className="meal-seg meal-seg-sm" role="group" aria-label="점검 기간">
-              {PERIODS.map((d) => (
+              {MEAL_NUTRITION_PERIODS.map((d) => (
                 <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}>
                   {d}일
                 </button>

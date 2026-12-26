@@ -16,6 +16,7 @@ import {
   useOneMealDays,
 } from '@repo/shared';
 import { MEAL_SLOT_LABEL, mealDateTitle, toLocalDateKey } from '@repo/utils';
+import { useOpenMealEntry } from './mealEntryStart';
 import { MEAL_PATH } from './mealPaths';
 
 // 끼니 '안 먹음'(2026-11-08) — 빈 칸이 '안 적음'인지 '안 먹음'인지 가린다. 판정·문구는 @repo/shared meal/skips.ts, 한 끼만 적힌 날
@@ -318,7 +319,7 @@ export const MealSkipReview = ({
 /**
  * 기록 목록의 날짜 묶음 아래 — 그날의 '안 먹음'(취소할 수 있게)과, 지난날이 한 끼만 적혀 평균에서 빠지면 남은 끼니마다 '안 먹음'
  * (하나를 표시해도 남은 끼니가 있으면 계속 묻는다, 둘 이상이면 [남은 끼니 모두 안 먹음]). 오늘은 아직 지나지 않은 끼니가 있어 묻지
- * 않는다.
+ * 않는다. 2026-12-26: 먹고 안 적은 끼니도 있으니 [이 날 기록하기](남은 끼니 중 첫 끼니로)를 함께 둔다 — 예전엔 '안 먹음'뿐이었다.
  */
 export const MealDaySkips = ({
   date,
@@ -336,6 +337,7 @@ export const MealDaySkips = ({
   skips: readonly MealSkipSlotType[];
 }) => {
   const actions = useMealDaySkipActions(date);
+  const startEntry = useOpenMealEntry();
   const { skipped, missing, counted } = mealDaySkipState(recorded, skips, meals);
   const ask = past && !counted && missing.length > 0;
   if (skipped.length === 0 && !ask) return null;
@@ -361,6 +363,13 @@ export const MealDaySkips = ({
         <div className="meal-day-skip-ask">
           <p className="text-sm text-muted-foreground">한 끼만 적혀 영양 평균에서 빠져요. {MEAL_SKIP_HINT}</p>
           <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className="meal-opt meal-opt-sm meal-opt-action"
+              onClick={() => startEntry({ date, slot: missing[0] })}
+            >
+              이 날 기록하기
+            </button>
             {missing.length >= 2 ? (
               <button
                 type="button"
