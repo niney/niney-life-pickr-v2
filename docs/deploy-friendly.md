@@ -467,6 +467,8 @@ pm2 save
 `deploy.sh` 는 적재 단계 뒤 `analyze_db` 로 같은 일을 한다. 통계(sqlite_stat1)가 없으면 SQLite 가 값이 하나뿐인 인덱스
 (예: 집값 kind)를 골라 지도·집계 쿼리가 10~30배 느려진다. 이후 갱신은 서버가 매일 04:30 `PRAGMA optimize` 로 한다.
 
+웹은 `bash ops/web-assets-keep.sh save` → `pnpm --filter web build` → `bash ops/web-assets-keep.sh restore` → `chmod -R o+rX apps/web/dist` 순서로 다시 빌드한다(deploy.sh 의 build_web 과 같다) — 빌드가 dist 를 비워도 배포 전에 열어 둔 탭이 받으러 오는 옛 해시 조각을 `apps/web/.assets-archive/` 에서 14일 되돌려 둔다(2026-12-27).
+
 ### DB 연결 설정
 
 `plugins/prisma.ts` 가 `DATABASE_URL` 에 `socket_timeout=30`·`connection_limit=12` 를 덧붙인다(이미 있으면 그대로).

@@ -117,7 +117,17 @@ build_api()  { step "friendly 빌드";        pnpm --filter friendly build; }
 # Vite 는 .js 설정을 .ts 보다 먼저 읽어, 그 파일이 있으면 vite.config.ts 의 변경이 조용히 무시된다
 # (2026-10 운영 빌드의 청크 구성이 그 상태로 보였다 — 서버에서 직접 확인한 것은 아니다). 빌드 스크립트가
 # --config 로 .ts 를 명시하지만 손으로 돌릴 때를 위해 치운다.
-build_web()  { step "web 빌드";             rm -f "$ROOT/apps/web/vite.config.js"; pnpm --filter web build; chmod -R o+rX "$WEB_DIST"; }
+# 빌드는 서비스 중인 dist 를 비우고 새로 쓴다 — 배포 전에 열어 둔 탭이 받으러 올 옛 해시 조각을 빌드 앞뒤로 보관·되돌려 14일
+# 남긴다(ops/web-assets-keep.sh, 2026-12-27). 별도 배포 스크립트도 같은 save → 빌드 → restore 순서로 부른다. 보관이 실패해도
+# 배포는 잇는다 — 옛 조각이 없으면 열린 탭이 한 번 새로고침될 뿐이다(웹 components/chunkReload.ts).
+build_web()  {
+  step "web 빌드"
+  rm -f "$ROOT/apps/web/vite.config.js"
+  bash "$ROOT/ops/web-assets-keep.sh" save || echo "  (옛 조각 보관 실패 — 무시하고 빌드. 열린 탭은 한 번 새로고침된다)"
+  pnpm --filter web build
+  bash "$ROOT/ops/web-assets-keep.sh" restore || echo "  (옛 조각 되돌리기 실패 — 무시하고 진행. 'bash ops/web-assets-keep.sh restore' 로 다시)"
+  chmod -R o+rX "$WEB_DIST"
+}
 pm_stop()    { step "서버 중단";            pm2 stop friendly; }
 pm_start()   { step "서버 기동";            pm2 start friendly --update-env; pm2 save; }
 pm_reload()  { step "서버 reload";          pm2 reload friendly --update-env; pm2 save; }

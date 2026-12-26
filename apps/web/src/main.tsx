@@ -18,10 +18,16 @@ import {
   useGuestKeyStore,
 } from '@repo/shared';
 import { App } from './App';
+import { handleVitePreloadError } from './components/chunkReload';
 import { preloadEntryRoute } from './lib/routePreload';
 import { useThemeStore } from './stores/theme';
 import './styles/tailwind.css';
 import './styles/global.css';
+
+// 배포로 옛 조각이 지워진 뒤에도 열려 있던 탭이 화면 조각을 미리 받다(또는 받다) 실패하면 Vite 가 내는 이벤트 — 한 번만
+// 새로고침해 새 index.html 을 받는다(60초 안에 또 나면 오류를 흘려 화면 경계가 '새 버전을 받지 못했어요'를 띄운다). 아래
+// preloadEntryRoute 가 첫 화면 조각을 바로 받기 시작하므로 그보다 먼저 건다.
+window.addEventListener('vite:preloadError', handleVitePreloadError);
 
 const TOKEN_KEY = 'lp:token';
 const GUEST_KEY = 'lp:guest';

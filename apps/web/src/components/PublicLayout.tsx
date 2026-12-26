@@ -3,6 +3,7 @@ import { Outlet, useOutletContext, useSearchParams } from 'react-router-dom';
 import { isEmbedMode } from '~/lib/embed';
 import { PublicSidebar } from './PublicSidebar';
 import { PublicTopBar } from './PublicTopBar';
+import { RouteErrorBoundary } from './RouteErrorBoundary';
 
 // 페이지가 PublicTopBar 아래에 sticky 로 한 몸인 두 번째 row 를 주입하고
 // 통합된 header 의 실측 높이를 받기 위한 outlet context.
@@ -44,9 +45,11 @@ export const PublicLayout = () => {
   if (embed) {
     return (
       <div className="min-h-screen bg-background text-foreground font-pretendard">
-        <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
-          <Outlet context={embedCtx} />
-        </Suspense>
+        <RouteErrorBoundary variant="page">
+          <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
+            <Outlet context={embedCtx} />
+          </Suspense>
+        </RouteErrorBoundary>
       </div>
     );
   }
@@ -60,10 +63,13 @@ export const PublicLayout = () => {
       />
       <PublicSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <main className="flex-1">
-        {/* lazy 라우트 로드 중에도 TopBar/Sidebar 셸은 유지 — 본문만 fallback. */}
-        <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
-          <Outlet context={layoutCtx} />
-        </Suspense>
+        {/* lazy 라우트 로드 중에도 TopBar/Sidebar 셸은 유지 — 본문만 fallback. 화면이 던지거나 조각을 못 받아도 본문 자리만
+            오류 화면으로(RouteErrorBoundary — 조각은 한 번 새로고침, 그 밖엔 다시 시도·홈으로). 메뉴로 다른 화면에 가면 걷힌다. */}
+        <RouteErrorBoundary variant="page">
+          <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
+            <Outlet context={layoutCtx} />
+          </Suspense>
+        </RouteErrorBoundary>
       </main>
     </div>
   );
