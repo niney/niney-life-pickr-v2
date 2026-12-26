@@ -7,6 +7,7 @@ import type {
 } from '@repo/api-contract';
 import {
   AIR_SIDO_OPTIONS,
+  airDisplayGrade,
   airSidoMatches,
   buildAirSavedLocationMarkerDataUrl,
   buildAirStationMarkerDataUrl,
@@ -21,9 +22,9 @@ import {
 } from '~/components/restaurant/MapCanvas';
 import { cn } from '~/lib/utils';
 
-// 전국 측정소 지도 — 측정소정보 API 의 좌표에 '전국' 실시간 캐시의 현재 통합지수
-// 등급을 색으로 얹는다(마커색 = 상태색, 선택은 핀). 마커 클릭 = 측정소 선택(시도도
-// 함께). 내 위치(파란 점)·저장 위치(보라 점)는 fit 에서 제외되는 오버레이 레이어.
+// 전국 측정소 지도 — 측정소정보 API 의 좌표에 '전국' 실시간 캐시의 지금 등급을 색으로 얹는다(마커색 = 상태색,
+// 선택은 핀). 등급은 @repo/utils 화면 등급 규칙(통합지수 → PM2.5 → PM10 — 상단바 칩·내 주변 목록과 같다, 2026-12-27).
+// 마커 클릭 = 측정소 선택(시도도 함께). 내 위치(파란 점)·저장 위치(보라 점)는 fit 에서 제외되는 오버레이 레이어.
 
 // 등급(0=없음,1~4)×선택 10종 — 모듈 레벨에서 한 번 만들어 공유(OL 아이콘 캐시).
 const ICONS: Record<0 | AirGradeLevel, { src: string; selectedSrc: string }> = {
@@ -80,7 +81,7 @@ export const AirStationsMap = ({
   const byId = useMemo(() => new Map(withCoords.map((s) => [markerIdOf(s), s] as const)), [withCoords]);
   const gradeByName = useMemo(() => {
     const m = new Map<string, AirGradeLevel | null>();
-    for (const it of measures) if (!m.has(it.stationName)) m.set(it.stationName, it.khaiGrade);
+    for (const it of measures) if (!m.has(it.stationName)) m.set(it.stationName, airDisplayGrade(it)?.grade ?? null);
     return m;
   }, [measures]);
   const nearbyNames = useMemo(() => new Set(nearby.map((n) => n.stationName)), [nearby]);

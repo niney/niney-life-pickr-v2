@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type { AirLocationUpsertBodyType, AirStationInfoItemType } from '@repo/api-contract';
 import { ApiError } from '@repo/shared';
+import { formatAirMeasuredHour } from '@repo/utils';
 import { server } from '~/test/msw';
 import { AirNearbySection, AirStationsErrorBlock } from './AirNearbySection';
 
@@ -136,8 +137,11 @@ describe('AirNearbySection', () => {
       expect(row).toHaveTextContent('226m');
       expect(row).toHaveTextContent('30/21');
       expect(row).toHaveTextContent('보통');
+      // 도로변대기 측정소는 '도로변' 배지(2026-12-27).
+      expect(row).toHaveTextContent('도로변');
       // 측정값이 없는 측정소는 '측정값 없음' — 청계천로 주소에도 '종로구'가 들어 있어 거리로 고른다.
       expect(screen.getByRole('button', { name: /497m/ })).toHaveTextContent('측정값 없음');
+      expect(screen.getByRole('button', { name: /497m/ })).not.toHaveTextContent('도로변');
       expect(nearbyUrl).toContain('lat=37.57');
       expect(nearbyUrl).toContain('radius=20000');
       fireEvent.click(row);
@@ -145,6 +149,62 @@ describe('AirNearbySection', () => {
     } finally {
       Object.defineProperty(navigator, 'geolocation', { configurable: true, value: original });
     }
+  });
+
+  // 2026-12-27 — 등급은 화면 등급 규칙(통합지수 → PM2.5 → PM10, 통합지수가 아니면 'PM2.5 기준'), 측정 시각, 90분보다 오래면
+  // 'n시간 전 측정'. 저장한 내 위치 기준(위치 권한 없이).
+  it('내 주변 행 — 통합지수가 없으면 PM2.5 등급 + "PM2.5 기준", 측정 시각, 90분보다 오래면 "n시간 전 측정"', async () => {
+    const kstAgo = (min: number) => `${new Date(Date.now() - min * 60_000 + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
+    const freshAt = kstAgo(20);
+    const m = (stationName: string, measuredAt: string, over: Record<string, unknown> = {}) => ({
+      stationName, stationCode: null, sidoName: '서울', mangName: '도시대기',
+      dataTime: null, measuredAt,
+      so2: null, co: null, o3: null, no2: null, pm10: 52, pm25: 40, pm10Avg24: null, pm25Avg24: null,
+      khai: null, khaiGrade: null, so2Grade: null, coGrade: null, o3Grade: null, no2Grade: null,
+      pm10Grade: 2, pm25Grade: 3, pm10Grade1h: null, pm25Grade1h: null,
+      flags: { so2: null, co: null, o3: null, no2: null, pm10: null, pm25: null },
+      ...over,
+    });
+    server.use(
+      http.get('/api/v1/settings/map/public', () => HttpResponse.json({ apiKey: 'test-vworld-key' })),
+      http.get('/api/v1/air/stations/nearby', () =>
+        HttpResponse.json({
+          center: { lat: 37.57, lng: 127.0 },
+          items: [
+            { ...station({ stationName: '종로구' }), dist: 497, measure: m('종로구', freshAt) },
+            { ...station({ stationName: '중구', addr: '서울 중구 덕수궁길 15' }), dist: 1800, measure: m('중구', kstAgo(150), { khaiGrade: 2 }) },
+          ],
+          total: 2,
+          fetchedAt: '2026-08-21T05:00:00.000Z',
+          stale: false,
+        }),
+      ),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AirNearbySection
+          stations={[station()]}
+          measures={[]}
+          selectedStation={null}
+          onSelect={vi.fn()}
+          savedLocation={{ lat: 37.57, lng: 127.0, label: '종로구', source: 'station', updatedAt: '2026-08-21T05:00:00.000Z' }}
+          onSaveLocation={vi.fn()}
+          onClearLocation={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    const fresh = await screen.findByRole('button', { name: /497m/ });
+    // 통합지수가 없어 PM2.5 등급(나쁨) — 출처를 붙인다. 측정 시각은 '…시 측정'.
+    expect(fresh).toHaveTextContent('나쁨');
+    expect(fresh).toHaveTextContent('PM2.5 기준');
+    expect(fresh).toHaveTextContent(`${formatAirMeasuredHour(freshAt, Date.now())} 측정`);
+    expect(fresh).not.toHaveTextContent('전 측정');
+    // 통합지수가 있으면 출처 없이 그 등급, 150분 전 측정은 '2시간 전 측정'.
+    const old = screen.getByRole('button', { name: /1\.8km/ });
+    expect(old).toHaveTextContent('보통');
+    expect(old).not.toHaveTextContent('기준');
+    expect(old).toHaveTextContent('2시간 전 측정');
   });
 
   it("선택한 측정소가 있으면 '선택 측정소 저장' 으로 그 측정소 좌표·이름을 station 출처로 저장한다(GPS 가 아니라)", async () => {

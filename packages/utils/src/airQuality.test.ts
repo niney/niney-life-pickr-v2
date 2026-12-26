@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   airAnnouncedToIso,
   airDataTimeToIso,
+  airDisplayGrade,
+  airDisplayGradeBasis,
   airGradeFromText,
   airGradeFromValue,
+  airMeasureAgeMin,
   airSidoFromAddr,
   airSidoMatches,
   airWeeklyLevel,
+  formatMeasureAgo,
   formatAirHourLabel,
+  formatAirMeasuredHour,
   formatAirValue,
+  isAirRoadside,
   parseAirDustImage,
   parseAirRegionGrades,
   sortAirRegions,
@@ -209,5 +215,67 @@ describe('formatAirValue — 항목별 자릿수', () => {
     expect(formatAirValue('pm10', 35)).toBe('35');
     expect(formatAirValue('khai', 82.4)).toBe('82');
     expect(formatAirValue('pm25', null)).toBe('-');
+  });
+});
+
+// 화면에 보일 등급 하나(2026-12-27) — 칩·내 주변 목록·지도·등산 조건이 같은 규칙. 전엔 화면마다 통합지수만·PM 24시간만
+// 처럼 달라 같은 측정소가 다른 등급으로 보였다.
+describe('airDisplayGrade — 통합지수 → PM2.5 → PM10', () => {
+  it('통합지수가 있으면 그것(PM 등급이 더 나빠도)', () => {
+    expect(airDisplayGrade({ khaiGrade: 2, pm25Grade: 3, pm10Grade: 4 })).toEqual({ grade: 2, source: 'khai' });
+  });
+
+  it('통합지수가 없으면 PM2.5, 그것도 없으면 PM10', () => {
+    expect(airDisplayGrade({ khaiGrade: null, pm25Grade: 3, pm10Grade: 1 })).toEqual({ grade: 3, source: 'pm25' });
+    expect(airDisplayGrade({ khaiGrade: null, pm25Grade: null, pm10Grade: 1 })).toEqual({ grade: 1, source: 'pm10' });
+    // 등산 조건처럼 통합지수 필드가 아예 없는 값도 같은 규칙.
+    expect(airDisplayGrade({ pm25Grade: 2, pm10Grade: 3 })).toEqual({ grade: 2, source: 'pm25' });
+  });
+
+  it('등급이 하나도 없거나 값이 없으면 null', () => {
+    expect(airDisplayGrade({ khaiGrade: null, pm25Grade: null, pm10Grade: null })).toBeNull();
+    expect(airDisplayGrade(null)).toBeNull();
+    expect(airDisplayGrade(undefined)).toBeNull();
+  });
+
+  it('출처 문구 — 통합지수는 따로 적지 않고, 그 밖엔 "PM2.5 기준"', () => {
+    expect(airDisplayGradeBasis('khai')).toBeNull();
+    expect(airDisplayGradeBasis('pm25')).toBe('PM2.5 기준');
+    expect(airDisplayGradeBasis('pm10')).toBe('PM10 기준');
+  });
+
+  it('도로변 측정소 — 측정망 원문에 "도로변"', () => {
+    expect(isAirRoadside('도로변대기')).toBe(true);
+    expect(isAirRoadside('도시대기')).toBe(false);
+    expect(isAirRoadside(null)).toBe(false);
+  });
+});
+
+describe('측정 시각 — 경과·표기', () => {
+  // 2026-12-27 11:30 KST.
+  const REF = Date.parse('2026-12-27T11:30:00+09:00');
+
+  it('airMeasureAgeMin — 지난 분(내림), 미래는 0, 형식 불일치·결측은 null', () => {
+    expect(airMeasureAgeMin('2026-12-27T10:00:00+09:00', REF)).toBe(90);
+    expect(airMeasureAgeMin('2026-12-27T11:00:00+09:00', REF + 59_000)).toBe(30);
+    expect(airMeasureAgeMin('2026-12-27T12:00:00+09:00', REF)).toBe(0);
+    expect(airMeasureAgeMin('이상한 값', REF)).toBeNull();
+    expect(airMeasureAgeMin(null, REF)).toBeNull();
+  });
+
+  it('formatMeasureAgo — 방금·분·시간(내림)·일', () => {
+    expect(formatMeasureAgo(0)).toBe('방금');
+    expect(formatMeasureAgo(45)).toBe('45분 전');
+    expect(formatMeasureAgo(95)).toBe('1시간 전');
+    expect(formatMeasureAgo(150)).toBe('2시간 전');
+    expect(formatMeasureAgo(60 * 50)).toBe('2일 전');
+  });
+
+  it('formatAirMeasuredHour — 같은 날(KST)은 "10시", 다른 날은 "M/D 23시", 자정은 0시', () => {
+    expect(formatAirMeasuredHour('2026-12-27T10:00:00+09:00', REF)).toBe('10시');
+    expect(formatAirMeasuredHour('2026-12-26T23:00:00+09:00', REF)).toBe('12/26 23시');
+    // 원문 '2026-12-26 24:00' 은 measuredAt 이 이미 12/27 00:00 — 같은 날 0시.
+    expect(formatAirMeasuredHour('2026-12-27T00:00:00+09:00', REF)).toBe('0시');
+    expect(formatAirMeasuredHour(null, REF)).toBeNull();
   });
 });

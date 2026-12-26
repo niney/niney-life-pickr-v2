@@ -10,6 +10,9 @@ import type {
 } from '@repo/api-contract';
 import {
   ApiError,
+  GLANCE_AIR_LIMIT,
+  GLANCE_AIR_RADIUS_M,
+  pickAirStation,
   useAirBadStations,
   useAirForecast,
   useAirLocation,
@@ -76,7 +79,8 @@ export const AirQualityPage = () => {
   const queryClient = useQueryClient();
 
   // 내 대기 위치(저장 지점) — 하이브리드(로그인 서버 / 게스트 로컬). URL 에 시도·측정소가
-  // 없을 때 기본 화면을 이 지점의 가장 가까운 측정소로 연다(상단바 칩과 같은 해석).
+  // 없을 때 기본 화면을 이 지점의 측정소로 연다 — 상단바 칩과 같은 조회(가까운 5곳)·같은 고르기(shared pickAirStation:
+  // 등급이 있고 3시간 안에 잰 가장 가까운 곳, 도로변이면 1km 안쪽 차이의 일반 측정소). 쓸 곳이 없으면 가장 가까운 곳(2026-12-27).
   const airLocation = useAirLocation();
   const sidoParam = searchParams.get('sido');
   const stationParam = searchParams.get('station');
@@ -85,9 +89,15 @@ export const AirQualityPage = () => {
   const savedNearestQ = useAirNearbyStations(
     useSavedDefault ? airLocation.location!.lat : null,
     useSavedDefault ? airLocation.location!.lng : null,
-    { limit: 1, radius: 50_000 },
+    { limit: GLANCE_AIR_LIMIT, radius: GLANCE_AIR_RADIUS_M },
   );
-  const savedNearest = useSavedDefault ? (savedNearestQ.data?.items[0] ?? null) : null;
+  // 경과 시간의 기준 — 받은 시각(렌더 중 Date.now() 를 부르지 않는다), 아직 없으면 처음 그린 시각.
+  const [openedAt] = useState(() => Date.now());
+  const savedPick = pickAirStation(
+    savedNearestQ.data?.items ?? [],
+    savedNearestQ.dataUpdatedAt > 0 ? savedNearestQ.dataUpdatedAt : openedAt,
+  );
+  const savedNearest = useSavedDefault ? (savedPick.station ?? savedPick.nearest) : null;
   const savedNearestSido =
     savedNearest?.sidoName !== null && savedNearest !== null
       ? (AIR_SIDO_OPTIONS.find((o) => o.value !== '전국' && airSidoMatches(o.value, savedNearest.sidoName!))?.value ?? null)
@@ -139,7 +149,7 @@ export const AirQualityPage = () => {
     () => [...new Set((sidoItems ?? []).map((m) => m.stationName))].sort(KO_COLLATOR.compare),
     [sidoItems],
   );
-  // 선택 측정소 — URL 값이 목록에 있으면 그것, 없으면 저장 지점의 가장 가까운 측정소, 그것도
+  // 선택 측정소 — URL 값이 목록에 있으면 그것, 없으면 저장 지점의 측정소(상단바 칩과 같은 고르기), 그것도
   // 없으면 목록 첫 번째(URL 은 그대로 둔다).
   const station =
     stationParam && stations.includes(stationParam)
@@ -282,7 +292,7 @@ export const AirQualityPage = () => {
           title="측정소 지도 · 내 주변"
           op="getMsrstnList"
           opLabel="측정소정보 API(15073877) · 좌표/주소/측정항목"
-          description="전국 측정소 좌표에 현재 통합지수 등급을 색으로 얹은 지도, 측정소명·주소 검색, 내 위치 기준 가까운 측정소. 대기오염정보와 다른 API 라 활용신청이 따로 필요합니다."
+          description="전국 측정소 좌표에 지금 등급(통합지수, 없으면 PM2.5·PM10)을 색으로 얹은 지도, 측정소명·주소 검색, 내 위치 기준 가까운 측정소(측정 시각·도로변 표시). 대기오염정보와 다른 API 라 활용신청이 따로 필요합니다."
         >
           {stationsQ.data?.stale && <AirStaleNote fetchedAtLabel={formatRelativeMin(stationsQ.data.fetchedAt)} />}
           {stationsQ.isLoading && !stationsQ.data ? (

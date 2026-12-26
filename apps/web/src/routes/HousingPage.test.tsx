@@ -353,6 +353,20 @@ describe('HousingPage', () => {
     expect(within(within(list).getByText('신현아파트').closest('li')!).getByText('거래 없음')).toBeInTheDocument();
   });
 
+  // 2026-12-27 — 거래가 없다는 말에 그 기간을, 푸터엔 전월세 기간도(매매만 있었다).
+  it('상세 — 이 유형에 거래가 없으면 "적재된 기간(2024.09~2026.08)에 월세 거래가 없습니다", 푸터에 전월세 기간', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId('housing-footer')).toHaveTextContent('전월세 2,500,000건(2024.09~2026.08)'));
+    expect(screen.getByTestId('housing-footer')).toHaveTextContent('매매 1,200,000건(2024.09~2026.08)');
+    const list = screen.getByTestId('housing-nearby-list');
+    fireEvent.click(await within(list).findByText('청운현대'));
+    const detailEl = await screen.findByTestId('housing-detail');
+    // 매매는 통계 표, 월세는 통계가 없다 → 기간을 넣은 안내.
+    expect(within(detailEl).getByTestId('housing-detail-stats')).toBeInTheDocument();
+    fireEvent.click(within(within(detailEl).getByTestId('housing-detail-tabs')).getByRole('tab', { name: '월세' }));
+    expect(within(detailEl).getByTestId('housing-detail-no-deals')).toHaveTextContent('적재된 기간(2024.09~2026.08)에 월세 거래가 없습니다.');
+  });
+
   it('상세 — 보강 속성(분양형태·난방·승강기·주차 세대당·최고층·구조)·도로명주소·공시가격 표', async () => {
     renderPage();
     const list = screen.getByTestId('housing-nearby-list');

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Coffee, Crosshair, Cross, Droplet, GraduationCap, Loader2, Pill, ShoppingBasket, Store, Utensils } from 'lucide-react';
-import { useHousingTrades, type HousingAxis } from '@repo/shared';
+import { useHousingStatus, useHousingTrades, type HousingAxis } from '@repo/shared';
 import type { HousingBandStatType, HousingComplexDetailType, HousingOfficialPriceType, HousingTradeType } from '@repo/api-contract';
 import {
   HOUSING_AREA_BANDS,
@@ -26,13 +26,15 @@ import {
 } from '@repo/utils';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
-import { isHousingRental } from './housingMarkers';
+import { formatHousingLoadedPeriod, isHousingRental } from './housingMarkers';
 
 // 선택 단지 상세 — 헤더(단지명·종류·세대·동수·사용승인·보강 속성(분양형태·난방·승강기·주차·최고층·구조)·
 // 지번/도로명 주소·다른 이름) → 생활 인프라(반경 500m 상가·병의원 개수 7칩) → 침수 흔적(반경 100m 건수·사건 연월 칩,
 // 서울만) → 거래 유형 탭(로컬, 초기값은 전역 축) → 면적 구간별 통계 표(최근 거래·
 // 12개월 건수·평당가) → 공시가격 표(구간별 중위·범위·호수, 있을 때만) → 거래 목록(전역 면적 구간, '더 보기'
 // offset 페이징). 패널의 주변 목록 자리를 대신 차지하고 '← 목록' 으로 돌아간다.
+// 거래가 없을 때 '적재된 기간(2024.09~2026.08)에 … 없습니다' — 기간은 적재 상태(useHousingStatus, 페이지와 같은 캐시)의
+// 매매/전월세 계약년월 범위(2026-12-27).
 
 interface Props {
   item: HousingComplexDetailType;
@@ -103,6 +105,10 @@ export const HousingDetailCard = ({ item, axis, distM, onBack, onFlyTo }: Props)
   const rental = isHousingRental(item.saleType);
   const prices = sortPrices(item.officialPrices);
   const priceYear = prices[0]?.year ?? null;
+  // 이 유형의 적재 기간 — 매매는 trades, 전세·월세는 rents.
+  const statusQ = useHousingStatus();
+  const loaded = tab === 'trade' ? statusQ.data?.trades : statusQ.data?.rents;
+  const loadedPeriod = loaded ? formatHousingLoadedPeriod(loaded.fromYm, loaded.toYm) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="housing-detail">
@@ -225,7 +231,9 @@ export const HousingDetailCard = ({ item, axis, distM, onBack, onFlyTo }: Props)
 
         {/* 면적 구간별 통계 — 거래가 있는 구간만. */}
         {stats.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">적재된 기간에 {HOUSING_DEAL_TYPE_LABEL[tab]} 거래가 없습니다.</p>
+          <p className="mt-3 text-sm text-muted-foreground" data-testid="housing-detail-no-deals">
+            적재된 기간{loadedPeriod ? `(${loadedPeriod})` : ''}에 {HOUSING_DEAL_TYPE_LABEL[tab]} 거래가 없습니다.
+          </p>
         ) : (
           <div className="mt-3 overflow-x-auto" data-testid="housing-detail-stats">
             <table className="w-full text-xs">

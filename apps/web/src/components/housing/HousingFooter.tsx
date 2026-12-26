@@ -9,8 +9,8 @@ import {
   HOUSING_FLOOD_COLOR,
   HOUSING_FLOOD_MANY_MIN,
   HOUSING_FLOOD_RADIUS_M,
-  formatHousingYm,
 } from '@repo/utils';
+import { formatHousingLoadedPeriod } from './housingMarkers';
 
 // 범례 + 적재 상태 + 출처 표시 — 패널 하단. 색은 항상 글자와 함께(색만으로 뜻을 전하지 않는다).
 // 출처: 국토교통부 실거래가 공개시스템(아파트 매매 상세 15126468·전월세 15126474) + 한국부동산원
@@ -34,12 +34,8 @@ interface Props {
   status: HousingStatusResultType | undefined;
 }
 
-const ymRange = (from: string | null, to: string | null): string => {
-  const a = formatHousingYm(from);
-  const b = formatHousingYm(to);
-  if (a && b) return `${a}~${b}`;
-  return a ?? b ?? '-';
-};
+// 적재된 계약년월 범위 — 매매·전월세 각각(2026-12-27 전월세도). 상세의 '적재된 기간에 … 없습니다'와 같은 표기.
+const ymRange = (from: string | null, to: string | null): string => formatHousingLoadedPeriod(from, to) ?? '-';
 
 const n = (v: number): string => v.toLocaleString('ko-KR');
 
@@ -90,7 +86,7 @@ export const HousingFooter = ({ status }: Props) => {
         {' · '}
         {t?.loaded ? `매매 ${n(t.count)}건(${ymRange(t.fromYm, t.toYm)})` : '매매 미적재'}
         {' · '}
-        {r?.loaded ? `전월세 ${n(r.count)}건` : '전월세 미적재'}
+        {r?.loaded ? `전월세 ${n(r.count)}건(${ymRange(r.fromYm, r.toYm)})` : '전월세 미적재'}
         {extras.map((e) => (
           <span key={e}>{` · ${e}`}</span>
         ))}

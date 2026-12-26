@@ -316,3 +316,78 @@ export const formatAirValue = (pollutant: AirPollutant, value: number | null | u
   const { digits } = airPollutantMeta(pollutant);
   return digits === 0 ? String(Math.round(value)) : value.toFixed(digits);
 };
+
+// ── 화면에 보일 등급 하나(2026-12-27) ─────────────────────────────────────────
+// 상단바 칩·/air 내 주변 목록·측정소 지도·등산 조건이 같은 규칙으로 등급 하나를 고른다 — 통합대기환경지수(CAI) →
+// PM2.5(24시간 등급) → PM10(24시간 등급). 전엔 칩만 이 순서이고 내 주변 목록·지도는 통합지수만, 등산은 PM 24시간
+// 등급만 써서 같은 측정소가 화면마다 다르게 보였다. 통합지수가 아니면 화면이 'PM2.5 기준'처럼 출처를 붙인다.
+// 상세의 오염물질별 칸(웹 AirStationHero)은 항목별 등급 그대로다.
+export type AirDisplayGradeSource = 'khai' | 'pm25' | 'pm10';
+export const AIR_DISPLAY_GRADE_SOURCE_LABEL: Record<AirDisplayGradeSource, string> = {
+  khai: '통합지수',
+  pm25: 'PM2.5',
+  pm10: 'PM10',
+};
+
+export interface AirDisplayGrade {
+  grade: AirGradeLevel;
+  source: AirDisplayGradeSource;
+}
+
+// 등급 필드만 본다 — 측정 행(AirMeasureItem)도, 통합지수가 없는 등산 조건의 대기 값도 그대로 넘긴다.
+export interface AirGradeFields {
+  khaiGrade?: AirGradeLevel | null;
+  pm25Grade?: AirGradeLevel | null;
+  pm10Grade?: AirGradeLevel | null;
+}
+
+export const airDisplayGrade = (m: AirGradeFields | null | undefined): AirDisplayGrade | null => {
+  if (!m) return null;
+  if (m.khaiGrade) return { grade: m.khaiGrade, source: 'khai' };
+  if (m.pm25Grade) return { grade: m.pm25Grade, source: 'pm25' };
+  if (m.pm10Grade) return { grade: m.pm10Grade, source: 'pm10' };
+  return null;
+};
+
+// 통합지수가 아니면 'PM2.5 기준' 같은 출처 문구 — 통합지수면 null(따로 적지 않는다).
+export const airDisplayGradeBasis = (source: AirDisplayGradeSource): string | null =>
+  source === 'khai' ? null : `${AIR_DISPLAY_GRADE_SOURCE_LABEL[source]} 기준`;
+
+// 도로변대기 측정망 — 차도 옆이라 같은 동네의 생활 공기보다 높게 나오기 쉽다(측정망 원문 '도로변대기').
+export const isAirRoadside = (mangName: string | null | undefined): boolean => !!mangName && mangName.includes('도로변');
+
+// ── 측정 시각(2026-12-27) — 칩·내 주변 목록이 오래된 값을 지금 값처럼 보이지 않게 ─────────────────
+// 기준 시각(refMs)은 호출자가 준다(렌더 중 Date.now() 를 부르지 않게 — 화면은 받은 시각을 넘긴다).
+const KST_OFFSET_MS = 9 * 60 * 60_000;
+
+// 측정 시각(ISO, +09:00)부터 refMs 까지 지난 분(내림) — 형식이 다르면 null, 미래(시계 차이)는 0.
+export const airMeasureAgeMin = (measuredAt: string | null | undefined, refMs: number): number | null => {
+  if (!measuredAt) return null;
+  const t = Date.parse(measuredAt);
+  if (!Number.isFinite(t)) return null;
+  return Math.max(0, Math.floor((refMs - t) / 60_000));
+};
+
+// 지난 분 → '방금'·'n분 전'·'n시간 전'(내림)·'n일 전' — formatRelativeMin 과 같은 단계. 대기 측정·날씨 관측 공용
+// (상단바 칩의 'n시간 전 측정'·'n시간 전 관측').
+export const formatMeasureAgo = (ageMin: number): string => {
+  if (ageMin < 1) return '방금';
+  if (ageMin < 60) return `${Math.floor(ageMin)}분 전`;
+  const hours = Math.floor(ageMin / 60);
+  if (hours < 24) return `${hours}시간 전`;
+  return `${Math.floor(hours / 24)}일 전`;
+};
+
+// 측정 시각 → '10시'(refMs 와 같은 날, KST) · '12/26 23시'(다른 날). 자정 측정(원문 '24:00')은 measuredAt 이 이미
+// 다음날 00:00 이라 '0시'. 형식이 다르면 null.
+export const formatAirMeasuredHour = (measuredAt: string | null | undefined, refMs: number): string | null => {
+  if (!measuredAt) return null;
+  const t = Date.parse(measuredAt);
+  if (!Number.isFinite(t)) return null;
+  const k = new Date(t + KST_OFFSET_MS);
+  const r = new Date(refMs + KST_OFFSET_MS);
+  const hour = `${k.getUTCHours()}시`;
+  const sameDay =
+    k.getUTCFullYear() === r.getUTCFullYear() && k.getUTCMonth() === r.getUTCMonth() && k.getUTCDate() === r.getUTCDate();
+  return sameDay ? hour : `${k.getUTCMonth() + 1}/${k.getUTCDate()} ${hour}`;
+};

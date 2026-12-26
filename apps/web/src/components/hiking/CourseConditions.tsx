@@ -5,6 +5,8 @@ import { useHikingConditions } from '@repo/shared';
 import {
   AIR_GRADE_LABEL,
   HIKING_FIRE_LABEL,
+  airDisplayGrade,
+  airDisplayGradeBasis,
   formatHikingDuration,
   formatHikingEle,
   hikingCautions,
@@ -25,6 +27,22 @@ import { HIKING_DEFAULT_START_MIN, hikingDayLabel, hikingDefaultPick, hikingStar
 
 // 예상 시간이 없는 코스(고도 없음)는 날씨만 이만큼 본다.
 const FALLBACK_WINDOW_MIN = 240;
+
+// 대기 줄(지금 측정값)의 등급 — 상단바 칩·대기 화면과 같은 화면 등급 규칙(@repo/utils airDisplayGrade, 2026-12-27). 등산
+// 조건엔 통합지수가 없어 PM2.5(24시간) → PM10(24시간) 순이고 'PM2.5 기준'처럼 출처를 붙인다. 내일·모레 예보 줄은 항목별 예보
+// 등급 그대로, 주의 문구(미세먼지 나쁨)도 그대로 두 항목 중 나쁜 쪽(worstGrade) — 황사처럼 PM10 만 나쁠 때 경고가 빠지지
+// 않게, 서버의 산 추천 점수와 같은 기준.
+const AirGradeText = ({ pm10Grade, pm25Grade }: { pm10Grade: AirGradeLevel | null; pm25Grade: AirGradeLevel | null }) => {
+  const shown = airDisplayGrade({ pm25Grade, pm10Grade });
+  if (!shown) return <>—</>;
+  const basis = airDisplayGradeBasis(shown.source);
+  return (
+    <>
+      <span className="font-medium">{AIR_GRADE_LABEL[shown.grade]}</span>
+      {basis && <span className="text-muted-foreground">({basis})</span>}
+    </>
+  );
+};
 
 const worstGrade = (...gs: (number | null)[]): AirGradeLevel | null => {
   const v = gs.filter((g): g is number => g !== null);
@@ -166,9 +184,8 @@ const ConditionsBody = ({ course, data }: { course: HikingCourseDetailType; data
         <Row label="대기">
           {airNow ? (
             <span>
-              미세먼지 {airNow.pm10Grade ? AIR_GRADE_LABEL[airNow.pm10Grade] : '—'}
-              {airNow.pm10 !== null && ` ${airNow.pm10}`} · 초미세먼지 {airNow.pm25Grade ? AIR_GRADE_LABEL[airNow.pm25Grade] : '—'}
-              {airNow.pm25 !== null && ` ${airNow.pm25}`}
+              <AirGradeText pm10Grade={airNow.pm10Grade} pm25Grade={airNow.pm25Grade} />
+              {' · '}미세먼지 {airNow.pm10 ?? '—'} · 초미세먼지 {airNow.pm25 ?? '—'}
               <span className="text-muted-foreground">
                 {' '}
                 지금, {airNow.station!.name} 측정소({(airNow.station!.distM / 1000).toFixed(0)}km)

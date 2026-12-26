@@ -1,8 +1,8 @@
-import { forwardRef, useCallback, useMemo } from 'react';
+import { forwardRef, useCallback, useMemo, useState } from 'react';
 import { Loader2, ZoomIn } from 'lucide-react';
 import { useMapConfigState, type UserLocationStatus } from '@repo/shared';
 import type { HousingCellType, HousingPointsResultType } from '@repo/api-contract';
-import { buildAirSavedLocationMarkerDataUrl, buildMyLocationMarkerDataUrl, type HousingDealType } from '@repo/utils';
+import { buildAirSavedLocationMarkerDataUrl, buildMyLocationMarkerDataUrl, todayKst, type HousingDealType } from '@repo/utils';
 import { MapKeyGate } from '~/components/map/MapKeyGate';
 import { MapCanvas, type MapCanvasHandle, type MapMarker, type MapViewport } from '~/components/restaurant/MapCanvas';
 import { MyLocationButton } from '~/components/restaurant/MyLocationButton';
@@ -57,7 +57,9 @@ export const HousingMapView = forwardRef<MapCanvasHandle, Props>(function Housin
 ) {
   const mapKey = useMapConfigState();
 
-  const markers = useMemo<MapMarker[]>(() => buildHousingMarkers(data), [data]);
+  // 오래된 거래(12개월 넘음) 배지 판정의 기준일 — 렌더 중 날짜를 새로 읽지 않게 처음 그린 날(KST)을 잡아 둔다.
+  const [todayYmd] = useState(() => todayKst());
+  const markers = useMemo<MapMarker[]>(() => buildHousingMarkers(data, todayYmd), [data, todayYmd]);
   const overlayMarkers = useMemo<MapMarker[]>(() => {
     const out: MapMarker[] = [];
     if (savedLocation) {

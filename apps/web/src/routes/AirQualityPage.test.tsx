@@ -216,6 +216,36 @@ describe('AirQualityPage', () => {
     expect(seen.sido).not.toContain('서울');
   });
 
+  // 2026-12-27 — 상단바 칩과 같은 조회(가까운 5곳)·같은 고르기(pickAirStation). 전엔 1곳만 받아 값이 없어도 그곳으로 열었다.
+  it('저장 위치의 가장 가까운 측정소에 지금 값이 없으면 칩과 같은 규칙으로 다음 측정소(그 시도)로 연다', async () => {
+    const freshAt = `${new Date(Date.now() - 20 * 60_000 + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
+    // 기본 측정소 조회(반경 50km)와 아래 '내 주변' 목록(반경 20km)이 같은 주소를 부른다 — 전부 모은다.
+    const nearbyUrls: URL[] = [];
+    server.use(
+      http.get('/api/v1/air/stations/nearby', ({ request }) => {
+        nearbyUrls.push(new URL(request.url));
+        return HttpResponse.json({
+          center: { lat: 37.3, lng: 127.0 },
+          items: [
+            { ...stationInfo('종로구', '서울', 37.572, 127.005), dist: 300, measure: null },
+            { ...stationInfo('인계동', '경기', 37.2636, 127.0286), dist: 900, measure: { ...measure('인계동', '경기'), measuredAt: freshAt } },
+          ],
+          total: 2,
+          fetchedAt: FETCHED,
+          stale: false,
+        });
+      }),
+    );
+    useAirLocationStore.getState().setLocation({ lat: 37.3, lng: 127.0, label: '어딘가', source: 'place' });
+    renderPage();
+    await waitFor(() => expect(stationSelect().value).toBe('인계동'));
+    expect(sidoSelect().value).toBe('경기');
+    // 상단바 칩과 같은 조회(가까운 5곳·반경 50km — 같은 캐시).
+    expect(nearbyUrls.some((u) => u.searchParams.get('limit') === '5' && u.searchParams.get('radius') === '50000')).toBe(true);
+    await waitFor(() => expect(seen.history).toContain('인계동'));
+    expect(seen.sido).not.toContain('서울');
+  });
+
   it('URL 에 시도·측정소가 있으면 저장 위치를 기다리지 않는다', async () => {
     // 응답하지 않는 저장 위치 조회 — 기다렸다면 화면이 열리지 않는다.
     server.use(http.get('/api/v1/air/location', () => new Promise<never>(() => {})));

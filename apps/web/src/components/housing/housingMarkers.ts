@@ -1,13 +1,18 @@
 import type { HousingCellType, HousingPointType, HousingPointsResultType } from '@repo/api-contract';
 import {
+  HOUSING_DEAL_COLOR,
   HOUSING_DEAL_TYPE_LABEL,
   buildHousingBadgeDataUrl,
+  buildHousingBadgeSvg,
   buildHousingCellDataUrl,
   buildHousingEmptyMarkerDataUrl,
   buildHousingMutedBadgeDataUrl,
+  buildHousingMutedBadgeSvg,
   formatHousingDealPrice,
   formatHousingPrice,
   formatHousingUnitPriceShort,
+  formatHousingYm,
+  housingDateMonthsAgo,
   housingFloodLevel,
   type HousingDealType,
   type HousingFloodLevel,
@@ -24,28 +29,73 @@ import type { MapMarker } from '~/components/restaurant/MapCanvas';
 //   → 회색 점(정보 없음). 임대단지(K-apt 분양형태 '임대')는 폴백·공시 배지 글자 앞에 '임대 ' 를 붙인다.
 // 알약 배지는 반경 100m 침수 흔적이 있으면 왼쪽에 물방울(1~4건 연한·5건 이상 진한 — utils housingFloodLevel).
 // 회색 점(정보 없음)에는 물방울 자리가 없어 싣지 않는다 — 상세 카드에서 본다.
+// 오래된 거래(2026-12-27) — 최근 거래·다른 조건 거래 배지의 계약일이 12개월보다 오래면 배지를 흐리게 하고 글자 뒤에 짧은 연월
+// ("'24.03")을 붙인다(최근 것은 그대로). 기간 제한 없는 마지막 거래라 몇 년 전 가격이 지금 값처럼 보였다. 12개월 경계는
+// 서버의 '최근 12개월' 집계(count12)와 같다. 고른 배지(꼬리 달린 큰 배지)는 흐리게 하지 않는다 — 연월만 붙는다.
+
+// 계약일이 기준일(todayYmd)로부터 12개월보다 오래됐나 — 12개월 전 같은 날부터는 최근(서버 count12 와 같은 경계).
+export const HOUSING_OLD_DEAL_MONTHS = 12;
+export const isHousingDealOld = (dealDate: string, todayYmd: string): boolean =>
+  dealDate < housingDateMonthsAgo(todayYmd, HOUSING_OLD_DEAL_MONTHS);
+// 'YYYY-MM-DD' → "'24.03"(배지에 붙는 짧은 연월). 형식이 다르면 원문.
+export const formatHousingDealYmShort = (dealDate: string): string => {
+  const m = /^(\d{4})-(\d{2})/.exec(dealDate);
+  return m ? `'${m[1]!.slice(2)}.${m[2]}` : dealDate;
+};
+// 적재된 계약년월 범위 'YYYYMM'~'YYYYMM' → '2024.09~2026.08'(한쪽만 있으면 그쪽, 둘 다 없으면 null) — 푸터(매매·전월세)와
+// 상세의 '적재된 기간(…)에 … 거래가 없습니다'가 같은 표기.
+export const formatHousingLoadedPeriod = (from: string | null | undefined, to: string | null | undefined): string | null => {
+  const a = formatHousingYm(from);
+  const b = formatHousingYm(to);
+  if (a && b) return `${a}~${b}`;
+  return a ?? b ?? null;
+};
 
 const EMPTY_ICON = { src: buildHousingEmptyMarkerDataUrl(false), selectedSrc: buildHousingEmptyMarkerDataUrl(true) };
 const CACHE_MAX = 5000;
+const OLD_BADGE_OPACITY = 0.55;
 const badgeCache = new Map<string, string>();
 type BadgeKind = 'deal' | 'fallback' | 'official';
-const badgeUrl = (kind: BadgeKind, text: string, dealType: HousingDealType, selected: boolean, flood: HousingFloodLevel): string => {
-  const key = `${kind}|${text}|${kind === 'deal' ? dealType : '-'}|${selected ? 1 : 0}|${flood}`;
+const svgDataUrl = (svg: string): string => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+// 흐린 배지 — 지도 마커엔 투명도 속성이 없어, utils 배지 SVG 의 내용을 반투명 묶음(<g opacity>)으로 감싼다.
+const dimSvg = (svg: string): string => {
+  const head = svg.indexOf('>') + 1;
+  const tail = svg.lastIndexOf('</svg>');
+  return `${svg.slice(0, head)}<g opacity="${OLD_BADGE_OPACITY}">${svg.slice(head, tail)}</g>${svg.slice(tail)}`;
+};
+const badgeUrl = (
+  kind: BadgeKind,
+  text: string,
+  dealType: HousingDealType,
+  selected: boolean,
+  flood: HousingFloodLevel,
+  dim = false,
+): string => {
+  const key = `${kind}|${text}|${kind === 'deal' ? dealType : '-'}|${selected ? 1 : 0}|${flood}|${dim ? 1 : 0}`;
   let url = badgeCache.get(key);
   if (!url) {
-    url =
-      kind === 'deal'
-        ? buildHousingBadgeDataUrl(text, dealType, selected, flood)
-        : buildHousingMutedBadgeDataUrl(text, { dashed: kind === 'official', selected, flood });
+    if (dim) {
+      // 흐린 배지는 고르지 않은 배지만(고른 배지는 그대로 — badgeIcon).
+      const svg =
+        kind === 'deal'
+          ? buildHousingBadgeSvg(text, HOUSING_DEAL_COLOR[dealType], flood)
+          : buildHousingMutedBadgeSvg(text, { dashed: kind === 'official', flood });
+      url = svgDataUrl(dimSvg(svg));
+    } else {
+      url =
+        kind === 'deal'
+          ? buildHousingBadgeDataUrl(text, dealType, selected, flood)
+          : buildHousingMutedBadgeDataUrl(text, { dashed: kind === 'official', selected, flood });
+    }
     if (badgeCache.size >= CACHE_MAX) badgeCache.clear();
     badgeCache.set(key, url);
   }
   return url;
 };
 // 가격을 새긴 배지·셀 알약은 마커마다 그림이 다르다 — 사전 래스터화에서 뺀다(perMarker, MapCanvas 참조).
-// 회색 점(EMPTY_ICON)은 여러 단지가 같이 쓰므로 그대로 둔다.
-const badgeIcon = (kind: BadgeKind, text: string, dealType: HousingDealType, flood: HousingFloodLevel) => ({
-  src: badgeUrl(kind, text, dealType, false, flood),
+// 회색 점(EMPTY_ICON)은 여러 단지가 같이 쓰므로 그대로 둔다. old = 12개월보다 오래된 거래 — 고르지 않은 배지만 흐리게.
+const badgeIcon = (kind: BadgeKind, text: string, dealType: HousingDealType, flood: HousingFloodLevel, old = false) => ({
+  src: badgeUrl(kind, text, dealType, false, flood, old),
   selectedSrc: badgeUrl(kind, text, dealType, true, flood),
   perMarker: true,
 });
@@ -78,18 +128,26 @@ export const parseHousingMarkerId = (markerId: string): ParsedHousingMarkerId | 
 
 export const isHousingRental = (saleType: string | null | undefined): boolean => saleType === '임대';
 
+// 오래된 거래면 배지 글자 뒤에 짧은 연월.
+const withAge = (text: string, dealDate: string, old: boolean): string => (old ? `${text} ${formatHousingDealYmShort(dealDate)}` : text);
+
 // 단지 하나의 아이콘 — 우선순위 규칙(파일 머리 주석)대로.
-const complexIcon = (p: HousingPointType, dealType: HousingDealType): MapMarker['icon'] => {
+const complexIcon = (p: HousingPointType, dealType: HousingDealType, todayYmd: string): MapMarker['icon'] => {
   const rental = isHousingRental(p.saleType);
   const flood = housingFloodLevel(p.flood);
-  if (p.latest) return badgeIcon('deal', formatHousingDealPrice(dealType, p.latest.price, p.latest.rent), dealType, flood);
+  if (p.latest) {
+    const old = isHousingDealOld(p.latest.dealDate, todayYmd);
+    return badgeIcon('deal', withAge(formatHousingDealPrice(dealType, p.latest.price, p.latest.rent), p.latest.dealDate, old), dealType, flood, old);
+  }
   if (p.fallback) {
     const f = p.fallback;
+    const old = isHousingDealOld(f.dealDate, todayYmd);
     return badgeIcon(
       'fallback',
-      `${rental ? '임대 ' : ''}${HOUSING_DEAL_TYPE_LABEL[f.dealType]} ${formatHousingDealPrice(f.dealType, f.price, f.rent)}`,
+      withAge(`${rental ? '임대 ' : ''}${HOUSING_DEAL_TYPE_LABEL[f.dealType]} ${formatHousingDealPrice(f.dealType, f.price, f.rent)}`, f.dealDate, old),
       dealType,
       flood,
+      old,
     );
   }
   if (p.official) return badgeIcon('official', `${rental ? '임대 ' : ''}공시 ${formatHousingPrice(p.official.median)}`, dealType, flood);
@@ -99,7 +157,8 @@ const complexIcon = (p: HousingPointType, dealType: HousingDealType): MapMarker[
 
 // 응답 → 마커. 셀은 그 칸 단지들의 평균 평당가 알약(거래 있는 단지가 없으면 단지 수) — 글자는 짧은 형
 // ('3,251만', '/평' 생략)으로, 셀 한 칸(서버 격자 = 화면 ~128px) 안에 들어가 이웃 알약과 겹치지 않게.
-export const buildHousingMarkers = (result: HousingPointsResultType | undefined): MapMarker[] => {
+// todayYmd(KST 'YYYY-MM-DD') — 오래된 거래 판정의 기준일(화면이 처음 그린 날).
+export const buildHousingMarkers = (result: HousingPointsResultType | undefined, todayYmd: string): MapMarker[] => {
   if (!result) return [];
   const { dealType } = result;
   if (result.mode === 'cells') {
@@ -113,7 +172,7 @@ export const buildHousingMarkers = (result: HousingPointsResultType | undefined)
     id: housingMarkerId(p.id),
     lat: p.lat,
     lng: p.lng,
-    icon: complexIcon(p, dealType),
+    icon: complexIcon(p, dealType, todayYmd),
     fixedScale: true,
   }));
 };

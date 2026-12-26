@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Crosshair, ExternalLink, Loader2, MapPin, MapPinOff, Search } from 'lucide-react';
-import { ApiError, useAirNearbyStations, useAirStationSearch, useUserLocation } from '@repo/shared';
+import { AIR_MEASURE_OLD_MIN, ApiError, useAirNearbyStations, useAirStationSearch, useUserLocation } from '@repo/shared';
 import type {
   AirLocationItemType,
   AirLocationUpsertBodyType,
@@ -10,11 +10,17 @@ import type {
 } from '@repo/api-contract';
 import {
   AIR_SIDO_OPTIONS,
+  airDisplayGrade,
+  airDisplayGradeBasis,
+  airMeasureAgeMin,
   airSidoMatches,
+  formatAirMeasuredHour,
   formatAirValue,
   formatDistanceM,
+  formatMeasureAgo,
   formatRelativeMin,
   haversineM,
+  isAirRoadside,
 } from '@repo/utils';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
@@ -32,6 +38,9 @@ import { AirGradeBadge, AirStateBlock } from './AirPrimitives';
 // 상단바 칩이 그 지점의 날씨와 가장 가까운 측정소의 등급을 보여주고, 이 섹션의 '내 주변'
 // 목록도 새 위치 요청 없이 저장 지점 기준으로 뜬다. (지도에서 직접 지정은 제거 — 두 페이지가
 // 같은 단위(측정소/지점)로 고르게 해 동기화를 단순하게 유지.)
+//
+// 내 주변 행(2026-12-27) — 등급은 @repo/utils 화면 등급 규칙(통합지수 → PM2.5 → PM10, 통합지수가 아니면 'PM2.5 기준'),
+// 측정 시각('10시 측정', 90분보다 오래면 'n시간 전 측정' 강조), 도로변대기 측정소는 '도로변' 배지 — 상단바 칩과 같은 기준.
 
 interface Props {
   stations: AirStationInfoItemType[];
@@ -93,6 +102,9 @@ export const AirNearbySection = ({
     limit: NEARBY_LIMIT,
   });
   const nearby: AirNearbyStationItemType[] = nearbyQ.data?.items ?? NO_NEARBY;
+  // 측정 시각의 기준 — 받은 시각(렌더 중 Date.now() 를 부르지 않는다), 아직 없으면 처음 그린 시각.
+  const [openedAt] = useState(() => Date.now());
+  const measureRefMs = nearbyQ.dataUpdatedAt > 0 ? nearbyQ.dataUpdatedAt : openedAt;
 
   // 검색 — 입력값은 즉시, 쿼리는 디바운스.
   const [q, setQ] = useState('');
@@ -330,6 +342,14 @@ export const AirNearbySection = ({
             <ol className={cn('flex flex-col divide-y', nearbyQ.isPlaceholderData && 'opacity-60')}>
               {nearby.map((n) => {
                 const selected = n.stationName === selectedStation;
+                const shown = airDisplayGrade(n.measure);
+                const basis = shown ? airDisplayGradeBasis(shown.source) : null;
+                const roadside = isAirRoadside(n.mangName ?? n.measure?.mangName);
+                const age = airMeasureAgeMin(n.measure?.measuredAt, measureRefMs);
+                const old = age !== null && age > AIR_MEASURE_OLD_MIN;
+                const hour = formatAirMeasuredHour(n.measure?.measuredAt, measureRefMs);
+                const measured = old ? `${formatMeasureAgo(age)} 측정` : hour ? `${hour} 측정` : null;
+                const sub = [basis, measured].filter((s): s is string => s !== null);
                 return (
                   <li key={`${n.stationName}|${n.addr}`}>
                     <button
@@ -343,16 +363,33 @@ export const AirNearbySection = ({
                     >
                       <span className="w-14 shrink-0 text-xs text-muted-foreground tabular-nums">{formatDistanceM(n.dist)}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{n.stationName}</span>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <span className="truncate text-sm">{n.stationName}</span>
+                          {roadside && (
+                            <span
+                              className="shrink-0 rounded border px-1 py-px text-[10px] font-normal text-muted-foreground"
+                              title="도로변대기 측정소 — 차도 옆이라 동네 생활 공기보다 높게 나오기 쉽습니다"
+                            >
+                              도로변
+                            </span>
+                          )}
+                        </span>
                         <span className="block truncate text-[11px] text-muted-foreground">{n.addr}</span>
                       </span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
+                      <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs tabular-nums">
                         {n.measure ? (
                           <>
-                            <span title="PM10 / PM2.5">
-                              {formatAirValue('pm10', n.measure.pm10)}/{formatAirValue('pm25', n.measure.pm25)}
+                            <span className="flex items-center gap-1.5">
+                              <span title="PM10 / PM2.5">
+                                {formatAirValue('pm10', n.measure.pm10)}/{formatAirValue('pm25', n.measure.pm25)}
+                              </span>
+                              <AirGradeBadge grade={shown?.grade ?? null} />
                             </span>
-                            <AirGradeBadge grade={n.measure.khaiGrade} />
+                            {sub.length > 0 && (
+                              <span className={cn('text-[11px] font-normal text-muted-foreground', old && 'text-amber-700 dark:text-amber-300')}>
+                                {sub.join(' · ')}
+                              </span>
+                            )}
                           </>
                         ) : (
                           <span className="text-muted-foreground">측정값 없음</span>
@@ -367,7 +404,8 @@ export const AirNearbySection = ({
         </div>
 
         <p className="text-[11px] text-muted-foreground">
-          마커색 = 현재 통합대기환경지수 등급(회색은 측정값 없음). 마커를 누르면 위 상세가 그 측정소로 바뀝니다.{' '}
+          마커색·등급 = 지금 통합대기환경지수 등급, 지수가 없으면 PM2.5·PM10 등급(목록엔 'PM2.5 기준'처럼 적음 · 회색은
+          측정값 없음). 마커를 누르면 위 상세가 그 측정소로 바뀝니다.{' '}
           좌표·주소는 측정소정보 API(
           <a
             href="https://www.data.go.kr/data/15073877/openapi.do"
