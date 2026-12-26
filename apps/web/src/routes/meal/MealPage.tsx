@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, ChevronLeft, ChevronRight, Loader2, SlidersHorizontal } from 'lucide-react';
 import type {
@@ -102,12 +102,48 @@ const SOURCE_FILTERS = [
   ['recommendation', '추천'],
 ] as const;
 
-const MealList = () => {
-  // 입력칸에 보이는 검색어(q)와 조회에 쓰는 검색어(appliedQ)를 나눈다 — 키 입력마다 요청하지 않게 타이핑이
-  // 잠잠해진 뒤에 반영하고, 비우는 것만 바로 반영한다(공용 useDebounced 는 즉시 반영할 길이 없어 '필터 초기화'가
-  // 검색어만 한 박자 늦게 풀린다).
+// 기록 검색칸 — 입력칸에 보이는 검색어(q)는 여기에만 두고, 조회에 쓰는 검색어는 타이핑이 잠잠해진 뒤에 위로 올린다(비우는 것만
+// 바로). q 를 목록(MealList)이 들고 있으면 한 글자마다 쌓인 기록 줄을 전부 다시 그렸다('더 보기'로 쌓을수록 입력이 밀린다).
+// 목록에는 '글자가 있나'만 알린다 — 비었다/찼다가 바뀔 때만 목록이 다시 그려진다. '필터 초기화'는 key 를 바꿔 이 칸을 새로 띄운다.
+// (공용 useDebounced 는 즉시 반영할 길이 없어 '필터 초기화'가 검색어만 한 박자 늦게 풀린다.)
+const MealListSearch = ({
+  onApply,
+  onHasText,
+}: {
+  onApply: (q: string) => void;
+  onHasText: (hasText: boolean) => void;
+}) => {
   const [q, setQ] = useState('');
+  // 타이머는 외부 시스템이라 effect — 다음 키 입력이 오면 앞선 예약을 취소한다.
+  useEffect(() => {
+    const next = q.trim();
+    if (!next) return undefined;
+    const timer = setTimeout(() => onApply(next), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [q, onApply]);
+  const change = (value: string) => {
+    setQ(value);
+    onHasText(value.trim().length > 0);
+    if (!value.trim()) onApply('');
+  };
+  return (
+    <input
+      value={q}
+      onChange={(event) => change(event.target.value)}
+      placeholder="음식·장소·메모 검색"
+      maxLength={80}
+      className="meal-input min-w-0 flex-1"
+    />
+  );
+};
+
+// '안 먹음' 표시를 그릴 날짜 묶음에 그날 기록이 없을 때 — 렌더마다 새 빈 배열을 넘기면 날짜 묶음의 memo 가 듣지 않는다.
+const NO_SKIPS: MealSkipSlotType[] = [];
+
+const MealList = () => {
   const [appliedQ, setAppliedQ] = useState('');
+  const [hasQueryText, setHasQueryText] = useState(false);
+  const [searchKey, setSearchKey] = useState(0);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [slot, setSlot] = useState<MealSlotType | null>(null);
@@ -116,17 +152,6 @@ const MealList = () => {
   // 좁은 화면은 검색칸만 두고 날짜·끼니·방식 조건은 접어 둔다(펼치면 목록 위를 250px 넘게 차지했다). 데스크톱은 늘 펼친다.
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
-  // 타이머는 외부 시스템이라 effect — 다음 키 입력이 오면 앞선 예약을 취소한다.
-  useEffect(() => {
-    const next = q.trim();
-    if (!next) return undefined;
-    const timer = setTimeout(() => setAppliedQ(next), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [q]);
-  const changeQ = (value: string) => {
-    setQ(value);
-    if (!value.trim()) setAppliedQ('');
-  };
   const filters = useMemo(
     () => ({
       limit: 30,
@@ -146,7 +171,7 @@ const MealList = () => {
   // 상세 패널의 ↑↓ 순서 — 보이는 목록 그대로.
   const ids = useMemo(() => items.map((entry) => entry.id), [items]);
   const today = toLocalDateKey(new Date());
-  const filtered = Boolean(q.trim() || from || to || slot || mealType || source);
+  const filtered = Boolean(hasQueryText || from || to || slot || mealType || source);
   const conditions = [from || to, slot, mealType, source].filter(Boolean).length;
   const isDesktop = useIsDesktopLg();
   const groups = useMemo(() => {
@@ -184,13 +209,7 @@ const MealList = () => {
           data-open={moreOpen ? 'true' : undefined}
         >
           <div className="flex gap-2">
-            <input
-              value={q}
-              onChange={(event) => changeQ(event.target.value)}
-              placeholder="음식·장소·메모 검색"
-              maxLength={80}
-              className="meal-input min-w-0 flex-1"
-            />
+            <MealListSearch key={searchKey} onApply={setAppliedQ} onHasText={setHasQueryText} />
             <button
               type="button"
               className="meal-btn-line meal-filter-toggle lg:hidden"
@@ -253,7 +272,9 @@ const MealList = () => {
                 type="button"
                 className="meal-btn-quiet self-start"
                 onClick={() => {
-                  changeQ('');
+                  setSearchKey((key) => key + 1);
+                  setHasQueryText(false);
+                  setAppliedQ('');
                   setFrom('');
                   setTo('');
                   setSlot(null);
@@ -293,7 +314,7 @@ const MealList = () => {
                 today={today}
                 entries={group.entries}
                 siblings={ids}
-                skips={!filtered && skipsQuery.data ? (skipsByDate.get(group.date) ?? []) : null}
+                skips={!filtered && skipsQuery.data ? (skipsByDate.get(group.date) ?? NO_SKIPS) : null}
               />
             ))}
             {/* 이전 조건의 목록을 보여 주는 동안엔 '더 보기'를 숨긴다 — 그 다음 쪽은 이전 조건의 것이다. */}
@@ -316,8 +337,9 @@ const MealList = () => {
   );
 };
 
-// 날짜 한 묶음 — 먹줄 아래 끼니 줄. 머리 오른쪽에 그날 끼니 수와 열량 합(값이 있는 음식만).
-const DayGroup = ({
+// 날짜 한 묶음 — 먹줄 아래 끼니 줄. 머리 오른쪽에 그날 끼니 수와 열량 합(값이 있는 음식만). memo — 목록이 검색칸·조건 칸 때문에
+// 다시 그려져도 받은 묶음이 그대로면 그 안의 줄을 다시 그리지 않는다.
+const DayGroup = memo(function DayGroup({
   date,
   today,
   entries,
@@ -330,7 +352,7 @@ const DayGroup = ({
   siblings: string[];
   /** 그날의 '안 먹음' 끼니 — null 이면(조건으로 거른 목록·불러오기 전) 표시·묻기를 그리지 않는다. */
   skips: MealSkipSlotType[] | null;
-}) => {
+}) {
   const sum = summarizeMealNutrition(entries.flatMap((entry) => entry.items));
   return (
     <section className="meal-day" aria-label={`${mealDateLabel(date, today)} 기록`}>
@@ -359,7 +381,7 @@ const DayGroup = ({
       ) : null}
     </section>
   );
-};
+});
 
 // 최근 7일 요약(데스크톱 기록 오른쪽) — 목록 옆에서 요즘 얼마나 적고 먹었는지. 자세한 건 통계.
 const MealWeekSummary = () => {
@@ -411,7 +433,8 @@ const FilterChip = ({
 
 // 한 끼 줄 — 누르면 상세(수정·삭제). 줄 전체가 링크라 식당 링크는 상세에서 연다(링크 중첩 금지).
 // 넓으면 한 줄(끼니·시각 | 음식·장소 | 사진 | 열량), 좁으면 두 줄(끼니·시각 + 열량 / 음식 + 사진).
-const MealEntryRow = ({ entry, siblings }: { entry: MealEntryType; siblings?: string[] }) => {
+// memo — 받은 기록이 그대로면(목록이 검색칸·조건 칸 때문에 다시 그려져도) 다시 그리지 않는다.
+const MealEntryRow = memo(function MealEntryRow({ entry, siblings }: { entry: MealEntryType; siblings?: string[] }) {
   // 식당 메뉴에서 넣은 음식은 그 집 메뉴명으로 부른다(이름은 통계용 표준명).
   const labels = mealItemLabels(entry.items);
   const mains = labels.filter((_, i) => entry.items[i]!.isMain);
@@ -454,7 +477,7 @@ const MealEntryRow = ({ entry, siblings }: { entry: MealEntryType; siblings?: st
       ) : null}
     </MealLink>
   );
-};
+});
 
 // ── 달력 ────────────────────────────────────────────────────────────────────
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];

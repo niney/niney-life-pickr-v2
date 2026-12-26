@@ -176,6 +176,31 @@ describe('식단 패널 — 데스크톱', () => {
     expect(where()).toBe('/meal/records');
   });
 
+  it('상세는 목록 값으로 먼저 그리고, 그동안 수정을 누르면 상세가 온 뒤 그 값으로 초안을 만든다', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      // 목록 값(메모 없음)이 낡았다 — 상세 응답에는 다른 기기에서 고친 메모가 있다.
+      http.get('/api/v1/meals/e1', async () => {
+        await gate;
+        return HttpResponse.json({ ...ENTRIES.e1, memo: '다른 기기에서 고친 메모' });
+      }),
+    );
+    renderApp();
+    fireEvent.click(await screen.findByRole('link', { name: /김치찌개/ }));
+    // 상세 조회가 오기 전인데도 목록 값으로 그 기록을 그린다('불러오는 중'을 거치지 않는다).
+    const detail = await screen.findByRole('dialog', { name: /점심$/ });
+    fireEvent.click(within(detail).getByRole('button', { name: '수정' }));
+    expect(useMealDraftStore.getState().entryId).toBeNull();
+
+    release();
+    const form = await screen.findByRole('dialog', { name: '식단 수정' });
+    expect(within(form).getByLabelText('메모')).toHaveValue('다른 기기에서 고친 메모');
+    expect(useMealDraftStore.getState().entryId).toBe('e1');
+  });
+
   it('수정은 모달 패널(뒤 화면 막힘) — 고친 내용이 있으면 닫을 때 묻고, 버리면 상세 패널로 돌아간다', async () => {
     renderApp();
     fireEvent.click(await screen.findByRole('link', { name: /김치찌개/ }));

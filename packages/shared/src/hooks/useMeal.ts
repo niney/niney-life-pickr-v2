@@ -6,9 +6,13 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type InfiniteData,
   type QueryClient,
+  type QueryKey,
 } from '@tanstack/react-query';
 import type {
+  ListMealEntriesResultType,
+  MealEntryType,
   CreateMealEntryInputType,
   CreateMealNutritionAdviceInputType,
   CreateMealRecommendationInputType,
@@ -35,8 +39,13 @@ import { isMealDraftPrincipalCurrent, useMealDraftStore } from '../stores/mealDr
 
 const KEY = ['meal'] as const;
 
-const invalidateEntries = (qc: ReturnType<typeof useQueryClient>): void => {
-  void qc.invalidateQueries({ queryKey: [...KEY, 'list'] });
+// keepList — 다시 받지 않아도 되는 목록(캐시를 이미 고쳐 둔 것). 쪽으로 받은 목록(useInfiniteMealEntries)은 다시 받으면 쌓인 쪽
+// 수만큼 첫 쪽부터 순서대로 왕복한다(TanStack 무한 조회의 동작) — 고쳐 쓸 수 있으면 다시 받지 않는다.
+const invalidateEntries = (
+  qc: ReturnType<typeof useQueryClient>,
+  keepList: (key: QueryKey) => boolean = () => false,
+): void => {
+  void qc.invalidateQueries({ queryKey: [...KEY, 'list'], predicate: (query) => !keepList(query.queryKey) });
   void qc.invalidateQueries({ queryKey: [...KEY, 'calendar'] });
   void qc.invalidateQueries({ queryKey: [...KEY, 'stats'] });
   void qc.invalidateQueries({ queryKey: [...KEY, 'recommendation'] });
@@ -115,12 +124,73 @@ export const useInfiniteMealEntries = (
     placeholderData: opts.keepPrevious ? keepPreviousData : undefined,
   });
 
-export const useMealEntry = (id: string | null | undefined) =>
-  useQuery({
+// ── 목록 캐시 고쳐 쓰기 ──
+// 목록 캐시는 두 모양 — 한 번에 받은 목록(useMealEntries: ['meal','list',query])과 쪽으로 받은 목록(useInfiniteMealEntries:
+// ['meal','list','infinite',query]). 키의 마지막 칸이 조회 조건이다.
+type MealListCache = ListMealEntriesResultType | InfiniteData<ListMealEntriesResultType, string | undefined>;
+
+const listQueryOf = (key: QueryKey): ListMealEntriesInput => (key[key.length - 1] ?? {}) as ListMealEntriesInput;
+const isInfiniteList = (key: QueryKey): boolean => key[1] === 'list' && key[2] === 'infinite';
+/** 조건 없는 쪽 목록(기록 화면 첫 상태) — 쪽 크기(limit) 말고는 거르는 조건이 없다. */
+const isUnfilteredInfiniteList = (key: QueryKey): boolean =>
+  isInfiniteList(key) && Object.keys(listQueryOf(key)).every((name) => name === 'limit');
+
+/** 목록 캐시의 기록 배열을 고쳐 쓴다. 바뀐 게 없으면 같은 객체를 돌려줘 화면이 다시 그려지지 않게 한다. */
+const updateListCaches = (qc: QueryClient, edit: (items: MealEntryType[]) => MealEntryType[]): void => {
+  qc.setQueriesData<MealListCache>({ queryKey: [...KEY, 'list'] }, (data) => {
+    if (!data) return data;
+    if ('pages' in data) {
+      let changed = false;
+      const pages = data.pages.map((page) => {
+        const items = edit(page.items);
+        if (items === page.items) return page;
+        changed = true;
+        return { ...page, items };
+      });
+      return changed ? { ...data, pages } : data;
+    }
+    const items = edit(data.items);
+    return items === data.items ? data : { ...data, items };
+  });
+};
+
+/** 목록에서 그 기록을 받은 값으로 바꾼다 — 목록 모양 그대로(인식 원본은 목록에 싣지 않는다). */
+const replaceListEntry = (entry: MealEntryType) => (items: MealEntryType[]) => {
+  const at = items.findIndex((item) => item.id === entry.id);
+  if (at < 0) return items;
+  const next = items.slice();
+  next[at] = { ...entry, recognition: null };
+  return next;
+};
+
+/**
+ * 목록·달력·홈이 이미 받은 그 기록 — 상세를 열 때 '불러오는 중' 없이 먼저 그리는 데 쓴다. 사진 없이 받은 목록(withPhotos:
+ * false — 건강식단 '내 기록' 등)은 뺀다: 사진이 빈 기록으로 '수정'을 시작하면 저장 때 서버가 사진을 지운다.
+ */
+export const findMealEntryInLists = (qc: QueryClient, id: string): MealEntryType | undefined => {
+  for (const [key, data] of qc.getQueriesData<MealListCache>({ queryKey: [...KEY, 'list'] })) {
+    if (!data || listQueryOf(key).withPhotos === false) continue;
+    for (const page of 'pages' in data ? data.pages : [data]) {
+      const hit = page.items.find((item) => item.id === id);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * 기록 한 건. fromLists — 목록에서 이미 받은 그 기록으로 먼저 그리고 뒤에서 상세를 받는다(웹 상세 화면). 먼저 그린 동안은
+ * isPlaceholderData 가 참 — 수정처럼 그 값으로 무언가를 만드는 동작은 상세가 온 뒤에 열어야 한다(목록 값이 낡았을 수 있다).
+ */
+export const useMealEntry = (id: string | null | undefined, opts: { fromLists?: boolean } = {}) => {
+  const qc = useQueryClient();
+  return useQuery({
     queryKey: [...KEY, 'one', id],
     queryFn: () => mealApi.get(id!),
     enabled: !!id,
+    placeholderData: opts.fromLists && id ? () => findMealEntryInLists(qc, id) : undefined,
   });
+};
 
 /** 기록 한 건 조회 설정 — 화면(useMealEntry)과 이벤트 안의 조회(queryClient.fetchQuery)가 같은 캐시를 쓴다. */
 export const mealEntryQuery = (id: string) => ({
@@ -246,21 +316,38 @@ export const useUpdateMealEntry = () => {
       mealApi.update(id, input),
     onSuccess: (entry, variables) => {
       if (!shouldApplyMealMutationCache(variables.expectedPrincipalId)) return;
-      qc.setQueryData([...KEY, 'one', entry.id], entry);
-      invalidateEntries(qc);
+      applyMealEntryUpdate(qc, entry);
     },
   });
+};
+
+/** 기록 수정 응답을 캐시에 반영한다(useUpdateMealEntry — 시험이 바로 부를 수 있게 밖에 둔다). */
+export const applyMealEntryUpdate = (qc: QueryClient, entry: MealEntryType): void => {
+  const before = qc.getQueryData<MealEntryType>([...KEY, 'one', entry.id]);
+  qc.setQueryData([...KEY, 'one', entry.id], entry);
+  // 목록에 있는 그 기록은 받은 값으로 바로 바꾼다 — 다시 받기를 기다리지 않고 목록이 곧바로 맞는다.
+  updateListCaches(qc, replaceListEntry(entry));
+  // 먹은 시각이 그대로면 목록의 순서·날짜 묶음도 그대로라, 조건 없는 쪽 목록(기록 화면)은 다시 받지 않는다. 시각을 바꿨거나
+  // 고치기 전 값을 모르면 예전처럼 다시 받는다. 거르는 조건이 있는 목록은 고친 내용(음식·메모·끼니)에 따라 들고 나야 해서 다시 받는다.
+  const sameOrder = before !== undefined && before.eatenAt === entry.eatenAt && before.eatenDate === entry.eatenDate;
+  invalidateEntries(qc, sameOrder ? isUnfilteredInfiniteList : undefined);
 };
 
 export const useDeleteMealEntry = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => mealApi.remove(id),
-    onSuccess: (_r, id) => {
-      qc.removeQueries({ queryKey: [...KEY, 'one', id] });
-      invalidateEntries(qc);
-    },
+    onSuccess: (_r, id) => applyMealEntryDelete(qc, id),
   });
+};
+
+/** 기록 삭제를 캐시에 반영한다(useDeleteMealEntry). */
+export const applyMealEntryDelete = (qc: QueryClient, id: string): void => {
+  qc.removeQueries({ queryKey: [...KEY, 'one', id] });
+  // 지운 기록을 빼는 건 어느 조건의 목록에서도 맞다 — 쪽으로 받은 목록은 빼기만 하고 다시 받지 않는다(다음 쪽 커서는
+  // 서버가 시각·id 로 이어 가므로 빠진 기록이 있어도 그대로 이어진다).
+  updateListCaches(qc, (items) => (items.some((item) => item.id === id) ? items.filter((item) => item.id !== id) : items));
+  invalidateEntries(qc, isInfiniteList);
 };
 
 // 사진 업로드 — 여러 장은 화면에서 순차 호출(진행률 표시). 서버 한도는 요청당 1장·5MB.

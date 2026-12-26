@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Copy, Loader2, Pencil, Trash2 } from 'lucide-react';
 import type { MealEntrySourceType, MealEntryType } from '@repo/api-contract';
 import {
   ApiError,
   mealDraftInitForRepeat,
   mealDraftInitFromEntry,
+  mealEntryQuery,
   mealItemNameKey,
   useDeleteMealEntry,
   useMealDraftStore,
@@ -63,7 +65,10 @@ export const MealDetailPage = () => {
   const frame = useMealFrame();
   const open = useMealOpen();
   const leave = useMealLeave(MEAL_PATH.records);
-  const entry = useMealEntry(id);
+  // 목록·달력·홈이 이미 받은 기록이면 그것부터 그린다 — 열 때와 ↑↓ 로 넘길 때마다 '불러오는 중'을 거쳐 상세 조회를 기다렸다.
+  // 그렇게 먼저 그린 동안(isPlaceholderData) 수정·같은 메뉴로 새 기록을 누르면 상세가 오기를 기다려 그 값으로 초안을 만든다(아래 withFresh).
+  const entry = useMealEntry(id, { fromLists: true });
+  const queryClient = useQueryClient();
   const remove = useDeleteMealEntry();
   const draftReady = useMealDraftReady();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -110,15 +115,27 @@ export const MealDetailPage = () => {
   const noExtras = mealNoExtrasText(data.noExtras);
   const Heading = frame.type === 'panel' ? 'h3' : 'h2';
 
-  const startEdit = () => {
-    useMealDraftStore.getState().start(mealDraftInitFromEntry(data));
-    open(MEAL_PATH.edit(data.id));
+  // 초안은 상세에서 받은 값으로 만든다 — 목록에서 가져와 먼저 그린 값은 낡았을 수 있다(다른 기기에서 고친 뒤 등). 받는 중이면 그
+  // 요청을 같이 기다린다(같은 조회 설정이라 한 번만 받는다). 못 받으면 아무것도 하지 않는다 — 화면이 오류를 띄운다.
+  const withFresh = (run: (fresh: MealEntryType) => void) => {
+    if (!entry.isPlaceholderData) {
+      run(data);
+      return;
+    }
+    void queryClient.fetchQuery(mealEntryQuery(data.id)).then(run, () => undefined);
   };
 
-  const repeatEntry = () => {
-    useMealDraftStore.getState().start(mealDraftInitForRepeat(data, new Date()));
-    open(MEAL_PATH.new);
-  };
+  const startEdit = () =>
+    withFresh((fresh) => {
+      useMealDraftStore.getState().start(mealDraftInitFromEntry(fresh));
+      open(MEAL_PATH.edit(fresh.id));
+    });
+
+  const repeatEntry = () =>
+    withFresh((fresh) => {
+      useMealDraftStore.getState().start(mealDraftInitForRepeat(fresh, new Date()));
+      open(MEAL_PATH.new);
+    });
 
   const confirmDelete = () => {
     setRemoveError(null);

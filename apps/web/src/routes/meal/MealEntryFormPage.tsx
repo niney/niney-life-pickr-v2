@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { Loader2, Plus } from 'lucide-react';
 import { MEAL_MAX_ITEMS_PER_ENTRY, type MealSlotType } from '@repo/api-contract';
@@ -22,6 +22,7 @@ import {
   useMealEntry,
   useMealTimePresets,
   useUpdateMealEntry,
+  type MealDraftItem,
 } from '@repo/shared';
 import {
   MEAL_NEARBY_AUTO_WINDOW_MS,
@@ -193,9 +194,13 @@ const EditMealDraft = ({ id }: { id: string }) => {
 const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: ReactNode }) => {
   const frame = useMealFrame();
   const open = useMealOpen();
-  const draft = useMealDraftStore();
+  // 초안은 이 화면이 그리는 칸만 골라 구독한다 — 통째로 구독하면 메모·음식 이름 한 글자마다 폼 전체(음식 줄·식당 메뉴 수십
+  // 개)가 다시 그려졌다. 날짜·끼니·방식·메모는 아래 칸 컴포넌트가 각자 구독하고, 바꾸는 함수는 getState() 로 부른다.
+  const items = useMealDraftStore((s) => s.items);
+  const slot = useMealDraftStore((s) => s.slot);
+  const originRecommendationId = useMealDraftStore((s) => s.originRecommendationId);
+  const hasPhotos = useMealDraftStore((s) => s.photos.length > 0);
   const original = useMealEntry(entryId);
-  const timePresets = useMealTimePresets();
   const create = useCreateMealEntry();
   const update = useUpdateMealEntry();
   const photoIntake = useMealPhotoIntake();
@@ -226,13 +231,11 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
 
   const saving = create.isPending || update.isPending;
   // 사진을 올리거나 인식하는 동안은 저장을 막는다(앱과 같이) — 끝나야 사진·인식 결과가 함께 저장된다.
-  const canSave =
-    draft.items.some((item) => item.name.trim().length > 0) && !saving && !photoIntake.busy;
+  const canSave = items.some((item) => item.name.trim().length > 0) && !saving && !photoIntake.busy;
   const fallbackPath = entryId ? MEAL_PATH.entry(entryId) : MEAL_PATH.home;
   const fallback = { to: fallbackPath, label: entryId ? '기록으로' : '식단 홈' };
   // 들어온 화면(목록·추천·상세)으로 돌아간다. 주소로 바로 열었으면 돌아갈 곳이 없어 기본 경로로.
   const leave = useMealLeave(fallbackPath);
-  const today = toLocalDateKey(new Date());
   const Heading = frame.type === 'panel' ? 'h3' : 'h2';
 
   // 닫기(✕·Esc·바깥·←) — 고치던 기록에 저장 안 한 내용이 있으면 묻는다. 새 기록은 남겨 두고 닫는다.
@@ -248,30 +251,8 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
     leave();
   };
 
-  const setEatenAt = (d: Date) => {
-    draft.setField('eatenAt', d.toISOString());
-    draft.setField('eatenDate', toLocalDateKey(d));
-  };
-
-  // 날짜를 바꿔도 시:분은 그대로, 시:분을 바꿔도 날짜는 그대로 둔다.
-  const changeDate = (key: string) => {
-    const day = parseLocalDateKey(key);
-    if (!day) return;
-    const d = new Date(draft.eatenAt);
-    d.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
-    setEatenAt(d);
-  };
-
-  const changeTime = (hhmm: string) => {
-    const minutes = parseTimeOfDay(hhmm);
-    if (minutes === null) return;
-    const d = new Date(draft.eatenAt);
-    d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-    setEatenAt(d);
-  };
-
   const addItem = () => {
-    draft.addItem(emptyMealItem());
+    useMealDraftStore.getState().addItem(emptyMealItem());
     setFocusItemId(useMealDraftStore.getState().items.at(-1)?.clientId ?? null);
   };
 
@@ -376,7 +357,7 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
             className="meal-btn-line ml-auto"
             disabled={saving}
             onClick={() => {
-              draft.clear();
+              useMealDraftStore.getState().clear();
               leave();
             }}
           >
@@ -392,7 +373,7 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
       <div className="meal-form">
         <div className="meal-form-main">
           {notice}
-          {draft.originRecommendationId ? (
+          {originRecommendationId ? (
             <p className="meal-note">
               추천에서 고른 메뉴예요. 저장하면 그 추천을 실제로 먹은 것으로 이어요.
             </p>
@@ -402,9 +383,7 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
           <MealPlaceSection
             heading={Heading}
             nearby={nearby}
-            recognizeAgain={
-              draft.photos.length > 0 && !photoIntake.busy ? () => void photoIntake.recognizeAgain() : undefined
-            }
+            recognizeAgain={hasPhotos && !photoIntake.busy ? () => void photoIntake.recognizeAgain() : undefined}
           />
 
           <MealPhotoSection intake={photoIntake} heading={Heading} />
@@ -422,32 +401,21 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
             </p>
             <div className="space-y-2.5">
               <MealPlaceMenus />
-              <QuickAddChips slot={draft.slot} />
-              {draft.items.length === 0 ? (
+              <QuickAddChips slot={slot} />
+              {items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">음식을 추가해 주세요.</p>
               ) : (
-                draft.items.map((item) => (
-                  <MealItemInputRow
+                items.map((item) => (
+                  <DraftItemRow
                     key={item.clientId}
                     item={item}
                     autoFocus={item.clientId === focusItemId}
-                    onChange={(patch) => draft.updateItem(item.clientId, patch)}
-                    onRemove={() => draft.removeItem(item.clientId)}
-                    // 빈 줄은 이어서 여러 개 넣는 '찾기', 이름 있는 줄은 그 줄만 바꾸는 '바꾸기'.
-                    onOpenSearch={
-                      compact
-                        ? () =>
-                            setSheet(
-                              item.name.trim()
-                                ? { kind: 'replace', clientId: item.clientId }
-                                : { kind: 'add' },
-                            )
-                        : undefined
-                    }
+                    compact={compact}
+                    openSheet={setSheet}
                   />
                 ))
               )}
-              {draft.items.length < MEAL_MAX_ITEMS_PER_ENTRY ? (
+              {items.length < MEAL_MAX_ITEMS_PER_ENTRY ? (
                 <button
                   type="button"
                   className="meal-btn-line"
@@ -461,110 +429,187 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
             {/* 휴대폰은 음식을 넣은 자리 바로 아래에서 묻는다 — 저장 줄이 화면 아래에 늘 있어 맨 끝에 두면 못 보고 저장한다. */}
             {compact ? <MealExtras /> : null}
             {sheet ? (
-              <MealFoodSheet mode={sheet} slot={draft.slot} onClose={() => setSheet(null)} />
+              <MealFoodSheet mode={sheet} slot={slot} onClose={() => setSheet(null)} />
             ) : null}
           </section>
         </div>
 
         <div className="meal-form-side">
-          <section className="meal-sec" aria-labelledby="meal-form-when">
-            <Heading id="meal-form-when" className="meal-sec-title mb-3">
-              언제 먹었나요
-            </Heading>
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  value={draft.eatenDate}
-                  max={today}
-                  onChange={(event) => changeDate(event.target.value)}
-                  aria-label="먹은 날짜"
-                  className="meal-input"
-                />
-                <input
-                  type="time"
-                  value={timeValue(draft.eatenAt)}
-                  onChange={(event) => changeTime(event.target.value)}
-                  aria-label="먹은 시각"
-                  className="meal-input"
-                />
-                <Chip
-                  label="지금"
-                  onClick={() => {
-                    const now = new Date();
-                    setEatenAt(now);
-                    draft.setField('slot', guessMealSlot(now));
-                  }}
-                />
-              </div>
-              {(timePresets.data?.presets.length ?? 0) > 0 ? (
-                <Field label="끼니별 평소 시각">
-                  {timePresets.data!.presets.map((preset) => (
-                    <Chip
-                      key={preset.slot}
-                      label={`${MEAL_SLOT_LABEL[preset.slot]} ${preset.time}`}
-                      // 시각과 끼니를 함께 정하고 날짜는 건드리지 않는다.
-                      onClick={() => {
-                        changeTime(preset.time);
-                        draft.setField('slot', preset.slot);
-                      }}
-                    />
-                  ))}
-                </Field>
-              ) : null}
-              <Field label="끼니">
-                {MEAL_SLOTS.map((slot) => (
-                  <Chip
-                    key={slot}
-                    label={MEAL_SLOT_LABEL[slot]}
-                    selected={draft.slot === slot}
-                    onClick={() => draft.setField('slot', slot)}
-                  />
-                ))}
-              </Field>
-            </div>
-          </section>
+          <MealWhenSection heading={Heading} />
 
           {/* 두 단에서는 오른쪽 단에서 묻는다 — 왼쪽에 음식 줄이 늘어도 칩이 밀리지 않는다. 단 맨 끝에 두면 아래 저장 줄에
               가려 못 보고 저장하고, 맨 위에 두면 날짜를 고르는 중에 날짜 칸이 밀린다. */}
           {compact ? null : <MealExtras />}
 
-          <section className="meal-sec" aria-labelledby="meal-form-how">
-            <Heading id="meal-form-how" className="meal-sec-title mb-3">
-              어떻게 먹었나요
-            </Heading>
-            <div className="space-y-4">
-              <Field label="식사 방식">
-                {MEAL_TYPES.map((type) => (
-                  <Chip
-                    key={type}
-                    label={MEAL_TYPE_LABEL[type]}
-                    selected={draft.mealType === type}
-                    onClick={() =>
-                      draft.setField('mealType', draft.mealType === type ? null : type)
-                    }
-                  />
-                ))}
-              </Field>
-              <div className="space-y-1.5">
-                <label htmlFor="meal-memo" className="meal-field-label">
-                  메모
-                </label>
-                <textarea
-                  id="meal-memo"
-                  value={draft.memo}
-                  onChange={(event) => draft.setField('memo', event.target.value)}
-                  maxLength={500}
-                  rows={3}
-                  placeholder="선택 — 같이 먹은 사람, 기분 등"
-                  className="meal-input w-full"
-                />
-              </div>
-            </div>
-          </section>
+          <MealHowSection heading={Heading} />
         </div>
       </div>
     </MealSurface>
+  );
+};
+
+type SectionHeading = 'h2' | 'h3';
+
+// 음식 한 줄 — 바뀐 줄만 다시 그리게 memo 로 감싼다(updateItem 은 안 바뀐 줄 객체를 그대로 둔다). 넘기는 값은 원시값과 늘 같은
+// 함수(setState·스토어 함수)뿐이라, 다른 줄을 고치거나 메모를 쳐도 이 줄은 다시 그려지지 않는다.
+const DraftItemRow = memo(function DraftItemRow({
+  item,
+  autoFocus,
+  compact,
+  openSheet,
+}: {
+  item: MealDraftItem;
+  autoFocus: boolean;
+  compact: boolean;
+  openSheet: (mode: MealFoodSheetMode) => void;
+}) {
+  const updateItem = useMealDraftStore((s) => s.updateItem);
+  const removeItem = useMealDraftStore((s) => s.removeItem);
+  return (
+    <MealItemInputRow
+      item={item}
+      autoFocus={autoFocus}
+      onChange={(patch) => updateItem(item.clientId, patch)}
+      onRemove={() => removeItem(item.clientId)}
+      // 빈 줄은 이어서 여러 개 넣는 '찾기', 이름 있는 줄은 그 줄만 바꾸는 '바꾸기'.
+      onOpenSearch={
+        compact
+          ? () => openSheet(item.name.trim() ? { kind: 'replace', clientId: item.clientId } : { kind: 'add' })
+          : undefined
+      }
+    />
+  );
+});
+
+// 언제 먹었나요 — 날짜·시각·끼니. 이 칸의 값만 구독한다(날짜를 바꿔도 음식 줄은 다시 그리지 않는다).
+const MealWhenSection = ({ heading: Heading }: { heading: SectionHeading }) => {
+  const eatenAt = useMealDraftStore((s) => s.eatenAt);
+  const eatenDate = useMealDraftStore((s) => s.eatenDate);
+  const currentSlot = useMealDraftStore((s) => s.slot);
+  const setField = useMealDraftStore((s) => s.setField);
+  const timePresets = useMealTimePresets();
+  const today = toLocalDateKey(new Date());
+
+  const setEatenAt = (d: Date) => {
+    setField('eatenAt', d.toISOString());
+    setField('eatenDate', toLocalDateKey(d));
+  };
+
+  // 날짜를 바꿔도 시:분은 그대로, 시:분을 바꿔도 날짜는 그대로 둔다.
+  const changeDate = (key: string) => {
+    const day = parseLocalDateKey(key);
+    if (!day) return;
+    const d = new Date(eatenAt);
+    d.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+    setEatenAt(d);
+  };
+
+  const changeTime = (hhmm: string) => {
+    const minutes = parseTimeOfDay(hhmm);
+    if (minutes === null) return;
+    const d = new Date(eatenAt);
+    d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+    setEatenAt(d);
+  };
+
+  return (
+    <section className="meal-sec" aria-labelledby="meal-form-when">
+      <Heading id="meal-form-when" className="meal-sec-title mb-3">
+        언제 먹었나요
+      </Heading>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            value={eatenDate}
+            max={today}
+            onChange={(event) => changeDate(event.target.value)}
+            aria-label="먹은 날짜"
+            className="meal-input"
+          />
+          <input
+            type="time"
+            value={timeValue(eatenAt)}
+            onChange={(event) => changeTime(event.target.value)}
+            aria-label="먹은 시각"
+            className="meal-input"
+          />
+          <Chip
+            label="지금"
+            onClick={() => {
+              const now = new Date();
+              setEatenAt(now);
+              setField('slot', guessMealSlot(now));
+            }}
+          />
+        </div>
+        {(timePresets.data?.presets.length ?? 0) > 0 ? (
+          <Field label="끼니별 평소 시각">
+            {timePresets.data!.presets.map((preset) => (
+              <Chip
+                key={preset.slot}
+                label={`${MEAL_SLOT_LABEL[preset.slot]} ${preset.time}`}
+                // 시각과 끼니를 함께 정하고 날짜는 건드리지 않는다.
+                onClick={() => {
+                  changeTime(preset.time);
+                  setField('slot', preset.slot);
+                }}
+              />
+            ))}
+          </Field>
+        ) : null}
+        <Field label="끼니">
+          {MEAL_SLOTS.map((slot) => (
+            <Chip
+              key={slot}
+              label={MEAL_SLOT_LABEL[slot]}
+              selected={currentSlot === slot}
+              onClick={() => setField('slot', slot)}
+            />
+          ))}
+        </Field>
+      </div>
+    </section>
+  );
+};
+
+// 어떻게 먹었나요 — 식사 방식·메모. 메모 한 글자는 이 칸만 다시 그린다.
+const MealHowSection = ({ heading: Heading }: { heading: SectionHeading }) => {
+  const mealType = useMealDraftStore((s) => s.mealType);
+  const memoText = useMealDraftStore((s) => s.memo);
+  const setField = useMealDraftStore((s) => s.setField);
+  return (
+    <section className="meal-sec" aria-labelledby="meal-form-how">
+      <Heading id="meal-form-how" className="meal-sec-title mb-3">
+        어떻게 먹었나요
+      </Heading>
+      <div className="space-y-4">
+        <Field label="식사 방식">
+          {MEAL_TYPES.map((type) => (
+            <Chip
+              key={type}
+              label={MEAL_TYPE_LABEL[type]}
+              selected={mealType === type}
+              onClick={() => setField('mealType', mealType === type ? null : type)}
+            />
+          ))}
+        </Field>
+        <div className="space-y-1.5">
+          <label htmlFor="meal-memo" className="meal-field-label">
+            메모
+          </label>
+          <textarea
+            id="meal-memo"
+            value={memoText}
+            onChange={(event) => setField('memo', event.target.value)}
+            maxLength={500}
+            rows={3}
+            placeholder="선택 — 같이 먹은 사람, 기분 등"
+            className="meal-input w-full"
+          />
+        </div>
+      </div>
+    </section>
   );
 };
 

@@ -631,6 +631,31 @@ describe('MealPage', () => {
     expect(screen.getByPlaceholderText('음식·장소·메모 검색')).toBe(input);
   });
 
+  it('필터 초기화 — 검색칸도 비우고 전체 목록으로 돌아온다(검색칸은 검색어를 따로 들고 있다)', async () => {
+    server.use(
+      http.get(ENTRIES_URL, ({ request }) => {
+        const q = new URL(request.url).searchParams.get('q');
+        return HttpResponse.json({
+          items: q
+            ? [entry({ id: 'e2', items: [{ ...entry().items[0], id: 'i9', name: '김치볶음밥' }] })]
+            : [entry()],
+          nextCursor: null,
+        });
+      }),
+    );
+    renderPage();
+    const input = await screen.findByPlaceholderText('음식·장소·메모 검색');
+    // 글자를 치자마자(검색어가 반영되기 전) 조건을 건 것으로 보고 초기화 단추를 낸다.
+    fireEvent.change(input, { target: { value: '김치볶' } });
+    expect(screen.getByRole('button', { name: '필터 초기화' })).toBeInTheDocument();
+    expect(await screen.findByText('김치볶음밥')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '필터 초기화' }));
+    expect(screen.getByPlaceholderText('음식·장소·메모 검색')).toHaveValue('');
+    expect(await screen.findByText('김치찌개')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '필터 초기화' })).not.toBeInTheDocument();
+  });
+
   it('필터 칩을 눌러도 검색·필터 카드는 그대로 있고, 새 응답이 올 때까지 이전 목록을 흐리게 둔다', async () => {
     const gate = deferred();
     server.use(

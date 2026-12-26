@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, memo, useState } from 'react';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import {
   ApiError,
@@ -8,6 +8,7 @@ import {
   useMealDraftStore,
   useMealPlaceMenus,
 } from '@repo/shared';
+import { useShallow } from 'zustand/react/shallow';
 import { MealPlaceMenuChooser } from './MealPlaceMenuChooser';
 
 // 식당 메뉴에서 넣기(웹) — 기록에 등록 식당이 정해지면 '먹은 음식' 위에 그 집 메뉴가 뜬다. 누르면 항목이 되고(이름은
@@ -20,10 +21,14 @@ import { MealPlaceMenuChooser } from './MealPlaceMenuChooser';
 // 메뉴가 이보다 많으면 찾기 칸을 둔다(식당당 중앙값 13개, 많은 집은 100개가 넘는다).
 const FILTER_FROM = 10;
 
-export const MealPlaceMenus = () => {
+// 입력 폼이 다시 그려질 때마다 메뉴 수십 개를 다시 그리지 않게 memo — 받는 값이 없고, 초안에서는 고른 메뉴 이름만 구독한다
+// (음식 이름·양을 고쳐도 메뉴 이름이 그대로면 다시 그리지 않는다).
+export const MealPlaceMenus = memo(function MealPlaceMenus() {
   const placeId = useMealDraftStore((s) => s.placeId);
   const placeName = useMealDraftStore((s) => s.placeName);
-  const items = useMealDraftStore((s) => s.items);
+  const chosenNames = useMealDraftStore(
+    useShallow((s) => s.items.flatMap((item) => (item.menuName ? [item.menuName] : []))),
+  );
   const toggleMenuItem = useMealDraftStore((s) => s.toggleMenuItem);
   const menus = useMealPlaceMenus(placeId);
   const [filter, setFilter] = useState('');
@@ -58,7 +63,7 @@ export const MealPlaceMenus = () => {
   const shown = list.filter((menu) => placeMenuMatches(menu, filter));
   // 메뉴판 사진에서 찾은 메뉴는 등록 메뉴 뒤에 이어 온다 — 첫 줄 위에 제목을 둬 나눈다.
   const firstFromPhoto = shown.find((menu) => menu.fromMenuBoard);
-  const chosen = new Set(items.flatMap((item) => (item.menuName ? [item.menuName] : [])));
+  const chosen = new Set(chosenNames);
   // 구성마다 양이 '조금'으로 들어가는 메뉴(코스)가 있는 집.
   const hasCourse = list.some((menu) => menu.foods.some((food) => food.portion === 'small'));
 
@@ -150,4 +155,4 @@ export const MealPlaceMenus = () => {
       </p>
     </div>
   );
-};
+});
