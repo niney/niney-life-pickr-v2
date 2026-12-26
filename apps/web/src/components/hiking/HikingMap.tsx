@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import Feature from 'ol/Feature';
 import Polygon from 'ol/geom/Polygon';
 import { fromLonLat } from 'ol/proj';
 import { Fill, Stroke, Style } from 'ol/style';
 import type { HikingCourseSummaryType, HikingMountainSummaryType, HikingParkAreaType, HikingPoiType } from '@repo/api-contract';
-import { ApiError, useMapPublicConfig } from '@repo/shared';
+import { useMapConfigState } from '@repo/shared';
 import {
   HIKING_MAP_POI_CATEGORIES,
   HIKING_PEAK_POINT_ZOOM,
@@ -23,6 +22,7 @@ import {
   type HikingMapPoiCategory,
   type LatLng,
 } from '@repo/utils';
+import { MapKeyGate } from '~/components/map/MapKeyGate';
 import { MapCanvas, type MapAreas, type MapCanvasHandle, type MapMarker, type MapViewport, type WmsOverlay } from '~/components/restaurant/MapCanvas';
 import { cn } from '~/lib/utils';
 import { decodePieces } from './hikingFormat';
@@ -116,9 +116,9 @@ export const HikingMap = ({
   fitBottomInset = 0,
   className,
 }: Props) => {
-  const config = useMapPublicConfig();
-  const apiKey = config.data?.apiKey ?? null;
-  const keyMissing = config.isError && config.error instanceof ApiError && config.error.statusCode === 404;
+  // 지도 키 — 받는 중·미등록·실패 안내는 MapKeyGate(대기·집값·일상지도·주차·바다 지도와 같은 판정).
+  const mapKey = useMapConfigState();
+  const apiKey = mapKey.apiKey;
   const handleRef = useRef<MapCanvasHandle>(null);
   const trailOverlay = useMemo(() => (apiKey ? trailWms(apiKey) : null), [apiKey]);
   const areas = useMemo(() => (parkArea ? parkAreas(parkArea) : null), [parkArea]);
@@ -225,38 +225,29 @@ export const HikingMap = ({
     [onSelectMountain, onSelectPoi, cells, fitBottomInset],
   );
 
-  if (config.isLoading) {
-    return (
-      <div className={cn('flex items-center justify-center text-sm text-muted-foreground', className)}>
-        <Loader2 className="mr-2 size-4 animate-spin" /> 지도 설정 불러오는 중…
-      </div>
-    );
-  }
-  if (keyMissing || !apiKey) {
-    return (
-      <div className={cn('flex items-center justify-center px-4 text-center text-sm text-muted-foreground', className)}>
-        지도 키(vworld)가 설정되지 않아 지도를 표시할 수 없습니다. 어드민 &gt; 설정 &gt; 지도에서 키를 등록하세요.
-      </div>
-    );
-  }
   // 헤더 아래 한 화면을 채우는 지도(맛집·주차와 같은 틀)라 테두리·둥근 모서리 없이.
   return (
-    <div className={cn('relative overflow-hidden', className)}>
-      <MapCanvas
-        ref={handleRef}
-        apiKey={apiKey}
-        markers={markers}
-        selectedMarkerId={selectedMountainId}
-        initialCenter={KOREA_CENTER}
-        onMarkerSelect={handleMarkerSelect}
-        onViewportSync={setView}
-        overlayMarkers={overlayMarkers}
-        routeLine={routeLine}
-        wmsOverlay={trailOverlay}
-        areas={areas}
-        poolKey="hiking"
-        className="h-full w-full"
-      />
-    </div>
+    <MapKeyGate map={mapKey} className={className}>
+      {(readyKey, notice) => (
+        <div className={cn('relative overflow-hidden', className)}>
+          <MapCanvas
+            ref={handleRef}
+            apiKey={readyKey}
+            markers={markers}
+            selectedMarkerId={selectedMountainId}
+            initialCenter={KOREA_CENTER}
+            onMarkerSelect={handleMarkerSelect}
+            onViewportSync={setView}
+            overlayMarkers={overlayMarkers}
+            routeLine={routeLine}
+            wmsOverlay={trailOverlay}
+            areas={areas}
+            poolKey="hiking"
+            className="h-full w-full"
+          />
+          {notice}
+        </div>
+      )}
+    </MapKeyGate>
   );
 };

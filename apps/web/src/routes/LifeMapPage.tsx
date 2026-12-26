@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  lifeMapFiltersKey,
   useAirLocation,
   useLifeMapCrime,
   useLifeMapDetail,
   useLifeMapNearby,
   useLifeMapPoints,
   useLifeMapStatus,
+  useLoadState,
   useTourDensity,
   useUserLocation,
 } from '@repo/shared';
@@ -72,6 +74,8 @@ const SEOUL = { lat: 37.5665, lng: 126.978 };
 const DEFAULT_ZOOM = 15;
 const NEARBY_RADIUS_M: Record<LifeMapLayer, number> = { toilet: 1000, cctv: 500, hospital: 1000, store: 1000 };
 const NEARBY_LIMIT = 15;
+// 주변 목록이 없을 때의 빈 배열 — 지도 라벨 메모가 렌더마다 새 배열에 흔들리지 않게 하나를 쓴다.
+const NO_NEARBY: LifeMapNearbyItemType[] = [];
 // 뷰포트 → 조회 디바운스. 패닝 중 중간 프레임 bbox 로 요청이 연달아 나가지 않게.
 const VIEWPORT_DEBOUNCE_MS = 250;
 
@@ -262,13 +266,18 @@ export const LifeMapPage = () => {
   const center = debouncedViewport
     ? { lat: debouncedViewport.centerLat, lng: debouncedViewport.centerLng }
     : { lat: initial.lat, lng: initial.lng };
+  const nearbyFilters =
+    activeTab === 'cctv' ? cctvFilters : activeTab === 'hospital' ? hospitalFilters : activeTab === 'store' ? storeFilters : toiletFilterParams;
   const nearbyQ = useLifeMapNearby(activeTab, center.lat, center.lng, {
     radius: NEARBY_RADIUS_M[activeTab],
     limit: NEARBY_LIMIT,
-    filters:
-      activeTab === 'cctv' ? cctvFilters : activeTab === 'hospital' ? hospitalFilters : activeTab === 'store' ? storeFilters : toiletFilterParams,
+    filters: nearbyFilters,
     enabled: layers[activeTab],
   });
+  // 목록 상태(받는 중·실패·0건·이전 값+새로 받기 실패) — 탭·필터가 같으면 같은 목록이라, 지도를 옮겨 새로 받다 실패해도
+  // 옮기기 전 목록을 그대로 둔다(2026-12-27). 지도 라벨도 목록이 보이는 그 항목에 붙인다.
+  const nearby = useLoadState(nearbyQ, `${activeTab}|${lifeMapFiltersKey(nearbyFilters)}`);
+  const nearbyItems = nearby.state.kind === 'ready' ? nearby.state.data.items : NO_NEARBY;
 
   // 선택 — URL sel. 상세는 별도 조회(점 응답엔 최소 필드뿐). 파싱 결과는 원문 키로 메모 — 파생
   // 메모(labeledToiletIds)가 매 렌더 새 객체에 흔들리지 않게.
@@ -327,22 +336,22 @@ export const LifeMapPage = () => {
 
   const labeledToiletIds = useMemo(() => {
     const ids = new Set<string>();
-    if (activeTab === 'toilet') for (const it of nearbyQ.data?.items ?? []) ids.add(it.id);
+    if (activeTab === 'toilet') for (const it of nearbyItems) ids.add(it.id);
     if (sel?.layer === 'toilet') ids.add(sel.id);
     return ids;
-  }, [activeTab, nearbyQ.data, sel]);
+  }, [activeTab, nearbyItems, sel]);
   const labeledHospitalIds = useMemo(() => {
     const ids = new Set<string>();
-    if (activeTab === 'hospital') for (const it of nearbyQ.data?.items ?? []) ids.add(it.id);
+    if (activeTab === 'hospital') for (const it of nearbyItems) ids.add(it.id);
     if (sel?.layer === 'hospital') ids.add(sel.id);
     return ids;
-  }, [activeTab, nearbyQ.data, sel]);
+  }, [activeTab, nearbyItems, sel]);
   const labeledStoreIds = useMemo(() => {
     const ids = new Set<string>();
-    if (activeTab === 'store') for (const it of nearbyQ.data?.items ?? []) ids.add(it.id);
+    if (activeTab === 'store') for (const it of nearbyItems) ids.add(it.id);
     if (sel?.layer === 'store') ids.add(sel.id);
     return ids;
-  }, [activeTab, nearbyQ.data, sel]);
+  }, [activeTab, nearbyItems, sel]);
 
   // 카드가 보여 줄 시군구 — 고정한 곳이 있으면 그곳, 아니면 지도 중심(디바운스된 뷰포트, 그전엔 진입 중심).
   const features = geoQ.data?.features;
@@ -507,8 +516,7 @@ export const LifeMapPage = () => {
       tab={activeTab}
       layers={layers}
       onTab={setListTab}
-      data={nearbyQ.data}
-      isLoading={nearbyQ.isFetching}
+      load={nearby}
       radiusM={NEARBY_RADIUS_M[activeTab]}
       selectedId={sel?.layer === activeTab ? sel.id : null}
       onSelect={handleListSelect}

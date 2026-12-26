@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -24,15 +24,20 @@ import { HousingPage } from './HousingPage';
 // 목록·더 보기) ③ 전세 탭·면적 칩이 주변 요청 축에 반영 ④ 지역 이동의 '아파트 단지' 섹션 → 이동 + sel
 // ⑤ 저장한 내 위치가 진입 중심 ⑥ 모바일 시트.
 // MapCanvas 목은 viewport 를 올리지 않으므로 points 요청은 나가지 않는다(뷰포트 없음 = 비활성).
+// onViewportSync 는 렌더마다 기록한다(마지막 것이 지금 지도) — 지도를 옮긴 상황(주변 목록 새로 받기 실패)을 테스트가 직접 올린다.
+
+type ViewportSync = (vp: { centerLat: number; centerLng: number; zoom: number; bbox: Record<string, number> }) => void;
+const mapProbe = vi.hoisted(() => ({ viewportSyncs: [] as ViewportSync[] }));
 
 vi.mock('~/components/restaurant/MapCanvas', () => ({
-  MapCanvas: forwardRef(function MockMapCanvas(_props, ref) {
+  MapCanvas: forwardRef(function MockMapCanvas(props: { onViewportSync?: ViewportSync }, ref) {
     useImperativeHandle(ref, () => ({
       flyTo: () => {},
       flyToZoomIn: () => {},
       fitToMarkers: () => {},
       fitToCoords: () => {},
     }));
+    if (props.onViewportSync) mapProbe.viewportSyncs.push(props.onViewportSync);
     return <div data-testid="map-canvas" />;
   }),
 }));
@@ -291,6 +296,7 @@ beforeEach(() => {
   seen.complex = [];
   seen.trades = [];
   seen.search = [];
+  mapProbe.viewportSyncs = [];
   useHandlers();
 });
 
@@ -475,6 +481,86 @@ describe('HousingPage', () => {
     await waitFor(() => expect(seen.nearby.length).toBeGreaterThan(0));
     expect(seen.nearby[0]!.searchParams.get('lat')).toBe('35.1796');
     expect(seen.nearby[0]!.searchParams.get('lng')).toBe('129.0756');
+  });
+});
+
+// ── 주변 단지 조회 상태(2026-12-27) — 실패를 '없습니다'로 보이지 않는다 ─────────────────────────────────
+// 일상지도 주변 목록과 같은 규칙(shared useLoadState): 받은 값 없이 실패 → '불러오지 못했어요' + 다시 시도, 0건 성공 →
+// '…없습니다', 지도를 옮겨 새로 받다 실패 → 옮기기 전 목록 그대로 + '새로 받지 못했어요 · 다시 시도'.
+
+const nearbyBody = (items: HousingNearbyItemType[]): HousingNearbyResultType => ({
+  center: { lat: 37.5665, lng: 126.978 },
+  dealType: 'trade',
+  band: 'all',
+  items,
+  total: items.length,
+  fetchedAt: status.fetchedAt,
+});
+const badGateway = () => HttpResponse.json({ statusCode: 502, error: 'Bad Gateway', message: 'restarting' }, { status: 502 });
+// 광화문 쪽(시청에서 북쪽 약 400m)으로 옮긴 뷰포트.
+const MOVED = { centerLat: 37.5702, centerLng: 126.9768, zoom: 15, bbox: { minLng: 126.97, minLat: 37.566, maxLng: 126.984, maxLat: 37.574 } };
+
+describe('HousingPage — 주변 단지 조회 상태', () => {
+  it('조회 실패는 "없습니다"가 아니라 "불러오지 못했어요" + 다시 시도 → 누르면 다시 받아 목록', async () => {
+    let fail = true;
+    server.use(http.get('/api/v1/housing/nearby', () => (fail ? badGateway() : HttpResponse.json(nearbyBody([complexA()])))));
+    renderPage();
+    const list = screen.getByTestId('housing-nearby-list');
+    expect(await within(list).findByText('주변 단지를 불러오지 못했어요.')).toBeInTheDocument();
+    expect(within(list).queryByText(/없습니다/)).toBeNull();
+
+    fail = false;
+    fireEvent.click(within(list).getByRole('button', { name: '다시 시도' }));
+    expect(await within(list).findByText('청운현대')).toBeInTheDocument();
+  });
+
+  it('조회 성공·0건이면 "…없습니다"(다시 시도 없음)', async () => {
+    server.use(http.get('/api/v1/housing/nearby', () => HttpResponse.json(nearbyBody([]))));
+    renderPage();
+    const list = screen.getByTestId('housing-nearby-list');
+    await waitFor(() => expect(list).toHaveTextContent('지도 중심 1.0km 안에 아파트 단지가 없습니다. 지도를 옮겨 보세요.'));
+    expect(within(list).queryByRole('button', { name: '다시 시도' })).toBeNull();
+  });
+
+  it('지도를 옮겨 새로 받다 실패하면 옮기기 전 목록 + "새로 받지 못했어요 · 다시 시도" → 누르면 옮긴 곳 목록', async () => {
+    let fail = false;
+    server.use(
+      // 뷰포트가 생기면 배지도 받는다 — 이 테스트는 목록만 보므로 빈 배지.
+      http.get('/api/v1/housing/points', () =>
+        HttpResponse.json({
+          mode: 'points',
+          dealType: 'trade',
+          band: 'all',
+          items: [],
+          cells: [],
+          total: 0,
+          truncated: false,
+          minPointZoom: 15,
+          fetchedAt: status.fetchedAt,
+        }),
+      ),
+      http.get('/api/v1/housing/nearby', ({ request }) => {
+        if (fail) return badGateway();
+        const moved = Number(new URL(request.url).searchParams.get('lat')) > 37.569;
+        return HttpResponse.json(nearbyBody([moved ? complexB : complexA()]));
+      }),
+    );
+    renderPage();
+    const list = screen.getByTestId('housing-nearby-list');
+    expect(await within(list).findByText('청운현대')).toBeInTheDocument();
+    await waitFor(() => expect(mapProbe.viewportSyncs.length).toBeGreaterThan(0));
+
+    fail = true;
+    act(() => mapProbe.viewportSyncs.at(-1)!(MOVED));
+    const notice = await within(list).findByRole('button', { name: /새로 받지 못했어요 · 다시 시도/ });
+    expect(within(list).getByText('청운현대')).toBeInTheDocument();
+    expect(within(list).queryByText(/없습니다/)).toBeNull();
+
+    fail = false;
+    fireEvent.click(notice);
+    expect(await within(list).findByText('신현아파트')).toBeInTheDocument();
+    expect(within(list).queryByText('청운현대')).toBeNull();
+    expect(within(list).queryByRole('button', { name: /새로 받지 못했어요/ })).toBeNull();
   });
 });
 

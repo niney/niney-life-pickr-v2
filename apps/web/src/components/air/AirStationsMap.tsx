@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Loader2 } from 'lucide-react';
-import { ApiError, useMapPublicConfig } from '@repo/shared';
+import { useMapConfigState } from '@repo/shared';
 import type {
   AirMeasureItemType,
   AirNearbyStationItemType,
@@ -14,6 +13,7 @@ import {
   buildMyLocationMarkerDataUrl,
   type AirGradeLevel,
 } from '@repo/utils';
+import { MapKeyGate } from '~/components/map/MapKeyGate';
 import {
   MapCanvas,
   type MapCanvasHandle,
@@ -69,11 +69,8 @@ export const AirStationsMap = ({
   nearby,
   className,
 }: Props) => {
-  const config = useMapPublicConfig();
-  const apiKey = config.data?.apiKey ?? null;
-  // 키 미등록은 404 — ApiError statusCode 로 분기(버스/지하철 지도와 동일 정책).
-  const keyMissing =
-    config.isError && config.error instanceof ApiError && config.error.statusCode === 404;
+  // 지도 키 — 받는 중·미등록·실패 안내는 MapKeyGate(일상지도·집값·등산·주차·바다 지도와 같은 판정).
+  const mapKey = useMapConfigState();
   const handleRef = useRef<MapCanvasHandle>(null);
 
   const withCoords = useMemo(
@@ -161,33 +158,24 @@ export const AirStationsMap = ({
     [byId, onSelect],
   );
 
-  if (config.isLoading) {
-    return (
-      <div className={cn('flex items-center justify-center text-sm text-muted-foreground', className)}>
-        <Loader2 className="mr-2 size-4 animate-spin" /> 지도 설정 불러오는 중…
-      </div>
-    );
-  }
-  if (keyMissing || !apiKey) {
-    return (
-      <div className={cn('flex items-center justify-center rounded-md border border-dashed px-4 text-center text-sm text-muted-foreground', className)}>
-        지도 키(vworld)가 설정되지 않아 지도를 표시할 수 없습니다. 어드민 &gt; 설정 &gt; 지도에서 키를 등록하세요.
-      </div>
-    );
-  }
   return (
-    <div className={cn('relative', className)}>
-      <MapCanvas
-        ref={handleRef}
-        apiKey={apiKey}
-        markers={markers}
-        selectedMarkerId={selectedMarkerId}
-        initialCenter={KOREA_CENTER}
-        onMarkerSelect={handleMarkerSelect}
-        overlayMarkers={overlayMarkers}
-        poolKey="air"
-        className="h-full w-full"
-      />
-    </div>
+    <MapKeyGate map={mapKey} className={cn('rounded-md border border-dashed', className)}>
+      {(apiKey, notice) => (
+        <div className={cn('relative', className)}>
+          <MapCanvas
+            ref={handleRef}
+            apiKey={apiKey}
+            markers={markers}
+            selectedMarkerId={selectedMarkerId}
+            initialCenter={KOREA_CENTER}
+            onMarkerSelect={handleMarkerSelect}
+            overlayMarkers={overlayMarkers}
+            poolKey="air"
+            className="h-full w-full"
+          />
+          {notice}
+        </div>
+      )}
+    </MapKeyGate>
   );
 };

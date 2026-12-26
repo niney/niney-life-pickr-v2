@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  housingAxisKey,
   useAirLocation,
   useHousingComplex,
   useHousingNearby,
   useHousingPoints,
   useHousingSearch,
   useHousingStatus,
+  useLoadState,
   useUserLocation,
   type HousingAxis,
 } from '@repo/shared';
@@ -138,6 +140,9 @@ export const HousingPage = () => {
     ? { lat: debouncedViewport.centerLat, lng: debouncedViewport.centerLng }
     : { lat: initial.lat, lng: initial.lng };
   const nearbyQ = useHousingNearby(center.lat, center.lng, axis, { radius: NEARBY_RADIUS_M, limit: NEARBY_LIMIT });
+  // 목록 상태(받는 중·실패·0건·이전 값+새로 받기 실패) — 거래 유형·면적이 같으면 같은 목록이라, 지도를 옮겨 새로 받다
+  // 실패해도 옮기기 전 목록을 그대로 둔다(2026-12-27, 일상지도 주변 목록과 같은 규칙).
+  const nearby = useLoadState(nearbyQ, housingAxisKey(axis));
 
   // 선택 — URL sel(단지 id). 상세는 별도 조회(배지 응답엔 최소 필드뿐).
   const sel = parseSel(searchParams.get('sel'));
@@ -265,8 +270,7 @@ export const HousingPage = () => {
   // ── 패널 조각(데스크톱 패널 / 모바일 시트 공용) ──
   const nearbyList = (filters?: React.ReactNode) => (
     <HousingNearbyList
-      data={nearbyQ.data}
-      isLoading={nearbyQ.isFetching}
+      load={nearby}
       radiusM={NEARBY_RADIUS_M}
       dealType={dealType}
       selectedId={sel}

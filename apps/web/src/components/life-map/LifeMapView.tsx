@@ -1,8 +1,9 @@
 import { forwardRef, useCallback, useMemo } from 'react';
 import { Loader2, ZoomIn } from 'lucide-react';
-import { ApiError, useMapPublicConfig, type UserLocationStatus } from '@repo/shared';
+import { useMapConfigState, type UserLocationStatus } from '@repo/shared';
 import type { LifeMapCellType, LifeMapPointsResultType } from '@repo/api-contract';
 import { buildAirSavedLocationMarkerDataUrl, buildMyLocationMarkerDataUrl, type LifeMapLayer } from '@repo/utils';
+import { MapKeyGate } from '~/components/map/MapKeyGate';
 import { MapCanvas, type MapAreas, type MapCanvasHandle, type MapMarker, type MapViewport } from '~/components/restaurant/MapCanvas';
 import { MyLocationButton } from '~/components/restaurant/MyLocationButton';
 import { buildLifeMarkers, lifeCellAt, parseLifeMarkerId } from './lifeMapMarkers';
@@ -10,7 +11,7 @@ import { buildLifeMarkers, lifeCellAt, parseLifeMarkerId } from './lifeMapMarker
 // 일상지도 지도 뷰 — MapCanvas 한 장에 CCTV 점/셀 + 화장실·병의원·생활편의 원/핀을 한 소스로 그린다
 // (화장실·병의원을 뒤에 넣어 점 위에 오게). 내 위치(파란 점)·저장 위치(보라 점)는 fit 에서
 // 빠지는 오버레이. 배경(면) 레이어(범죄 통계 choropleth)는 areas 로 그대로 넘겨 맨 아래에 깐다.
-// 키 게이트(로딩/미등록/오류) 3분기는 대기·버스 지도와 같은 정책.
+// 키 관문(받는 중/미등록/실패)은 MapKeyGate — 대기·집값·등산·주차·바다 지도와 같은 판정.
 
 const MY_LOCATION_URL = buildMyLocationMarkerDataUrl();
 const SAVED_LOCATION_URL = buildAirSavedLocationMarkerDataUrl();
@@ -73,9 +74,7 @@ export const LifeMapView = forwardRef<MapCanvasHandle, Props>(function LifeMapVi
   },
   ref,
 ) {
-  const config = useMapPublicConfig();
-  const apiKey = config.data?.apiKey ?? null;
-  const keyMissing = config.isError && config.error instanceof ApiError && config.error.statusCode === 404;
+  const mapKey = useMapConfigState();
 
   const markers = useMemo<MapMarker[]>(
     () => [
@@ -118,66 +117,46 @@ export const LifeMapView = forwardRef<MapCanvasHandle, Props>(function LifeMapVi
     [cctv, toilet, hospital, store, onSelectPoint, onSelectCell],
   );
 
-  if (config.isLoading) {
-    return (
-      <Placeholder>
-        <Loader2 className="size-4 animate-spin" /> 지도 키 확인 중…
-      </Placeholder>
-    );
-  }
-  if (keyMissing || !apiKey) {
-    return (
-      <Placeholder>
-        <div className="text-center">
-          지도 키(vworld)가 설정되지 않아 지도를 표시할 수 없습니다.
-          <br />
-          어드민 &gt; 설정 &gt; 지도에서 키를 등록하세요.
-        </div>
-      </Placeholder>
-    );
-  }
-
   return (
-    <div className="relative size-full" data-testid="life-map-view">
-      <MapCanvas
-        ref={ref}
-        apiKey={apiKey}
-        poolKey={poolKey}
-        markers={markers}
-        overlayMarkers={overlayMarkers}
-        selectedMarkerId={selectedMarkerId}
-        initialCenter={initialCenter}
-        onMarkerSelect={handleMarkerSelect}
-        areas={areas}
-        onAreaSelect={onAreaSelect}
-        onViewportSync={onViewportSync}
-        onViewportChangeEnd={onViewportChangeEnd}
-      />
-      {/* 상단 중앙 — 로딩 칩 / 확대 안내 칩(같은 슬롯, 로딩이 우선). */}
-      {loading ? (
-        <div className="absolute left-1/2 top-3 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-md">
-          <Loader2 className="size-3.5 animate-spin" />
-          불러오는 중…
+    <MapKeyGate map={mapKey} className="size-full bg-muted/30 p-6">
+      {(apiKey, notice) => (
+        <div className="relative size-full" data-testid="life-map-view">
+          <MapCanvas
+            ref={ref}
+            apiKey={apiKey}
+            poolKey={poolKey}
+            markers={markers}
+            overlayMarkers={overlayMarkers}
+            selectedMarkerId={selectedMarkerId}
+            initialCenter={initialCenter}
+            onMarkerSelect={handleMarkerSelect}
+            areas={areas}
+            onAreaSelect={onAreaSelect}
+            onViewportSync={onViewportSync}
+            onViewportChangeEnd={onViewportChangeEnd}
+          />
+          {notice}
+          {/* 상단 중앙 — 로딩 칩 / 확대 안내 칩(같은 슬롯, 로딩이 우선). */}
+          {loading ? (
+            <div className="absolute left-1/2 top-3 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-md">
+              <Loader2 className="size-3.5 animate-spin" />
+              불러오는 중…
+            </div>
+          ) : hint ? (
+            <div
+              className="absolute left-1/2 top-3 z-10 inline-flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-md"
+              data-testid="life-map-hint"
+            >
+              <ZoomIn className="size-3.5 shrink-0" />
+              <span className="truncate">{hint}</span>
+            </div>
+          ) : null}
+          {/* 우하단 — 내 위치(좌하단은 MapCanvas 레이어 컨트롤). 아래 여백은 시트 inset 변수 반영. */}
+          <div className="absolute bottom-[calc(0.75rem+var(--map-bottom-inset,0px))] right-3 z-10">
+            <MyLocationButton status={locationStatus} onClick={onLocate} />
+          </div>
         </div>
-      ) : hint ? (
-        <div
-          className="absolute left-1/2 top-3 z-10 inline-flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-md"
-          data-testid="life-map-hint"
-        >
-          <ZoomIn className="size-3.5 shrink-0" />
-          <span className="truncate">{hint}</span>
-        </div>
-      ) : null}
-      {/* 우하단 — 내 위치(좌하단은 MapCanvas 레이어 컨트롤). 아래 여백은 시트 inset 변수 반영. */}
-      <div className="absolute bottom-[calc(0.75rem+var(--map-bottom-inset,0px))] right-3 z-10">
-        <MyLocationButton status={locationStatus} onClick={onLocate} />
-      </div>
-    </div>
+      )}
+    </MapKeyGate>
   );
 });
-
-const Placeholder = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex size-full items-center justify-center gap-2 bg-muted/30 p-6 text-sm text-muted-foreground">
-    {children}
-  </div>
-);

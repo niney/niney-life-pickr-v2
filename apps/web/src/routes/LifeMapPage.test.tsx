@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -17,11 +17,13 @@ import { LifeMapPage } from './LifeMapPage';
 // 시군구 요약 카드·메트릭 전환·푸터 출처.
 // MapCanvas 목은 viewport 를 올리지 않으므로 points 요청은 나가지 않는다(뷰포트 없음 = 비활성).
 // 렌더마다 받은 overlayMarkers 참조를 기록한다(저장 위치 오버레이가 리렌더마다 새로 만들어지지 않는지 확인용).
+// onViewportSync 도 렌더마다 기록한다(마지막 것이 지금 지도) — 지도를 옮긴 상황(주변 목록 새로 받기 실패)을 테스트가 직접 올린다.
 
-const mapProbe = vi.hoisted(() => ({ overlayMarkers: [] as unknown[][] }));
+type ViewportSync = (vp: { centerLat: number; centerLng: number; zoom: number; bbox: Record<string, number> }) => void;
+const mapProbe = vi.hoisted(() => ({ overlayMarkers: [] as unknown[][], viewportSyncs: [] as ViewportSync[] }));
 
 vi.mock('~/components/restaurant/MapCanvas', () => ({
-  MapCanvas: forwardRef(function MockMapCanvas(props: { overlayMarkers?: unknown[] }, ref) {
+  MapCanvas: forwardRef(function MockMapCanvas(props: { overlayMarkers?: unknown[]; onViewportSync?: ViewportSync }, ref) {
     useImperativeHandle(ref, () => ({
       flyTo: () => {},
       flyToZoomIn: () => {},
@@ -29,6 +31,7 @@ vi.mock('~/components/restaurant/MapCanvas', () => ({
       fitToCoords: () => {},
     }));
     mapProbe.overlayMarkers.push(props.overlayMarkers ?? []);
+    if (props.onViewportSync) mapProbe.viewportSyncs.push(props.onViewportSync);
     return <div data-testid="map-canvas" />;
   }),
 }));
@@ -270,6 +273,7 @@ beforeEach(() => {
   seen.search = [];
   seen.density = [];
   mapProbe.overlayMarkers = [];
+  mapProbe.viewportSyncs = [];
   useHandlers();
 });
 
@@ -478,6 +482,88 @@ describe('LifeMapPage', () => {
     expect(useLifeMapPrefsStore.getState().overlay).toBe('crime');
     expect(screen.queryByTestId('life-tour-card')).toBeNull();
     expect(await screen.findByTestId('life-crime-card')).toBeInTheDocument();
+  });
+});
+
+// ── 주변 목록 조회 상태(2026-12-27) — 실패를 '없습니다'로 보이지 않는다 ─────────────────────────────────
+// 받은 값 없이 실패 → '불러오지 못했어요' + 다시 시도, 0건 성공 → '…없습니다', 지도를 옮겨 새로 받다 실패 → 옮기기 전
+// 목록 그대로 + '새로 받지 못했어요 · 다시 시도'(shared useLoadState — 집값 주변 목록·지도 키와 같은 규칙).
+
+const toiletNearby = (items: ReturnType<typeof toiletItem>[]): LifeMapNearbyResultType => ({
+  layer: 'toilet',
+  center: { lat: 37.5665, lng: 126.978 },
+  items,
+  total: items.length,
+  fetchedAt: status.fetchedAt,
+});
+const badGateway = () => HttpResponse.json({ statusCode: 502, error: 'Bad Gateway', message: 'restarting' }, { status: 502 });
+// 광화문 쪽(시청에서 북쪽 약 400m)으로 옮긴 뷰포트.
+const MOVED = { centerLat: 37.5702, centerLng: 126.9768, zoom: 15, bbox: { minLng: 126.97, minLat: 37.566, maxLng: 126.984, maxLat: 37.574 } };
+
+describe('LifeMapPage — 주변 목록 조회 상태', () => {
+  it('조회 실패는 "없습니다"가 아니라 "불러오지 못했어요" + 다시 시도 → 누르면 다시 받아 목록', async () => {
+    let fail = true;
+    server.use(http.get('/api/v1/life-map/nearby', () => (fail ? badGateway() : HttpResponse.json(toiletNearby([toiletItem('T1', '시청 화장실', 40)])))));
+    renderPage();
+    const list = screen.getByTestId('life-nearby-list');
+    expect(await within(list).findByText('주변 목록을 불러오지 못했어요.')).toBeInTheDocument();
+    expect(within(list).queryByText(/없습니다/)).toBeNull();
+
+    fail = false;
+    fireEvent.click(within(list).getByRole('button', { name: '다시 시도' }));
+    expect(await within(list).findByText('시청 화장실')).toBeInTheDocument();
+    expect(within(list).queryByText('주변 목록을 불러오지 못했어요.')).toBeNull();
+  });
+
+  it('조회 성공·0건이면 "…없습니다"(다시 시도 없음)', async () => {
+    server.use(http.get('/api/v1/life-map/nearby', () => HttpResponse.json(toiletNearby([]))));
+    renderPage();
+    const list = screen.getByTestId('life-nearby-list');
+    await waitFor(() => expect(list).toHaveTextContent('지도 중심 1.0km 안에 공중화장실이 없습니다. 지도를 옮기거나 필터를 풀어 보세요.'));
+    expect(within(list).queryByRole('button', { name: '다시 시도' })).toBeNull();
+    expect(within(list).queryByRole('button', { name: /새로 받지 못했어요/ })).toBeNull();
+  });
+
+  it('지도를 옮겨 새로 받다 실패하면 옮기기 전 목록 + "새로 받지 못했어요 · 다시 시도" → 누르면 옮긴 곳 목록', async () => {
+    let fail = false;
+    server.use(
+      // 뷰포트가 생기면 점 레이어도 받는다 — 이 테스트는 목록만 보므로 빈 점.
+      http.get('/api/v1/life-map/points', ({ request }) =>
+        HttpResponse.json({
+          layer: new URL(request.url).searchParams.get('layer'),
+          mode: 'points',
+          items: [],
+          cells: [],
+          total: 0,
+          truncated: false,
+          minPointZoom: 15,
+          fetchedAt: status.fetchedAt,
+        }),
+      ),
+      http.get('/api/v1/life-map/nearby', ({ request }) => {
+        if (fail) return badGateway();
+        const moved = Number(new URL(request.url).searchParams.get('lat')) > 37.569;
+        return HttpResponse.json(toiletNearby([moved ? toiletItem('T9', '광화문 화장실', 30) : toiletItem('T1', '시청 화장실', 40)]));
+      }),
+    );
+    renderPage();
+    const list = screen.getByTestId('life-nearby-list');
+    expect(await within(list).findByText('시청 화장실')).toBeInTheDocument();
+    await waitFor(() => expect(mapProbe.viewportSyncs.length).toBeGreaterThan(0));
+
+    fail = true;
+    act(() => mapProbe.viewportSyncs.at(-1)!(MOVED));
+    const notice = await within(list).findByRole('button', { name: /새로 받지 못했어요 · 다시 시도/ });
+    // 옮기기 전 목록과 건수는 그대로(없습니다·불러오지 못했어요로 바뀌지 않는다).
+    expect(within(list).getByText('시청 화장실')).toBeInTheDocument();
+    expect(within(list).queryByText(/없습니다/)).toBeNull();
+    expect(within(list).queryByText('주변 목록을 불러오지 못했어요.')).toBeNull();
+
+    fail = false;
+    fireEvent.click(notice);
+    expect(await within(list).findByText('광화문 화장실')).toBeInTheDocument();
+    expect(within(list).queryByText('시청 화장실')).toBeNull();
+    expect(within(list).queryByRole('button', { name: /새로 받지 못했어요/ })).toBeNull();
   });
 });
 
