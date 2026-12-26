@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate, type InitialEntry } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import type { User, VoteOptionInputType } from '@repo/api-contract';
 import { useAirLocationStore, useAuthStore } from '@repo/shared';
+import { server } from '~/test/msw';
 import { resetChunkReloadState } from './components/chunkReload';
 import { App } from './App';
 
@@ -11,6 +14,7 @@ import { App } from './App';
 //   - 여행 인사이트(/travel/jeju, 레이아웃 안) — 그리다 던진다.
 //   - 공유 정산(/s/:token, 레이아웃 밖) — 토큰을 보여 주고, 'broken' 이면 던진다.
 // 조각 오류의 '한 번만 새로고침'은 경계 자체의 시험(components/RouteErrorBoundary.test.tsx)에서 본다.
+// 로그인이 필요한 화면(RequireUser)은 /login?next= 로 넘기며 받은 router state 를 실어 보내고, 로그인하면 그대로 돌아온다.
 
 vi.mock('./routes/TravelInsightsPage', () => ({
   TravelInsightsPage: () => {
@@ -44,11 +48,12 @@ const Probe = () => {
   );
 };
 
-const renderApp = (path: string) => {
+const renderApp = (at: string | InitialEntry[]) => {
+  const entries = typeof at === 'string' ? [at] : at;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
         <App />
         <Probe />
       </MemoryRouter>
@@ -130,5 +135,42 @@ describe('화면 오류 경계', () => {
     expect(heading.closest('main')).not.toBeNull();
     expect(screen.queryByRole('button', { name: '메뉴 열기' })).toBeNull();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeInTheDocument();
+  });
+});
+
+describe('로그인이 필요한 화면', () => {
+  const me: User = {
+    id: 'u1',
+    email: 'me@example.com',
+    role: 'USER',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  const presetOptions: VoteOptionInputType[] = [
+    { placeId: 'P1', name: '고기국수집', category: '식당', thumbnailUrl: null },
+    { placeId: 'P2', name: '흑돼지집', category: '식당', thumbnailUrl: null },
+  ];
+
+  it('로그아웃이면 /login?next=<그 주소> 로 넘기고, 로그인하면 그 주소와 받았던 state 그대로 — 코스 추천이 넘긴 투표 후보가 남는다', async () => {
+    server.use(
+      http.post('/api/v1/auth/login', () => HttpResponse.json({ token: 'tok', user: me })),
+      http.get('/api/v1/auth/me', () => HttpResponse.json(me)),
+      // 투표 만들기 화면이 로그인 상태로 뜨면 부르는 두 가지(즐겨찾기·내가 만든 투표).
+      http.get('/api/v1/restaurants/favorites', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/votes', () => HttpResponse.json({ items: [] })),
+    );
+    // 코스 추천(/travel/plan)에서 [투표로 정하기] — navigate('/vote/new', { state: { presetTitle, presetOptions } }).
+    renderApp(['/travel/plan', { pathname: '/vote/new', state: { presetTitle: '제주에서 뭐 먹지?', presetOptions } }]);
+    expect(currentPath()).toBe('/login?next=%2Fvote%2Fnew');
+
+    fireEvent.change(screen.getByPlaceholderText('email'), { target: { value: me.email } });
+    const password = screen.getByPlaceholderText(/^password/);
+    fireEvent.change(password, { target: { value: 'password123' } });
+    fireEvent.keyDown(password, { key: 'Enter' });
+
+    expect(await screen.findByLabelText('투표 제목')).toHaveValue('제주에서 뭐 먹지?');
+    expect(currentPath()).toBe('/vote/new');
+    expect(screen.getByRole('button', { name: '고기국수집 후보에서 제거' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '흑돼지집 후보에서 제거' })).toBeInTheDocument();
   });
 });

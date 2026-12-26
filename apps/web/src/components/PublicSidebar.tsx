@@ -1,63 +1,19 @@
-import { useEffect } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import {
-  Building2,
-  Bus,
-  CloudSun,
-  Waves,
-  Footprints,
-  Home,
-  LogIn,
-  LogOut,
-  MapPinned,
-  Mountain,
-  Receipt,
-  Compass,
-  Salad,
-  ShieldCheck,
-  Sparkles,
-  SquareParking,
-  UtensilsCrossed,
-  Wind,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
+import { useEffect, useId } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { LogIn, LogOut, ShieldCheck, X } from 'lucide-react';
 import { useAuthStore, useLogout } from '@repo/shared';
 import { ThemeToggle } from '~/components/ThemeToggle';
+import {
+  isMenuItemActive,
+  loginHref,
+  MAIN_MENU,
+  menuItemHref,
+  MORE_MENU,
+  MY_RECORDS,
+  type SiteMenuGroup,
+  type SiteMenuItem,
+} from '~/components/siteMenu';
 import { cn } from '~/lib/utils';
-
-interface NavItem {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  end?: boolean;
-  // 한 메뉴가 여러 경로를 대표할 때 활성 판정 경로들('대중교통' = /bus·/subway).
-  // 미지정이면 NavLink 기본 isActive(to 기준)를 쓴다.
-  match?: string[];
-  // 로그인 사용자에게만 노출(개인 데이터 화면).
-  requiresAuth?: boolean;
-  // 로그인 전에 갈 곳 — '식단'은 로그인 전에는 건강식단 목록(식단의 공개 얼굴)으로 간다.
-  guestTo?: string;
-}
-
-const NAV: NavItem[] = [
-  { to: '/', label: '홈', icon: Home, end: true },
-  { to: '/restaurants-v2', label: '맛집', icon: UtensilsCrossed },
-  { to: '/bus', label: '대중교통', icon: Bus, match: ['/bus', '/subway'] },
-  { to: '/parking', label: '주차', icon: SquareParking },
-  { to: '/life-map', label: '일상지도', icon: MapPinned },
-  { to: '/hiking', label: '등산', icon: Mountain },
-  { to: '/housing', label: '집값', icon: Building2 },
-  { to: '/travel/jeju', label: '여행', icon: Footprints, match: ['/travel'] },
-  { to: '/weather', label: '날씨', icon: CloudSun },
-  { to: '/sea', label: '바다', icon: Waves },
-  { to: '/air', label: '대기질', icon: Wind },
-  { to: '/tarot', label: '타로', icon: Sparkles },
-  { to: '/saju-c', label: '사주(C)', icon: Compass },
-  { to: '/saju-g', label: '사주(G)', icon: Sparkles },
-  // 건강식단은 따로 두지 않는다(2026-11-10) — 식단 안에서 맥락으로 보이고, 로그인 전에는 '식단'이 건강식단 목록으로 간다.
-  { to: '/meal', label: '식단', icon: Salad, guestTo: '/meal/stories', match: ['/meal'] },
-];
 
 const ROW = 'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors';
 const ROW_ACTIVE = 'bg-primary text-primary-foreground';
@@ -68,11 +24,52 @@ interface Props {
   onClose: () => void;
 }
 
-// 모바일·태블릿(lg 미만) 드로어 — 상단바의 NAV 가 lg 부터 가로로 펼쳐지므로 그 아래 폭에서
-// 메뉴를 맡는다. 하단엔 계정·테마: 상단바가 md 아래 폭에선 둘을 내려놓기 때문
-// (PublicTopBar 폭 예산 메모). md+ 에선 상단바에 있으니 여기선 숨겨 중복 노출을 피한다.
+interface RowProps {
+  item: SiteMenuItem;
+  signedIn: boolean;
+  pathname: string;
+  onClose: () => void;
+}
+
+const MenuRow = ({ item, signedIn, pathname, onClose }: RowProps) => {
+  const active = isMenuItemActive(item, pathname);
+  const Icon = item.icon;
+  return (
+    <Link
+      to={menuItemHref(item, signedIn)}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClose}
+      className={cn(ROW, active ? ROW_ACTIVE : ROW_IDLE)}
+    >
+      <Icon aria-hidden className="size-4" />
+      {item.label}
+    </Link>
+  );
+};
+
+// 묶음 — 상단바 '더보기'와 같은 제목(생활·여행·야외·재미·운세)과 내 기록.
+const MenuGroup = ({ group, className, ...row }: Omit<RowProps, 'item'> & { group: SiteMenuGroup; className?: string }) => {
+  const titleId = useId();
+  return (
+    <div role="group" aria-labelledby={titleId} className={cn('flex flex-col gap-1 pt-3', className)}>
+      <p id={titleId} className="px-3 pb-0.5 text-xs font-medium text-muted-foreground">
+        {group.title}
+      </p>
+      {group.items.map((item) => (
+        <MenuRow key={item.to} item={item} {...row} />
+      ))}
+    </div>
+  );
+};
+
+// 모바일·태블릿(lg 미만) 드로어 — 상단바의 메뉴가 lg 부터 가로로 펼쳐지므로 그 아래 폭에서 메뉴를 맡는다. 메뉴는 상단바와
+// 같은 설정(siteMenu): 메인 6개 위에, 더보기 세 묶음을 같은 제목으로. 하단엔 계정·테마: 상단바가 md 아래 폭에선 둘을
+// 내려놓기 때문(PublicTopBar 폭 예산 메모) — md+ 에선 상단바에 있으니 여기선 숨겨 중복 노출을 피한다. 로그인 사용자의
+// '내 기록'(계정 메뉴와 같은 목록)도 md 아래에서만, 하단 대신 메뉴 끝 묶음으로 둔다 — 하단은 스크롤되지 않아 네 줄이
+// 더해지면 가로 모드처럼 낮은 화면에서 메뉴 자리가 거의 남지 않는다.
 export const PublicSidebar = ({ open, onClose }: Props) => {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const user = useAuthStore((s) => s.user);
   const logout = useLogout();
   useEffect(() => {
@@ -84,6 +81,8 @@ export const PublicSidebar = ({ open, onClose }: Props) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const row = { signedIn: !!user, pathname, onClose };
+
   return (
     <div className={cn('lg:hidden', !open && 'pointer-events-none')}>
       <div
@@ -93,7 +92,9 @@ export const PublicSidebar = ({ open, onClose }: Props) => {
         )}
         onClick={onClose}
       />
+      {/* 닫혀 있을 땐 inert — 화면 밖으로 밀어 둔 메뉴가 Tab 순서·읽기 순서에 끼지 않게. */}
       <aside
+        inert={!open}
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-card transition-transform',
           open ? 'translate-x-0' : '-translate-x-full',
@@ -110,24 +111,15 @@ export const PublicSidebar = ({ open, onClose }: Props) => {
             <X className="size-4" />
           </button>
         </div>
-        {/* 가로 모드 등 낮은 화면에서도 하단 계정 영역이 밀려나지 않게 NAV 만 스크롤. */}
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4">
-          {NAV.filter((item) => !item.requiresAuth || !!user).map(({ to, guestTo, label, icon: Icon, end, match }) => (
-            <NavLink
-              key={to}
-              to={user ? to : (guestTo ?? to)}
-              end={end}
-              onClick={onClose}
-              className={({ isActive }) => {
-                const under = (p: string) => pathname === p || pathname.startsWith(`${p}/`);
-                const active = match ? match.some(under) : isActive;
-                return cn(ROW, active ? ROW_ACTIVE : ROW_IDLE);
-              }}
-            >
-              <Icon className="size-4" />
-              {label}
-            </NavLink>
+        {/* 가로 모드 등 낮은 화면에서도 하단 계정 영역이 밀려나지 않게 메뉴만 스크롤. */}
+        <nav aria-label="전체 메뉴" className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4">
+          {MAIN_MENU.map((item) => (
+            <MenuRow key={item.to} item={item} {...row} />
           ))}
+          {MORE_MENU.map((group) => (
+            <MenuGroup key={group.title} group={group} {...row} />
+          ))}
+          {user && <MenuGroup group={MY_RECORDS} className="md:hidden" {...row} />}
         </nav>
         <div className="shrink-0 border-t px-3 py-3 md:hidden" data-testid="sidebar-account">
           {user ? (
@@ -135,13 +127,6 @@ export const PublicSidebar = ({ open, onClose }: Props) => {
               <p className="truncate px-3 pb-1 text-xs text-muted-foreground" title={user.email}>
                 {user.email}
               </p>
-              <NavLink
-                to="/me/settlements"
-                onClick={onClose}
-                className={({ isActive }) => cn(ROW, isActive ? ROW_ACTIVE : ROW_IDLE)}
-              >
-                <Receipt className="size-4" />내 정산
-              </NavLink>
               {user.role === 'ADMIN' && (
                 <Link to="/admin" onClick={onClose} className={cn(ROW, ROW_IDLE)}>
                   <ShieldCheck className="size-4" />
@@ -161,7 +146,8 @@ export const PublicSidebar = ({ open, onClose }: Props) => {
               </button>
             </>
           ) : (
-            <Link to="/login" onClick={onClose} className={cn(ROW, ROW_IDLE)}>
+            // 로그인 뒤 지금 화면으로 돌아오게 ?next=(siteMenu loginHref).
+            <Link to={loginHref(location)} onClick={onClose} className={cn(ROW, ROW_IDLE)}>
               <LogIn className="size-4" />
               로그인
             </Link>

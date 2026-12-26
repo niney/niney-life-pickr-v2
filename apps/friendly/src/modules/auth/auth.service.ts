@@ -8,12 +8,13 @@ export interface AuthResult {
   tokenVersion: number;
 }
 
+// 오류 문구는 웹 로그인 화면(ErrorBanner)·앱(Alert)에 그대로 보인다 — 한국어로 쓴다(2026-12-27, 예전엔 영어 원문).
 export class AuthService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async register(input: RegisterInput): Promise<AuthResult> {
     const exists = await this.prisma.user.findUnique({ where: { email: input.email } });
-    if (exists) throw Object.assign(new Error('Email already in use'), { statusCode: 409 });
+    if (exists) throw Object.assign(new Error('이미 가입된 이메일이에요'), { statusCode: 409 });
 
     const passwordHash = await hashPassword(input.password);
     const user = await this.prisma.user.create({
@@ -27,14 +28,14 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: input.email } });
     // 사용자 부재 시에도 더미 해시로 동일 비용의 비교를 수행 → 타이밍 기반 이메일 열거 차단.
     const ok = await verifyPassword(input.password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
-    if (!user || !ok) throw Object.assign(new Error('Invalid credentials'), { statusCode: 401 });
+    if (!user || !ok) throw Object.assign(new Error('이메일 또는 비밀번호가 맞지 않아요'), { statusCode: 401 });
 
     return { user: this.toPublic(user), tokenVersion: user.tokenVersion };
   }
 
   async getById(userId: string): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    if (!user) throw Object.assign(new Error('계정을 찾을 수 없어요'), { statusCode: 404 });
     return this.toPublic(user);
   }
 

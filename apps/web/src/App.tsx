@@ -9,8 +9,9 @@ import { ReviewAskToaster } from './components/ReviewAskToaster';
 import { NotFoundPage } from './components/NotFoundPage';
 import { PublicLayout } from './components/PublicLayout';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary';
+import { loginHref } from './components/siteMenu';
 import { HomePage } from './routes/HomePage';
-import { LoginPage } from './routes/LoginPage';
+import { LoginPage, type LoginRouteState } from './routes/LoginPage';
 import { MealEntry } from './routes/meal/MealEntry';
 import { legacyMealPath } from './routes/meal/mealPaths';
 
@@ -118,11 +119,21 @@ const PageFallback = () => (
   </main>
 );
 
-// 인증된 사용자만 — 비로그인은 /login 으로 리다이렉트. role 검사는 안 함.
+// 로그인이 필요한 화면의 가드 — /login?next=<지금 주소> 로 기록 없이 넘긴다(2026-12-27, 예전엔 next 없이 /login 이라 로그인
+// 뒤 늘 홈). 이 화면이 받았던 router state(코스 추천 → 투표 만들기의 후보 preset 등 주소에 없는 것)도 nextState 로 실어
+// 보내 LoginPage 가 로그인 뒤 그대로 돌려준다. guard 는 '바로 시작하기'가 이 화면 대신(로그인 없이는 다시 튕긴다) 앞
+// 화면으로 가게 하는 표시.
+const LoginRedirect = () => {
+  const location = useLocation();
+  const state: LoginRouteState = { guard: true, nextState: location.state };
+  return <Navigate to={loginHref(location)} replace state={state} />;
+};
+
+// 인증된 사용자만 — 비로그인은 로그인 화면으로(LoginRedirect). role 검사는 안 함.
 // (정산하기는 USER 도 사용 가능)
 const RequireUser = ({ children }: { children: React.ReactNode }) => {
   const token = useAuthStore((s) => s.token);
-  if (!token) return <Navigate to="/login" replace />;
+  if (!token) return <LoginRedirect />;
   return <>{children}</>;
 };
 
@@ -146,7 +157,7 @@ const RequireAdmin = ({ children }: { children: React.ReactNode }) => {
   const me = useCurrentUser();
   const role = me.data?.role ?? cachedUser?.role;
 
-  if (!token) return <Navigate to="/login" replace />;
+  if (!token) return <LoginRedirect />;
   if (me.isLoading && !cachedUser)
     return (
       <main className="container">
