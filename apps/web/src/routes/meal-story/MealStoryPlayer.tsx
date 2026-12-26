@@ -1,7 +1,7 @@
 import { Suspense, lazy, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { preload } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Loader2, Refrigerator, Waves } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Loader2, Refrigerator, Scale, Waves } from 'lucide-react';
 import type { MealStoryType } from '@repo/api-contract';
 import { isLpEmbedded, useMealStories, useMealStory } from '@repo/shared';
 import { useMediaQuery } from '~/lib/useMediaQuery';
@@ -23,9 +23,11 @@ import {
 import {
   canPlayMotion,
   isFridge,
+  isScale,
   isSea,
   loadFridge,
   loadMotion,
+  loadScale,
   loadSea,
   loadStoryView,
   storyViewOf,
@@ -38,7 +40,7 @@ import {
 // 글로 보기: 오른쪽 누르기·왼쪽으로 밀기·→ 키 = 다음, 왼쪽 30% 누르기·오른쪽으로 밀기·← 키 = 이전, Esc = 닫기. 지금 장면은
 // 주소 ?s=N(1부터) — 바꿀 때 기록을 쌓지 않아 뒤로 가기는 스토리를 떠난다. 레시피 전체 보기에서 돌아와도 같은 장면이다.
 // 바다 그림체(look sea)의 이야기는 영상 대신 스크롤해 내려가는 화면(MealStorySea)이, 냉장고(look fridge)는 재료를 바꿔 보는 화면
-// (MealStoryFridge)이 뜬다 — 고르는 규칙과 글로 보기는 같다.
+// (MealStoryFridge), 저울(look scale)은 분량을 재는 화면(MealStoryScale)이 뜬다 — 고르는 규칙과 글로 보기는 같다.
 // 나가는 단추는 왼쪽 위 '← 뒤로' 하나(useLeaveStory — 식단 상세·입력 화면과 같다). 로그인했으면 식단 셸 안에 뜬다 — 넓은 화면은
 // 사이드 메뉴 옆 본문 자리에, 휴대폰은 화면 가득(mealStory.css .meal-story-inshell).
 
@@ -46,6 +48,7 @@ import {
 const MealStoryMotion = lazy(loadMotion);
 const MealStorySea = lazy(loadSea);
 const MealStoryFridge = lazy(loadFridge);
+const MealStoryScale = lazy(loadScale);
 
 const sceneImage = (scene: MealStoryType['scenes'][number] | undefined): string | null =>
   scene && (scene.type === 'cover' || scene.type === 'step') ? scene.image : null;
@@ -140,10 +143,12 @@ const TextPlayer = ({
                   <Waves className="size-4" aria-hidden />
                 ) : isFridge(story) ? (
                   <Refrigerator className="size-4" aria-hidden />
+                ) : isScale(story) ? (
+                  <Scale className="size-4" aria-hidden />
                 ) : (
                   <Clapperboard className="size-4" aria-hidden />
                 )}
-                {isSea(story) ? '바다로 보기' : isFridge(story) ? '냉장고로 보기' : '영상으로 보기'}
+                {isSea(story) ? '바다로 보기' : isFridge(story) ? '냉장고로 보기' : isScale(story) ? '저울로 보기' : '영상으로 보기'}
               </button>
             ) : null}
           </div>
@@ -221,11 +226,10 @@ export const MealStoryPlayer = ({ inShell = false }: { inShell?: boolean }) => {
   const listedLook = useMealStories(false).data?.items.find((s) => s.slug === slug)?.look;
   const guess = story.data ? storyViewOf(story.data) : listedLook ? storyViewOfLook(listedLook) : null;
   if (motion && guess) void loadStoryView(guess).catch(() => undefined);
-  const sea = guess === 'sea';
-  const fridge = guess === 'fridge';
   if (story.data) {
     const index = sceneIndexFrom(params.get('s'), story.data.scenes.length);
-    if (motion && sea) {
+    if (motion && guess && guess !== 'motion') {
+      const Interactive = { sea: MealStorySea, fridge: MealStoryFridge, scale: MealStoryScale }[guess];
       return (
         <Suspense
           fallback={
@@ -234,20 +238,7 @@ export const MealStoryPlayer = ({ inShell = false }: { inShell?: boolean }) => {
             </StatusCard>
           }
         >
-          <MealStorySea story={story.data} index={index} />
-        </Suspense>
-      );
-    }
-    if (motion && fridge) {
-      return (
-        <Suspense
-          fallback={
-            <StatusCard>
-              <Spinner />
-            </StatusCard>
-          }
-        >
-          <MealStoryFridge story={story.data} index={index} />
+          <Interactive key={story.data.slug} story={story.data} index={index} />
         </Suspense>
       );
     }

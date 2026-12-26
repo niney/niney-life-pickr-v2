@@ -79,6 +79,24 @@ const sceneOf = <T extends MealStorySceneType['type']>(scenes: MealStorySceneTyp
   scenes.find((s) => s.type === type) as Extract<MealStorySceneType, { type: T }>;
 
 describe('resolveMealStory', () => {
+  it('저울은 빠진 단백질·열량이나 ml 기준을 0g으로 읽지 않고, 중복 음식과 그림체 오류를 막는다', () => {
+    const ref = { food: 'noodle', short: '달걀', icon: 'egg', grams: 50, servingG: 50, dishType: 'other' } as const;
+    const alt = { food: 'sauce', short: '두부', icon: 'tofu', servingG: 50, dishType: 'other' } as const;
+    const script = base({ recipe: undefined, scenes: [
+      { type: 'cover', title: '저울', kicker: '시험' },
+      { type: 'balance', title: '시험', basis: '시험', reference: ref, options: [alt, alt], note: '시험' },
+      { type: 'outro', title: '끝', actions: ['log'] },
+    ] });
+    const partial = resolveMealStory(script, foods, imageUrl);
+    expect(sceneOf(partial.story.scenes,'balance')).toMatchObject({reference:null,options:[]});
+    expect(partial.issues.join(' ')).toContain('두 번');
+    const invalid = resolveMealStory(script, { ...foods, foods: {
+      noodle: { ...foods.foods.noodle!, per100: { proteinG: 13, kcal: 145 } },
+      sauce: { ...foods.foods.sauce!, basis:'100ml', per100:{ proteinG: 3, kcal: 60 } },
+    } }, imageUrl);
+    expect(sceneOf(invalid.story.scenes, 'balance').options).toEqual([]);
+    expect(checkMealStory({ ...invalid, script, dir: '/x' }).errors.join(' ')).toContain("그림체 'paper'");
+  });
   it('섭취기준 — 성인 값과 나이별로 다른 값을 덧말로(나트륨 2,300mg · 65~74세 2,100 · 75세 이상 1,700)', () => {
     const { story } = resolveMealStory(base(), foods, imageUrl);
     const stat = sceneOf(story.scenes, 'stat');

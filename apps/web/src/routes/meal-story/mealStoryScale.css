@@ -1,0 +1,142 @@
+/* 단백질 저울 · 조리대는 테마를 따라가고 음식과 저울의 색은 그림 표지와 같다. */
+@layer components {
+  .msb {
+    --paper: #fcf6e6; --glaze: #fffdf7; --ink: #173e32; --jade: #0c654e; --faint: #625e4e; --edge: #ddd4bd; --soft: #e6f3df; --tomato: #b54626; --awning: #247658; --cream: #ffedbd; --counter: #ecdab2; --shadow: #735229;
+    --wall: #f3efdf;
+  }
+  html.dark .msb {
+    --paper: #243b35; --glaze: #1b302b; --ink: #faf5e1; --jade: #97e2b7; --faint: #c9cdbb; --edge: #466054; --soft: #2c5546; --tomato: #ffab80; --awning: #195540; --cream: #dfc99a; --counter: #46574a; --shadow: #0b1e17;
+    --wall: #142823;
+  }
+  .msb .msp-card { width: 100%; height: 100%; background: var(--wall); border: 0; }
+  @media (min-width: 48rem) {
+    .meal-story-inshell .msb.msp .msp-card { flex: 1 1 auto; width: 100%; height: calc(100dvh - 4rem); }
+  }
+  .msb .pb-top { display:flex; align-items:center; gap:.5rem; background:var(--wall); color:var(--ink); padding:calc(.3rem + env(safe-area-inset-top)) .85rem .3rem; }
+  .msb .msm-view { margin-left:auto; }
+  .msb .pb-scroll { flex:1 1 auto; overflow-y:auto; overscroll-behavior:contain; container:pb-page / inline-size; }
+  .msb .pb-scroll:focus, .meal-app .msb .pb-scroll:focus-visible {outline:none}
+  .msb .pb-page { width:min(35rem,100%); margin:0 auto; padding:.5rem .65rem calc(2rem + env(safe-area-inset-bottom)); display:grid; gap:1rem; }
+  .msb .pb-stand { container-type:inline-size; min-width:0; }
+  .msb .pb-extra { min-width:0; display:grid; align-content:start; gap:1rem; }
+  @container pb-page (min-width:58rem) {
+    .msb .pb-page {width:min(65rem,100%); grid-template-columns: 1.12fr 1fr; padding:1rem; gap:1.5rem;}
+    .msb .pb-stand {position:sticky; top:.5rem; align-self:start;}
+    .msb .pb-stand:has(.pb-record[open]) {position:static;}
+    .msb .pb-return {display:none;}
+  }
+  @media (max-height:810px) { .msb .pb-page .pb-stand {position:static;} }
+  .msb .pb-card { padding:1.25rem; background:var(--card); border-radius:1.35rem; border:1px solid var(--edge); min-width:0; }
+  .msb .pb-card .mss { padding:0; min-height:0; }
+  .msb .pb-card .mss-title, .msb .pb-card .mss-outro-title { font-size:1.35rem; color:var(--jade); }
+  .msb .pb-card .mss-btn-primary {background:var(--jade); color:var(--glaze); border-color:var(--jade);}
+  .msb .pb-return {font-size:.95rem; color:var(--jade); font-weight:750; padding:.75rem;}
+  .msb .pb-record { margin:1rem auto 0; padding:0 1rem; border-radius:1rem; font-size:.925rem; }
+  .msb .pb-record summary { cursor:pointer; display:flex; justify-content:flex-start; gap:.6rem; align-items:center; font-weight:750; min-height:3.3rem; color:var(--jade); }
+  .msb .pb-record summary::-webkit-details-marker {display:none}
+  .msb .pb-record summary svg:last-child {margin-left:auto;}
+  .msb .pb-record[open] summary svg:last-child {transform:rotate(180deg);}
+  .msb .pb-record p { color:var(--muted-foreground); line-height:1.6; margin-bottom:.7rem; font-size:.86rem; }
+  .msb .pb-record form div {display:flex; gap:.4rem; margin-bottom:.4rem; align-items:center}
+  .msb .pb-record input,.msb .pb-record select {min-height:44px; font-size:1rem; border-radius:10px; padding:.35rem; border:1px solid var(--edge); background:var(--glaze); color:var(--ink);}
+  .msb .pb-record input {width:4.5rem; text-align:right;}
+  .msb .pb-record select {min-width:0; flex:1;}
+  .msb .pb-record button {display:block; width:100%; color:var(--glaze); background:var(--jade); min-height:44px; font-weight:700; margin-bottom:1rem; border-radius:12px;}
+  .msb .pb-record button:disabled {opacity:.55;}
+  .msb .pb-shop .pb-frequent {display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-top:10px; font-size:.85rem; font-weight:600}
+  .msb .pb-shop .pb-frequent button {color:var(--jade); text-decoration:underline; min-height:38px;}
+  .msb .pb-shop .pb-tools .pb-options button:nth-child(-n+3) {grid-column:span 4;}
+  .msb .pb-shop .pb-ticket {width:100%; height:clamp(166px,39cqw,192px); font-variant-numeric:tabular-nums; text-align:right;}
+  .msb .pb-ticket th {text-align:left;}
+  .msb .pb-ticket thead th {font-size:.92em; font-weight:650; color:var(--faint); border-bottom:1px dashed var(--edge);}
+  .msb .pb-ticket thead th:not(:first-child) {text-align:right;}
+  .msb .pb-ticket tr[data-active='true'] {color:var(--jade); font-weight:850;}
+  .msb .pb-ticket tbody tr:last-child > * {padding-bottom:15px;}
+  .msb .pb-ticket td {width:35%;padding-left:8px;}
+  .msb .pb-track {display:block;height:6px;margin-top:6px;background:var(--edge);border-radius:6px;}
+  .msb .pb-track i {display:block;height:100%;background:currentColor;border-radius:6px;}
+  .msb .pb-ticket tr[data-active='false'] .pb-track i {opacity:.5;}
+  .msb .pb-illustration .pb-stars {transition:opacity .3s .1s;}
+  @media (prefers-reduced-motion: no-preference) {
+    .msb .pb-drop {animation:pb-fall .32s ease-out both;}
+    @keyframes pb-fall {from{transform:translateY(-19px); opacity:.2} 68%{transform:translateY(2px)} to{transform:none;opacity:1}}
+  }
+  .msb .pb-shop {
+    width:min(100%,540px); color:var(--ink); background:var(--paper); border:1px solid var(--edge);
+    border-radius:24px; overflow:hidden; isolation:isolate; text-align:center;
+    line-height:1.45; letter-spacing:-.025em; word-break:keep-all;
+    box-shadow:0 5px 13px color-mix(in srgb,var(--shadow) 8%,transparent);
+    font-size:clamp(13px,3.5cqw,15px); font-variant-numeric:tabular-nums;
+  }
+  .msb .pb-shop .pb-awning {display:flex; filter:drop-shadow(0 3px 0 color-mix(in srgb,var(--shadow) 11%,transparent))}
+  .msb .pb-shop .pb-awning span {
+    flex:1; height:clamp(19px,5.5cqw,28px); border-radius:0 0 50% 50% / 0 0 65% 65%;
+    background:linear-gradient(#0000 45%,#37260f14 46% 100%),var(--awning);
+  }
+  .msb .pb-shop .pb-awning span:nth-child(2n) {background-color:var(--cream)}
+  .msb .pb-shop .pb-scene {
+    background:radial-gradient(ellipse at 50% 32%,color-mix(in srgb, var(--glaze) 86%,transparent),transparent 73%),
+      linear-gradient(transparent 97%,var(--counter) 97%),var(--paper);
+  }
+  .msb .pb-shop h1 {
+    margin:clamp(9px,3cqw,16px) 0 4px; font:inherit; font-size:clamp(26px,7cqw,35px); font-weight:950;
+    line-height:1.22; letter-spacing:-.068em; display:flex; align-items:center; justify-content:center; gap:14px;
+  }
+  .msb .pb-shop .pb-ornament {width:1.04em; height:.75em; color:var(--tomato)}
+  .msb .pb-shop .pb-ornament:last-child {transform:scaleX(-1)}
+  .msb .pb-shop .pb-ask {font-weight:550; font-size:1em; color:var(--faint); min-height:1.5em; margin:0 7px}
+  .msb .pb-shop .pb-illustration {width:100%; display:block; height:auto; aspect-ratio:540/218; overflow:visible}
+  .msb .pb-shop .pb-read {
+    position:relative; display:grid; grid-template-columns:1fr 5.2em 1fr; align-items:center;
+    padding:9px 0 13px; background:var(--counter);
+  }
+  .msb .pb-shop .pb-place {display:flex; flex-direction:column; align-items:center; gap:3px}
+  .msb .pb-shop .pb-place span {font-weight:650; font-size:clamp(11.5px,3.25cqw,14px); letter-spacing:-.04em}
+  .msb .pb-shop .pb-place b {font-size:clamp(25px,6.7cqw,32px);font-weight:850;line-height:1.06; letter-spacing:-.045em}
+  .msb .pb-shop .pb-place small {font-size:.55em; font-weight:700; margin-left:.16em; letter-spacing:-.02em}
+  .msb .pb-shop button,.msb .pb-shop input {font:inherit; color:inherit; letter-spacing:inherit; margin:0}
+  .msb .pb-shop button {display:inline-flex; align-items:center; justify-content:center; font-weight:700; border:0; background:none; padding:0; touch-action:manipulation}
+  .msb .pb-shop button:active {transform:translateY(1px)}
+  .msb .pb-shop :is(button,input):focus-visible {outline:3px solid var(--tomato); outline-offset:2px}
+  .msb .pb-shop .pb-reading {display:flex; flex-direction:column; align-items:center; font-size:.9em; gap:5px; font-weight:700}
+  .msb .pb-shop .pb-reading strong {font-size:1em; display:block; letter-spacing:-.045em; border-radius:8px; padding:3px 8px; color:var(--glaze); background:var(--ink)}
+  .msb .pb-shop .pb-reading span {font-weight:650; font-size:.94em; white-space:nowrap}
+  .msb .pb-shop .pb-tools {padding:clamp(10px,3.5cqw,18px) clamp(9px,4.8cqw,28px) 12px; background:var(--glaze)}
+  .msb .pb-shop .pb-options {display:grid; grid-template-columns:repeat(12,1fr); gap:clamp(5px,1.7cqw,10px)}
+  .msb .pb-shop .pb-options button {grid-column:span 3; flex-direction:column; padding:4px 0; gap:0;
+    border:1px solid var(--edge); border-radius:13px; min-height:46px;  font-size:.95em;
+    transition:background .15s ease-out;
+  }
+  .msb .pb-shop .pb-options button[aria-pressed="true"] {
+    border-color:var(--jade); color:var(--jade); background:var(--soft); box-shadow:inset 0 0 0 1px var(--jade); font-weight:850;
+  }
+  .msb .pb-shop .pb-options svg {width:clamp(25px,7.6cqw,38px); height:32px; flex:none; overflow:visible}
+  .msb .pb-shop .pb-qty {display:flex; align-items:center; gap:clamp(4px,1.4cqw,10px); padding:8px 0}
+  .msb .pb-shop .pb-qty button {min-height:44px; min-width:44px; border-radius:50%; font-size:23px; padding-bottom:3px; font-weight:500}
+  .msb .pb-shop .pb-qty button:hover {background:var(--soft)}
+  .msb .pb-shop .pb-qty button:disabled {opacity:.4}
+  .msb .pb-shop .pb-qty input {width:100%; min-width:0; flex:1; accent-color:var(--jade); height:44px; background:none}
+  .msb .pb-shop .pb-qty label {text-align:left; min-width:6em; font-size:.94em; font-weight:600}
+  .msb .pb-shop .pb-qty output {font-size:1.2em; font-weight:800; margin-left:.3em; color:var(--jade)}
+  .msb .pb-shop .pb-act {display:flex; gap:7px}
+  .msb .pb-shop .pb-act button {border-radius:13px; height:48px; gap:6px; font-weight:750}
+  .msb .pb-shop .pb-act .pb-auto {flex:1; color:var(--glaze); background:var(--jade); font-size:1em}
+  .msb .pb-shop .pb-act .pb-switch {padding:0 1em; border:1px solid var(--edge); font-size:.94em}
+  .msb .pb-shop .pb-act button:hover {filter:brightness(1.09)}
+  .msb .pb-shop .pb-caption {font-size:clamp(11px,2.75cqw,12px); font-weight:500; color:var(--faint); margin-top:10px}
+  @container (max-width:375px) {
+    .msb .pb-shop {border-radius:18px}
+    .msb .pb-shop .pb-tools {padding-inline:10px}
+    .msb .pb-shop .pb-read {grid-template-columns:1fr 4.5em 1fr}
+    .msb .pb-shop .pb-act .pb-switch {padding:0 .8em}
+    .msb .pb-shop .pb-options button {letter-spacing:-.06em}
+  }
+  @container (max-width:303px) {
+    .msb .pb-shop .pb-options svg {width:21px}
+    .msb .pb-shop .pb-place span {max-width:8em}
+    .msb .pb-shop .pb-qty label {min-width:5.5em}
+  }
+  @container (max-width:273px) {
+    .msb .pb-shop .pb-options svg {display:none}
+  }
+}

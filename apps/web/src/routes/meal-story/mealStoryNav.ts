@@ -31,15 +31,26 @@ export const sceneIndexFrom = (raw: string | null, total: number): number => {
 
 export type StoryView = 'text' | 'motion';
 
+/** 로그인으로 — 앱 안이면 앱의 로그인 화면, 아니면 웹 로그인 뒤 돌아올 주소를 싣고. */
+export const useGoLogin = (returnTo?: string): (() => void) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return () => {
+    if (postLpEmbedMessage({ type: 'login' })) return;
+    navigate(`/login?next=${encodeURIComponent(returnTo ?? `${location.pathname}${location.search}`)}`);
+  };
+};
+
 /** 지금 장면·보기를 주소에 — 바꿀 것만 넘긴다. */
 export const useStoryParams = () => {
   const [params, setParams] = useSearchParams();
-  const update = (change: { index?: number; view?: StoryView; swap?: string }) =>
+  const update = (change: { index?: number; view?: StoryView; swap?: string; balance?: string }) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         if (change.index !== undefined) next.set('s', String(change.index + 1));
         if (change.view) next.set('view', change.view);
+        if (change.balance !== undefined) next.set('weigh', change.balance);
         if (change.swap !== undefined) {
           if (/^0*$/.test(change.swap)) next.delete('k');
           else next.set('k', change.swap);

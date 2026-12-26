@@ -46,7 +46,7 @@ tools/meal-motion/                       영상(MP4)·프레임 렌더 — 검�
   "title": "…",                      // 32자
   "summary": "…",                    // 90자 — 목록·카톡 미리보기
   "topic": { "nutrient": "sodium", "direction": "reduce" },  // 영양 탭 '많음'(reduce)·'부족'(increase) 줄에 링크. 열량은 "kcal", 당류는 "sugar"(둘 다 판정이 없어 링크는 안 붙는다)
-  "look": "paper",                   // 영상의 그림체 — paper(종이 오리기, 기본) · chalk(칠판 메뉴판) · route(노선도) · table(밥상) · pixel(도트 블록) · sea(바다 — 스크롤해 내려가는 화면). 아래 '그림체'
+  "look": "paper",                   // 그림체 — paper(기본) · chalk · route · table · pixel · sea · fridge · scale. 아래 '그림체'
   "publishedAt": "2026-11-09",
   "reviewedAt": null,                // 사람이 출처·숫자를 확인한 날 — 게시하려면 필수
   "cover": "cover.jpg",              // 사진 표지 — 레시피가 있는 편은 게시하려면 필수
@@ -171,7 +171,7 @@ tools/meal-motion/                       영상(MP4)·프레임 렌더 — 검�
 사이다, 제로·라이트 빼고)를 따로 묶었다. 묶기 전에 분포부터 본다. 음료는 한 캔·한 팩의 용량(ml)을 묶음의 포장 용량 중앙값에 맞춰
 적는다. 성분표의 당류는 **총당류**(우유의 유당·과일의 당 포함)이고 섭취기준 숫자는 **넣은 당**이라는 것을 덧말로 밝힌다.
 
-### 장면(scenes) — 틀 14종
+### 장면(scenes) — 틀 15종
 
 | type | 쓰는 곳 | 필드(글자 수) |
 |---|---|---|
@@ -184,6 +184,7 @@ tools/meal-motion/                       영상(MP4)·프레임 렌더 — 검�
 | `board` | 칸 채우기 — 기준을 칸으로 나눈 판에 항목 2~6개가 **몇 칸을 채우는지 센다**. 그림체 `pixel` 에서만 | title · basis 24(어떤 값인지 — 쌓는 판은 **'예시'** 라고 밝힌다) · limit{label **8**, value} · cells?(10~100 의 열 칸 단위, 기본 50) · stack?(한 판에 쌓기) · items[{label **8**, sub 12?, value}] · note 90 |
 | `dive` | 깊이 내려가기 — 음식 6~24개를 **값만큼 깊은 곳**에 놓고 보는 사람이 스크롤해 내려간다. 그림체 `sea` 에서만(영상이 아니다) | title · basis 24(무엇을 놓았는지) · each 6(세는 말 — '한 그릇') · limit{label **8**, value} · items[{id, label **10**, sub 10?, creature, value}] · zones?[{before(id), label 12, text 40?}] 4개까지 · swaps?[{from, to}] 4개까지 · my?(통계 영양소) · census?(`"eatout"`) · note 90 |
 | `swap` | 바꿔 보기 — 레시피 재료 가운데 **집에 없을 수 있는 것**을 대신 넣을 것으로 바꿔 한 그릇 값(열량·단백질·나트륨)을 본다. 그림체 `fridge` 에서만(영상이 아니다), 레시피가 있어야 한다 | title · basis 24 · shelves[{shelf(`top` `middle` `drawer` `door`), items[{ingredient(레시피 재료의 식품 id), label **8**?, item?}]}] 6칸까지 · slots[{ingredient, missing 12('달걀이 없으면'), options[{food, grams, label **8**, sub 8?('1큰술'), item?}] 1~3}] 5칸까지 · courses?[{name 12, say 30?, picks{재료: 대신 넣을 식품}}] 5개까지 · note 90 |
+| `balance` | 단백질 저울. 달걀 한 알만큼의 단백질을 담고 두 음식의 열량을 비교한다. `scale` 전용 | title 32 · basis 48 · reference · options 2~10개 · note 90 |
 | `list` | 방법·원인 목록 2~6개 | title · items[{title 22, text 70}] · note |
 | `ingredients` | 재료(레시피에서) | title |
 | `step` | 만드는 법 한 단계(레시피에서) | step(1부터) |
@@ -331,13 +332,14 @@ npm run poster -- out/<slug>.json --browser-executable=<크롬 헤드리스 경�
 
 ### 그림체(look)
 
-그림체는 일곱이다 — 다섯은 영상이고 바다(`sea`)와 냉장고(`fridge`)는 영상이 아닌 화면이다(바다는 스크롤해 내려가고, 냉장고는 재료를
-눌러 바꾼다). 글로 보기·목록·레시피 화면은 어느 쪽이든 같다. **편이 이어질 때 그림체와 뼈대(견주기·쌓기·나누기·세기·내려가기·바꾸기·레시피)가
+그림체는 여덟이다. 다섯은 영상이고 바다(`sea`)·냉장고(`fridge`)·저울(`scale`)은 직접 움직여 보는 화면이다.
+글로 보기·목록·레시피 화면은 어느 쪽이든 같다. **편이 이어질 때 그림체와 뼈대(견주기·쌓기·나누기·세기·내려가기·바꾸기·무게 맞추기·레시피)가
 직전 편과 겹치지 않게 고른다** — 같은 모습이 이어지면 다 같은 편으로 보인다.
 
 | look | 그림 | 그리는 장면 |
 |---|---|---|
-| `paper`(기본) | 종이 오리기 — 찢긴 색종이·테이프·소품 그림, 주제색 무대 | 따라가기(`journey`)·한 상(`spread`)·칸 채우기(`board`)·깊이 내려가기(`dive`)를 뺀 9종 |
+| `paper`(기본) | 종이 오리기 — 찢긴 색종이·테이프·소품 그림, 주제색 무대 | `cover` `stat` `bars` `lineup` `list` `ingredients` `step` `nutrition` `outro` |
+| `scale` | 단백질 저울 — 분량을 움직여 균형을 맞춘 뒤 열량으로 바꿔 본다 | `cover` `balance` `stat` `list` `outro` |
 | `sea` | 바다 — 수면에서 바닥까지 이어진 물(빛줄기·물무늬·어두워지는 깊이)에 음식이 바다 생물로 산다. **영상이 아니다**: 보는 사람이 스크롤해 내려간다 | `cover` `dive` `list` `outro` |
 | `fridge` | 냉장고 — 문 열린 냉장고(유리 선반·채소칸·문칸의 양념병)에 레시피 재료가 놓이고, 없는 재료를 누르면 대신 넣을 것을 고른다. **영상이 아니다**: 장면을 차례로 내려 읽는 화면에 냉장고가 놓인다 | `cover` `stat` `bars` `lineup` `swap` `list` `ingredients` `step` `nutrition` `outro` |
 | `pixel` | 도트 블록 — 짙은 남보라 모눈 바탕, 계단 모양 테두리의 글 상자, 네모 블록이 떨어져 판의 칸을 채운다. 둥근 모서리 없이 앱 글꼴 하나 | `cover` `stat` `board` `list` `outro` |
@@ -451,6 +453,21 @@ npm run poster -- out/<slug>.json --browser-executable=<크롬 헤드리스 경�
   눈으로는 `cd tools/meal-motion && npx remotion render src/index.ts Variants out/frames-variants --sequence --every-nth-frame=6
   --image-format=jpeg --scale=0.5` → `npm run sheet -- out/frames-variants out/variants.png --cols=4 --every=4`.
 - 틀에 새 고정 문구를 넣으면 `motion/fonts.ts` 의 글자 묶음에도 넣는다(웹·MP4 가 그 글자의 글꼴 조각을 미리 받는다).
+
+### 단백질 저울 쓰기
+
+[단백질 저울 원고](../apps/friendly/content/meal-stories/protein-balance/story.json)를 참고한다.
+단백질 채우기 주제에 레시피 없이 `balance`를 한 장 둔다. 기준(`reference`)은 껍데기를 뺀 삶은 달걀 한 알이고,
+분량(`grams`)만 쓴다. `options`의 첫째가 열량 비교 때 왼쪽 음식이 되고, 둘째는 첫째와 같은 무게로 올려 볼 음식이다.
+
+- 각 음식에 `food`(재료 id), `short`(짧은 이름), `icon`(그림), `dishType`(기록 분류), `servingG`(기록 기준 20·50·100g)를 적는다.
+  `grams`와 `servingG`는 서로 다를 수 있다. 마시는 것도 100g당 자료를 쓴다. ml와 g을 섞지 않는다.
+- 서버가 단백질 양이 가장 가까운 정수 g과 그 주변의 허용 범위를 계산한다. 판정은 반올림 전 값으로 한다.
+  영양값이 없거나 균형점이 1~300g 밖이면 점검 오류다. 표시는 1g마다 단백질 소수 한 자리, 열량 정수다.
+- 그림을 늘릴 때는 `MealStoryScaleIcon`과 `motion/scale/ScaleArt.tsx`를 함께 바꾼다. 목록 표지는 같은 도안을 쓴다.
+  글로 보기에서는 분량·단백질·열량을 표로, 영상 도구에서는 맞춘 분량의 열량을 줄 세워 보여 준다.
+- 기록 시 실제 먹은 g은 새 기록에만 넘긴다. 음식 등록 요청에는 원고의 id만 보낸다. 같은 음식을 다른 양으로 먹어도
+  카탈로그에는 같은 행을 쓴다. 옛 앱에서는 일반 기록 입구만 보인다.
 
 ## 말투
 

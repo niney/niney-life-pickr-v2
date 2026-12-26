@@ -19,6 +19,7 @@ import { LIMIT_DEPTH, posterFoods } from '../../../apps/web/src/routes/meal-stor
 import { createWater, waterColor } from '../../../apps/web/src/routes/meal-story/motion/sea/seaWater';
 import { TABLE, settingKinds } from '../../../apps/web/src/routes/meal-story/motion/table/tableLayout';
 import { TableSetting } from '../../../apps/web/src/routes/meal-story/motion/table/TableSetting';
+import { ScaleArt } from '../../../apps/web/src/routes/meal-story/motion/scale/ScaleArt';
 import { coverIcons } from '../../../apps/web/src/routes/meal-story/motion/storyProps';
 import type { StoryVideoProps } from '../../../apps/web/src/routes/meal-story/motion/StoryVideo';
 import { FONT, HAND, formatAmount } from '../../../apps/web/src/routes/meal-story/motion/theme';
@@ -473,6 +474,21 @@ export const Poster = ({ story }: StoryVideoProps) => {
   const cover = story.scenes.find((s) => s.type === 'cover');
   const kicker = cover?.type === 'cover' ? cover.kicker : story.title;
   const title = cover?.type === 'cover' ? cover.title : story.title;
+  if (story.look === 'scale') {
+    const scene = story.scenes.find((s) => s.type === 'balance');
+    if (scene?.reference && scene.options[0]) return (
+      <AbsoluteFill style={{ background: 'linear-gradient(#fcf6e6 91%, #ecdab2 91%)', color: '#173e32', fontFamily: FONT, alignItems: 'center' }}>
+        <div style={{ display: 'flex', width: '100%' }}>
+          {Array.from({ length: 19 }, (_, i) => <div key={i} style={{ flex: 1, height: 50, borderRadius: '0 0 40px 40px', background: i % 2 ? '#ffedbd' : '#247658', boxShadow: '0 6px #9f512521' }} />)}
+        </div>
+        <div style={{ marginTop: 24, color: '#ad4723', fontSize: 42, fontWeight: 800 }}>{kicker}</div>
+        <div style={{ fontSize: 112, fontWeight: 900, letterSpacing: '-0.05em', lineHeight: 1.1 }}>{title}</div>
+        <div style={{ width: 880 }}>
+          <ScaleArt left={{ food: scene.reference, grams: scene.reference.matchG }} right={{ food: scene.options[0], grams: scene.options[0].matchG }} angle={0} balanced />
+        </div>
+      </AbsoluteFill>
+    );
+  }
   if (story.look === 'chalk') return <ChalkPoster kicker={kicker} title={title} topic={story.topic?.nutrient ?? null} />;
   if (story.look === 'route') return <RoutePoster story={story} kicker={kicker} title={title} />;
   if (story.look === 'table') return <TablePoster story={story} kicker={kicker} title={title} />;

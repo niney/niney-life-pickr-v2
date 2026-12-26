@@ -51,6 +51,7 @@ export const MEAL_STORY_LOOK_SCENES: Readonly<Record<MealStoryLookType, readonly
   // 바다 — 영상이 아니라 스크롤해 내려가는 화면(웹 MealStorySea). 표지는 수면, 목록·마무리는 바닥에 놓이고 깊이 내려가기(dive)는
   // 이 그림체만 그린다. 큰 숫자 장면이 없다: 기준은 바다의 선, 내 평균은 잠수함이다.
   sea: ['cover', 'dive', 'list', 'outro'],
+  scale: ['cover', 'balance', 'stat', 'list', 'outro'],
   // 냉장고 — 이것도 영상이 아니라 장면을 차례로 내려 읽는 화면(웹 MealStoryFridge). 바꿔 보기(swap)는 이 그림체만 그리고, 레시피
   // 편이라 견주기·레시피 장면도 같은 화면에 놓인다(따라가기·한 상·칸 채우기·깊이 내려가기는 그 그림체의 것이라 못 쓴다).
   fridge: ['cover', 'stat', 'bars', 'lineup', 'swap', 'list', 'ingredients', 'step', 'nutrition', 'outro'],
@@ -85,6 +86,9 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   // 냉장고의 그림 표지는 바꿔 보기의 앞 세 자리를 '레시피 재료 ⇄ 대신 넣을 첫째 것' 자석으로 그린다(웹 fridgeLayout 의 posterSwaps 와 같게).
   const swap = story.scenes.find((s) => s.type === 'swap');
   if (swap?.type === 'swap') drawn.push(swap.slots.slice(0, 3).map((s) => s.options.slice(0, 2).map((o) => [o.item, o.label])));
+  const balance = story.scenes.find((s) => s.type === 'balance');
+  // 표지의 접시 두 개는 음식 그림과 균형점의 g에 따라 담긴 양이 달라진다.
+  if (balance?.type === 'balance') drawn.push([balance.reference, balance.options[0]].map((f) => [f?.icon, f?.matchG]));
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 

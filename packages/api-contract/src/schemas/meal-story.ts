@@ -196,6 +196,24 @@ export type MealStorySwapTotalsType = z.infer<typeof MealStorySwapTotals>;
 export const MealStoryStatus = z.enum(['draft', 'published']);
 export type MealStoryStatusType = z.infer<typeof MealStoryStatus>;
 
+/** 양팔저울. 음식 그림은 웹과 그림 표지가 같이 쓴다. 눈금의 인덱스는 담은 음식의 g이다. */
+export const MealStoryScaleIcon = z.enum(['egg', 'chicken', 'peanut', 'chickpea', 'tofu', 'salmon', 'beef', 'milk']);
+export type MealStoryScaleIconType = z.infer<typeof MealStoryScaleIcon>;
+export const MealStoryScaleFood = z.object({
+  id: z.string(),
+  label: z.string(),
+  short: z.string(),
+  icon: MealStoryScaleIcon,
+  source: z.string(),
+  detail: z.string().nullable(),
+  servingG: z.number().int().positive(),
+  matchG: z.number().int().positive(),
+  // 반올림 전 단백질 양으로 맞춘 범위와 표시할 [단백질 g, 열량 kcal]. 0g은 빈 접시다.
+  near: z.tuple([z.number().int(), z.number().int()]),
+  values: z.array(z.tuple([z.number(), z.number()])),
+});
+export type MealStoryScaleFoodType = z.infer<typeof MealStoryScaleFood>;
+
 /**
  * 스토리 주제 — 영양 탭 영양소 + 열량(kcal, 2026-11-12 면 편). 열량은 '많음'·'부족' 판정이 없어(영양 탭에 줄이 없고 통계의
  * 열량 줄도 판정을 주지 않는다) 내 기록에 맞춰 잇지 않는다 — 목록, 홈의 가장 새 이야기, 기록 상세의 레시피 링크로 들어온다.
@@ -268,6 +286,14 @@ export type MealStoryActionType = z.infer<typeof MealStoryAction>;
 const ImageUrl = z.string().nullable();
 
 export const MealStoryScene = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('balance'),
+    title: z.string(),
+    basis: z.string(),
+    note: z.string(),
+    reference: MealStoryScaleFood.nullable(),
+    options: z.array(MealStoryScaleFood),
+  }),
   z.object({
     type: z.literal('cover'),
     kicker: z.string(),
@@ -552,8 +578,9 @@ export const MealStorySourceRef = z.object({
  * table 만, 칸 채우기(board)는 pixel 만, 깊이 내려가기(dive)는 sea 만 그린다.
  * fridge = 냉장고(2026-12-25) — 이것도 영상이 아니다: 장면을 차례로 내려 읽는 화면에 문 열린 냉장고가 놓이고, 없는 재료를 누르면
  * 대신 넣을 것으로 바꿔 한 그릇 값을 본다. 바꿔 보기(swap)는 fridge 만 그리고, 레시피 장면도 그린다.
+ * scale = 단백질 저울. 분량을 움직여 단백질을 맞춘 다음 열량으로 바꾸는 장면(balance)을 그린다.
  */
-export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel', 'sea', 'fridge']);
+export const MealStoryLook = z.enum(['paper', 'chalk', 'route', 'table', 'pixel', 'sea', 'fridge', 'scale']);
 export type MealStoryLookType = z.infer<typeof MealStoryLook>;
 
 export const MealStory = z.object({
@@ -621,10 +648,13 @@ export const MealStoryImageParams = z.object({
 
 /**
  * [이 레시피로 기록]의 몸 — 바꿔 보기에서 고른 조합(swap 장면의 combos 키 '0201')이면 그 조합의 값으로 음식을 맞춘다.
- * 없거나 '000…' 이면 레시피 그대로.
+ * 없거나 '000…' 이면 레시피 그대로. 저울은 balance에 원고에서 정한 음식 id만 받는다.
  */
 export const MealStoryFoodBody = z
-  .object({ swap: z.string().regex(/^\d{1,8}$/).optional() })
+  .union([
+    z.object({ swap: z.string().regex(/^\d{1,8}$/).optional() }).strict(),
+    z.object({ balance: z.string().max(40).regex(MEAL_STORY_SLUG_PATTERN) }).strict(),
+  ])
   .nullable()
   .optional();
 export type MealStoryFoodBodyType = z.infer<typeof MealStoryFoodBody>;
@@ -634,5 +664,7 @@ export const MealStoryFoodResult = z.object({
   foodId: z.string(),
   name: z.string(),
   dishType: FoodDishType,
+  /** 저울 음식의 1인분 무게. 사용자가 먹은 양은 카탈로그에 남기지 않는다. */
+  servingG: z.number().positive().optional(),
 });
 export type MealStoryFoodResultType = z.infer<typeof MealStoryFoodResult>;

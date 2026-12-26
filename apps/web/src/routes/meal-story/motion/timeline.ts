@@ -200,6 +200,15 @@ export const swapLineup = (scene: Extract<MealStorySceneType, { type: 'swap' }>)
   };
 };
 
+/** 영상 도구는 맞춘 분량의 열량을 나란히 보인다. */
+export const balanceLineup = (scene: Extract<MealStorySceneType, { type: 'balance' }>): Extract<MealStorySceneType, { type: 'lineup' }> => ({
+  type: 'lineup', title: scene.title, basis: scene.basis, note: null,
+  rows: scene.options.slice(0, 7).map((food) => ({
+    label: food.short, sub: `${food.matchG}g`, icon: null, highlight: false,
+    figure: { value: food.values[food.matchG]![1], unit: 'kcal', basis: null, detail: null, sources: [food.source], my: null, equivalent: null },
+  })),
+});
+
 /** 장면 길이(실제 프레임, 30fps). */
 export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): number => {
   switch (scene.type) {
@@ -245,6 +254,10 @@ export const chapterFrames = (story: StoryShape, scene: MealStorySceneType): num
     case 'dive': {
       // 깊이 내려가기는 영상이 아니다(스크롤해 내려가는 화면) — 혹시 영상으로 그리게 되면 줄 세우기로 대신한다(StoryVideo).
       const t = lineupTiming(diveLineup(scene).rows.length);
+      return chapterLength(t.end, t.noteAt + 18, readFrames(scene.basis));
+    }
+    case 'balance': {
+      const t = lineupTiming(balanceLineup(scene).rows.length);
       return chapterLength(t.end, t.noteAt + 18, readFrames(scene.basis));
     }
     case 'swap': {

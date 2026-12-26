@@ -4,6 +4,7 @@ import type {
   MealStoryListItemType,
   MealStoryNutrientType,
   MealStoryNutritionRowType,
+  MealStoryScaleFoodType,
   MealStorySceneType,
   MealStoryType,
 } from '@repo/api-contract';
@@ -39,6 +40,8 @@ export interface ResolvedMealStory {
    * 맞출 때 쓴다. 화면에는 열량·단백질·나트륨만 간다(swap 장면의 combos). 바꿔 보기가 없으면 빈 것.
    */
   swapNutrition: Record<string, { name: string; rows: MealStoryNutritionRowType[]; foods: string[] }>;
+  /** 저울 음식의 기록용 원본. 화면에는 비교할 눈금만 보낸다. */
+  balancePer100?: Map<string, MealStoryPer100Type>;
 }
 
 /** 바꿔 보기 조합의 수 상한 — 칸마다 고를 수의 곱. 화면이 조합마다의 값을 한꺼번에 받는다. */
@@ -447,6 +450,51 @@ export const resolveMealStory = (
     return [sub, amount].filter((x): x is string => !!x).join(' · ') || null;
   };
 
+  const balancePer100 = new Map<string, MealStoryPer100Type>();
+  const balanceScene = (s: Extract<MealStoryScriptSceneType, { type: 'balance' }>, where: string): MealStorySceneType => {
+    const seen = new Set<string>();
+    const protein = foods.get(s.reference.food)?.per100.proteinG;
+    const target = protein ? protein * s.reference.grams : 0; // 100으로 나누기 전 값끼리 견준다.
+    const resolveScaleItem = (item: typeof s.options[number]): MealStoryScaleFoodType | null => {
+      const id = item.food;
+      const f = foods.get(id);
+      if (seen.has(id)) {
+        issues.push(`${where}: 저울에 '${id}'가 두 번 있다`);
+        return null;
+      }
+      seen.add(id);
+      const p = f?.per100.proteinG;
+      const kcal = f?.per100.kcal;
+      if (!f || f.ml || !p || kcal == null) {
+        issues.push(`${where}: 저울 음식 '${id}'의 100g당 단백질과 열량을 확인한다`);
+        return null;
+      }
+      if (!target) return null;
+      const matchG = Math.round(target / p);
+      if (matchG < 1 || matchG > 300) {
+        issues.push(`${where}: '${id}'의 균형점이 1~300g 밖이다`);
+        return null;
+      }
+      usedSources.add(f.source);
+      balancePer100.set(id, f.per100);
+      // 가장 가까운 1g과 그 양의 앞뒤 2%까지. 표시값이 아닌 원래 단백질로 판정한다.
+      const low = Math.min(matchG, Math.ceil((target * 0.98) / p));
+      const high = Math.max(matchG, Math.floor(target / (p * 0.98)));
+      const max = Math.min(400, Math.max(100, Math.ceil(matchG / 50) * 75));
+      // 기록과 같은 순서로 1인분 값 × 인분 수를 반올림한다. 경곗값에서 표시가 다르지 않게 한다.
+      const at = (v: number, g: number, digits: number) =>
+        Number((((v * item.servingG) / 100) * (g / item.servingG)).toFixed(digits));
+      const values = Array.from({ length: max + 1 }, (_, g): [number, number] => [at(p, g, 1), at(kcal, g, 0)]);
+      const detail = f.group
+        ? `${f.label} · 제품 ${f.group.count.toLocaleString('ko-KR')}개의 ${f.group.pick ? (f.group.pick === 'low' ? '낮은 쪽 값' : '높은 쪽 값') : '중앙값'}`
+        : null;
+      return { id, label: f.label, short: item.short, icon: item.icon, servingG: item.servingG, source: f.source, detail, matchG, near: [low, high], values };
+    };
+    const reference = resolveScaleItem(s.reference);
+    const options = s.options.map(resolveScaleItem).filter((v): v is MealStoryScaleFoodType => v !== null);
+    return { type: 'balance', title: s.title, basis: s.basis, note: s.note, reference, options };
+  };
+
   const scene = (s: MealStoryScriptSceneType, i: number): MealStorySceneType => {
     const where = `장면 ${i + 1}(${s.type})`;
     switch (s.type) {
@@ -721,6 +769,8 @@ export const resolveMealStory = (
       }
       case 'swap':
         return swapScene(s, where);
+      case 'balance':
+        return balanceScene(s, where);
       case 'list':
         return {
           type: 'list',
@@ -818,5 +868,5 @@ export const resolveMealStory = (
     recipeFoodId: null,
     swapFoodIds: [],
   };
-  return { story, listItem, issues: [...new Set(issues)], swapNutrition };
+  return { story, listItem, issues: [...new Set(issues)], swapNutrition, balancePer100 };
 };

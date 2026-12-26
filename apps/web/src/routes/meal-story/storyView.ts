@@ -8,6 +8,7 @@ import type { MealStoryType } from '@repo/api-contract';
 export const loadMotion = () => import('./MealStoryMotion');
 export const loadSea = () => import('./MealStorySea');
 export const loadFridge = () => import('./MealStoryFridge');
+export const loadScale = () => import('./MealStoryScale');
 
 /** 스크롤해 내려가 보는 이야기인가 — 영상 재생기가 아니라 바다 화면으로 띄운다. */
 export const isSea = (story: Pick<MealStoryType, 'look' | 'scenes'>): boolean =>
@@ -16,19 +17,22 @@ export const isSea = (story: Pick<MealStoryType, 'look' | 'scenes'>): boolean =>
 export const isFridge = (story: Pick<MealStoryType, 'look' | 'scenes'>): boolean =>
   story.look === 'fridge' && story.scenes.some((s) => s.type === 'swap');
 
-export type StoryView = 'motion' | 'sea' | 'fridge';
+export const isScale = (story: Pick<MealStoryType, 'look' | 'scenes'>): boolean =>
+  story.look === 'scale' && story.scenes.some((s) => s.type === 'balance');
+
+const players = { motion: loadMotion, sea: loadSea, fridge: loadFridge, scale: loadScale };
+export type StoryView = keyof typeof players;
 
 /** 이야기 응답(장면까지)으로 정한 화면. */
 export const storyViewOf = (story: Pick<MealStoryType, 'look' | 'scenes'>): StoryView =>
-  isSea(story) ? 'sea' : isFridge(story) ? 'fridge' : 'motion';
+  isSea(story) ? 'sea' : isFridge(story) ? 'fridge' : isScale(story) ? 'scale' : 'motion';
 
 /** 목록에서 아는 그림체만으로 짐작한 화면 — 장면은 이야기 응답에만 있다. */
 export const storyViewOfLook = (look: MealStoryType['look']): StoryView =>
-  look === 'sea' ? 'sea' : look === 'fridge' ? 'fridge' : 'motion';
+  look === 'sea' || look === 'fridge' || look === 'scale' ? look : 'motion';
 
 /** 그 화면의 코드를 받는다(같은 import 는 한 번만 받는다). */
-export const loadStoryView = (view: StoryView) =>
-  view === 'sea' ? loadSea() : view === 'fridge' ? loadFridge() : loadMotion();
+export const loadStoryView = (view: StoryView) => players[view]();
 
 // 영상 재생기(@remotion/player)는 ResizeObserver 로 크기를 잰다 — 없는 환경(테스트 jsdom·아주 낡은 브라우저)은 글로 본다.
 export const canPlayMotion = (): boolean => typeof window !== 'undefined' && typeof window.ResizeObserver === 'function';

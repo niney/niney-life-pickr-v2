@@ -51,6 +51,11 @@ describe('embedBridge', () => {
 
   it('건강식단 이야기의 메시지 — 화면 준비·닫기·로그인·통계·기록', () => {
     const parse = (msg: unknown) => parseLpEmbedMessage(JSON.stringify(msg));
+    const weigh = { slug: 'protein-balance', grams: 24, food: { foodId: 'p', name: '볶은 땅콩 20g', dishType: 'other', servingG: 20 } };
+    expect(parse({ type: 'meal-record', story: weigh })).toEqual({ type: 'meal-record', story: weigh });
+    for (const grams of [undefined, '24', 0, 2, 4.5, 201]) {
+      expect(parse({ type: 'meal-record', story: { ...weigh, grams } })).toBeNull();
+    }
     for (const type of ['ready', 'close', 'login', 'meal-stats']) expect(parse({ type, extra: 1 })).toEqual({ type });
     // 바탕색은 #rrggbb 만 — RN 이 못 읽는 색(oklch 등)이나 엉뚱한 글자는 버리고 준비됐다는 것만 받는다.
     expect(parse({ type: 'ready', color: '#0b2C47' })).toEqual({ type: 'ready', color: '#0b2C47' });

@@ -101,6 +101,12 @@ const textFields = (s: LoadedMealStory): TextField[] => {
           add(`항목 ${k + 1} 옆 글`, it.sub, true);
         });
         break;
+      case 'balance':
+        add('제목', sc.title);
+        add('잣대', sc.basis, true);
+        add('덧말', sc.note);
+        [sc.reference, ...sc.options].forEach((it) => add('음식', it.short));
+        break;
       case 'dive':
         add('제목', sc.title);
         add('잣대', sc.basis);
@@ -318,6 +324,20 @@ export const checkMealStory = (
   const dives = scenes.filter((sc) => sc.type === 'dive').length;
   if (dives > 1) errors.push(`깊이 내려가기(dive)가 ${dives}장면 — 한 편에 하나만 둔다(바다 화면에는 첫째만 나온다)`);
   const swaps = scenes.filter((sc) => sc.type === 'swap').length;
+  if (look === 'scale') {
+    if (scenes.filter((sc) => sc.type === 'balance').length !== 1) errors.push('단백질 저울에는 balance 장면을 하나 둔다');
+    if (s.script.topic?.nutrient !== 'protein' || s.script.topic.direction !== 'increase' || s.script.recipe) {
+      errors.push('저울은 레시피 없는 단백질 채우기 주제에 쓴다');
+    }
+    for (const sc of s.story.scenes) {
+      if (sc.type !== 'balance') continue;
+      for (const food of [sc.reference, ...sc.options]) {
+        if (!food) continue;
+        const [p, kcal] = food.values[food.matchG]!;
+        review.push(`저울 ${food.label} ${food.matchG}g — 단백질 ${p}g · ${kcal}kcal · 기록 1인분 ${food.servingG}g`);
+      }
+    }
+  }
   if (swaps > 1) errors.push(`바꿔 보기(swap)가 ${swaps}장면 — 한 편에 하나만 둔다(냉장고는 하나다)`);
   if (look === 'fridge' && swaps === 0) errors.push("그림체 'fridge' 에는 바꿔 보기(swap) 장면이 있어야 한다 — 없으면 냉장고 화면이 뜨지 않는다");
   if (swaps > 0 && !s.script.recipe) errors.push('바꿔 보기(swap)는 레시피 재료를 바꾼다 — 레시피가 있어야 한다');

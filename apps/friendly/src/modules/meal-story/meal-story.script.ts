@@ -13,6 +13,7 @@ import {
   MealStoryIcon,
   MealStoryLook,
   MealStoryNutrient,
+  MealStoryScaleIcon,
   MealStoryStatus,
   MealStoryTopic,
 } from '@repo/api-contract';
@@ -66,7 +67,23 @@ export type MealStoryValueRefType = z.infer<typeof MealStoryValueRef>;
 
 const Figure = z.object({ label: text(24), value: MealStoryValueRef }).strict();
 
+const ScaleItem = z.object({
+  food: Id,
+  short: text(8),
+  icon: MealStoryScaleIcon,
+  servingG: z.union([z.literal(20), z.literal(50), z.literal(100)]),
+  dishType: FoodDishType,
+}).strict();
+
 export const MealStoryScriptScene = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('balance'),
+    title: text(32),
+    basis: text(48),
+    note: text(90),
+    reference: ScaleItem.extend({ grams: z.number().int().min(1).max(100) }),
+    options: z.array(ScaleItem).min(2).max(10),
+  }).strict(),
   z
     .object({
       type: z.literal('cover'),

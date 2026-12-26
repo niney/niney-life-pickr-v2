@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -248,6 +248,45 @@ describe('meal story routes (픽스처 폴더 · 격리 DB)', () => {
       expect(list.items.find((sc) => sc.slug === 'pub-story')?.swapFoodIds).toEqual([]);
     } finally {
       rmSync(join(dir, slug), { recursive: true, force: true });
+    }
+  });
+
+  it('단백질 저울 — 초안 권한, 반올림 전 균형, 열량 반전, 먹은 양으로 기록', async () => {
+    const slug = 'protein-balance';
+    const folder = join(dir, slug);
+    cpSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../content/meal-stories', slug), folder, { recursive: true });
+    const file = join(folder, 'story.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), status: 'draft' }));
+    const url = `${LIST}/${slug}`;
+    const post = (payload: object, headers = admin) => app.inject({ method: 'POST', url: url + '/food', headers, payload });
+    try {
+      expect((await app.inject({ method: 'GET', url })).statusCode).toBe(404);
+      expect((await post({ balance: 'peanut' }, user)).statusCode).toBe(404);
+      expect((await post({ balance: 'missing' })).statusCode).toBe(404);
+      expect((await post({ balance: 'egg', swap: '0' })).statusCode).toBe(400);
+      const detail = (await app.inject({ method: 'GET', url, headers: admin })).json<MealStoryType>();
+      const scene = detail.scenes.find((sc) => sc.type === 'balance');
+      expect(scene?.reference?.values[50]).toEqual([6.7, 73]);
+      expect(scene?.options.map((f) => f.matchG)).toEqual([24, 24, 73, 84, 27, 36, 218]);
+      expect(scene?.options[0]?.values[24]).toEqual([6.7, 30]);
+      expect(scene?.options[1]?.values[24]).toEqual([6.8, 136]);
+      expect(scene?.options[2]?.near).toEqual([73, 74]);
+      const food = (await post({ balance: 'peanut' })).json<MealStoryFoodResultType>();
+      expect(food).toMatchObject({ servingG: 20, name: '볶은 땅콩 20g' });
+      expect((await post({ balance: 'peanut' })).json()).toEqual(food);
+      const entry = await app.inject({
+        method: 'POST', url: '/api/v1/meals', headers: admin,
+        payload: {
+          eatenDate: '2026-12-26', eatenAt: '2026-12-26T05:00:00.000Z', source: 'manual', slot: 'snack',
+          items: [{ foodId: food.foodId, name: food.name, isMain: false, source: 'catalog', servings: 1.2, portionSource: 'user_serving' }],
+        },
+      });
+      expect(entry.statusCode, entry.body).toBe(201);
+      expect(entry.json().items[0]).toMatchObject({ kcal: 136, proteinG: 6.8, servings: 1.2, foodId: food.foodId });
+      const list = (await app.inject({ method: 'GET', url: LIST, headers: admin })).json<MealStoryListResultType>();
+      expect(list.items.find((s) => s.slug === slug)).toMatchObject({ recipeFoodId: null, swapFoodIds: [] });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 

@@ -48,4 +48,5 @@ export const mealStoryKicker = (story: Pick<MealStoryType, 'scenes' | 'topic'>):
 
 /** 목록 카드에 적는 보는 방식 — 바다·냉장고는 장면을 넘기는 이야기가 아니라 장면 수가 뜻이 없다. */
 export const mealStoryKindLabel = (story: Pick<MealStoryListItemType, 'look' | 'sceneCount'>): string =>
-  story.look === 'sea' ? '내려가 보는 이야기' : story.look === 'fridge' ? '재료를 바꿔 보는 이야기' : `${story.sceneCount}장면`;
+  story.look === 'sea' ? '내려가 보는 이야기' : story.look === 'fridge' ? '재료를 바꿔 보는 이야기' :
+    story.look === 'scale' ? '저울에 달아 보는 이야기' : `${story.sceneCount}장면`;

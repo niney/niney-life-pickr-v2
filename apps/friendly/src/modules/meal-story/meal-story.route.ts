@@ -14,7 +14,7 @@ import {
 import { RATE } from '../../plugins/rate-limit.js';
 import { OPTIONAL_BEARER } from '../../plugins/swagger.js';
 import { mealStoryStore } from './meal-story.instance.js';
-import { MealStoryFoodError, ensureMealStoryFood, mealStoryFoodIds } from './meal-story.service.js';
+import { MealStoryFoodError, ensureBalanceFood, ensureMealStoryFood, mealStoryFoodIds } from './meal-story.service.js';
 
 // 건강식단 스토리 — 누구나 보는 손수 만든 콘텐츠. 원고는 서버 파일(content/meal-stories)이라 쓰기 API 는 없고,
 // [이 레시피로 기록]만 로그인해 레시피를 카탈로그 음식으로 맞춘다. 초안은 관리자에게만 보인다.
@@ -100,11 +100,11 @@ const mealStoryRoutes: FastifyPluginAsync = async (app) => {
     onRequest: [app.authenticate],
     schema: {
       tags: ['meal-story'],
-      summary: '이 레시피로 기록 — 스토리 레시피를 카탈로그 음식으로 맞추고 그 id 를 준다',
+      summary: '건강식단 기록 — 스토리의 레시피나 저울 음식을 카탈로그에 맞추고 그 id를 준다',
       description:
         '처음 부르면 음식(source manual)을 만들고, 원고 숫자가 바뀌었으면 고친다. 새 기록 화면이 이 foodId 로 항목을 ' +
-        '채워 스토리와 같은 1인분 영양이 기록된다. 레시피가 없는 스토리는 404. 바꿔 보기에서 재료를 바꿨으면 몸의 swap 에 ' +
-        '조합(swap 장면의 combos 키)을 주면 그 조합의 값·이름으로 따로 맞춘다 — 없는 조합은 404.',
+        '채운다. 레시피 조합은 swap에 combos 키를, 단백질 저울은 balance에 음식 id를 준다. 저울은 1인분 무게(servingG)도 반환한다. ' +
+        '해당 레시피나 저울 음식이 없으면 404.',
       security: [{ bearerAuth: [] }],
       params: MealStorySlugParams,
       body: MealStoryFoodBody,
@@ -114,11 +114,12 @@ const mealStoryRoutes: FastifyPluginAsync = async (app) => {
       const loaded = await store.get(req.params.slug, { includeDrafts: req.user.role === 'ADMIN' });
       if (!loaded) throw app.httpErrors.notFound('스토리를 찾을 수 없습니다');
       try {
+        if (req.body && 'balance' in req.body) return await ensureBalanceFood(app.prisma, loaded, req.body.balance);
         return await ensureMealStoryFood(app.prisma, loaded, req.body?.swap);
       } catch (e) {
         if (!(e instanceof MealStoryFoodError)) throw e;
-        if (e.code === 'no_recipe' || e.code === 'no_swap') throw app.httpErrors.notFound(e.message);
-        throw app.httpErrors.conflict(e.message);
+        if (e.code === 'name_taken') throw app.httpErrors.conflict(e.message);
+        throw app.httpErrors.notFound(e.message);
       }
     },
   });

@@ -16,6 +16,8 @@ export interface LpEmbedInit {
   guestKey: string | null;
   // 앱 화면 모드 — 웹 테마를 맞출 때 쓴다(없으면 웹 기본).
   theme?: 'light' | 'dark';
+  // 저울에서 확인한 g을 새 기록의 인분 수로 바꿀 수 있는 앱이다.
+  mealStoryGrams?: boolean;
 }
 
 export type LpEmbedMessage =
@@ -41,6 +43,7 @@ export type LpEmbedMessage =
 export interface LpEmbedStoryFood {
   slug: string;
   swap?: string;
+  grams?: number;
   food: MealStoryFoodResultType;
 }
 
@@ -77,10 +80,15 @@ export const buildLpEmbedInjection = (init: LpEmbedInit): string =>
 // 음식 종류(dishType) 값까지는 보지 않는다 — 받는 입력 화면이 계약(FrequentMealItem)으로 다시 검사한다.
 const parseStoryFood = (raw: unknown): LpEmbedStoryFood | null => {
   if (!raw || typeof raw !== 'object') return null;
-  const { slug, swap, food } = raw as Record<string, unknown>;
+  const { slug, swap, food, grams } = raw as Record<string, unknown>;
   if (typeof slug !== 'string' || !food || typeof food !== 'object') return null;
-  const { foodId, name, dishType } = food as Record<string, unknown>;
+  const { foodId, name, dishType, servingG } = food as Record<string, unknown>;
   if (typeof foodId !== 'string' || typeof name !== 'string' || typeof dishType !== 'string') return null;
+  if (grams !== undefined || servingG !== undefined) {
+    if (swap !== undefined || typeof grams !== 'number' || !Number.isInteger(grams) || typeof servingG !== 'number' ||
+      ![20, 50, 100].includes(servingG) || grams < servingG / 4 || grams > servingG * 10) return null;
+    return { slug, grams, food: { foodId, name, dishType: dishType as MealStoryFoodResultType['dishType'], servingG } };
+  }
   return {
     slug,
     ...(typeof swap === 'string' ? { swap } : {}),

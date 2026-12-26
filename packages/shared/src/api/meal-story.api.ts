@@ -1,5 +1,6 @@
 import {
   Routes,
+  type MealStoryFoodBodyType,
   type MealStoryFoodResultType,
   type MealStoryListResultType,
   type MealStoryType,
@@ -10,13 +11,12 @@ import { apiFetch } from './client.js';
 export const mealStoryApi = {
   list: () => apiFetch<MealStoryListResultType>(Routes.MealStory.list),
   get: (slug: string) => apiFetch<MealStoryType>(Routes.MealStory.detail(encodeURIComponent(slug))),
-  /**
-   * [이 레시피로 기록] — 레시피를 카탈로그 음식으로 맞추고 그 id 를 받는다. swap 은 바꿔 보기에서 고른 조합(재료를 바꿨을 때만) —
-   * 그 조합의 값·이름으로 맞춘다.
-   */
-  food: (slug: string, swap?: string) =>
+  /** 레시피·조합 또는 저울 음식의 카탈로그 id를 받는다. 예전 조합 문자열 호출도 지원한다. */
+  food: (slug: string, selection?: string | MealStoryFoodBodyType) =>
     apiFetch<MealStoryFoodResultType>(
       Routes.MealStory.food(encodeURIComponent(slug)),
-      swap ? { method: 'POST', body: JSON.stringify({ swap }) } : { method: 'POST' },
+      selection
+        ? { method: 'POST', body: JSON.stringify(typeof selection === 'string' ? { swap: selection } : selection) }
+        : { method: 'POST' },
     ),
 };

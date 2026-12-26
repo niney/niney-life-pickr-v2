@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { FrequentMealItemType, MealStoryFoodResultType, MealStoryListResultType } from '@repo/api-contract';
+import type { FrequentMealItemType, MealStoryFoodBodyType, MealStoryFoodResultType, MealStoryListResultType } from '@repo/api-contract';
 import { mealStoryApi } from '../api/meal-story.api.js';
 import { useAuthStore } from '../stores/authStore.js';
 
@@ -43,17 +43,17 @@ export const useMealStory = (slug: string | undefined) => {
 /** 레시피 그대로의 조합('000')인가 — 바꾼 재료가 없다. */
 const isBaseSwap = (swap: string | undefined): boolean => !swap || /^0+$/.test(swap);
 
-/** 레시피를 맞춘 음식을 새 기록에 넣을 항목으로 — 웹의 새 기록 draft 와 앱의 기록 화면(quick)이 같은 모양을 쓴다. */
-export const mealStoryQuickItem = (food: MealStoryFoodResultType): FrequentMealItemType => ({
+/** 웹·앱에서 같은 항목으로 시작한다. 저울 음식은 확인한 g을 고정 분량 기준 인분 수로 변환한다. */
+export const mealStoryQuickItem = (food: MealStoryFoodResultType, grams?: number): FrequentMealItemType => ({
   name: food.name,
   foodId: food.foodId,
   dishType: food.dishType,
   mainIngredient: null,
   cuisine: null,
-  isMain: true,
+  isMain: !food.servingG,
   portion: null,
-  servings: null,
-  portionSource: null,
+  servings: grams && food.servingG ? grams / food.servingG : null,
+  portionSource: grams && food.servingG ? 'user_serving' : null,
   count: 0,
   lastEatenDate: null,
   from: 'default',
@@ -82,18 +82,19 @@ export const rememberMealStoryFood = (
   );
 };
 
-/**
- * [이 레시피로 기록] — 성공하면 부르는 쪽이 새 기록을 이 음식으로 채운다(mealStoryQuickItem). 부를 때 slug 만 주거나
- * { slug, swap }(바꿔 보기에서 고른 조합).
- */
+type StoryFoodSelection = string | ({ slug: string } & NonNullable<MealStoryFoodBodyType>);
+
+/** 저울 재료는 레시피가 아니므로 레시피 링크용 목록 캐시에 넣지 않는다. */
 export const useMealStoryFood = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: string | { slug: string; swap?: string }) => {
+    mutationFn: (input: StoryFoodSelection) => {
+      if (typeof input !== 'string' && 'balance' in input) return mealStoryApi.food(input.slug, { balance: input.balance });
       const { slug, swap } = typeof input === 'string' ? { slug: input, swap: undefined } : input;
       return mealStoryApi.food(slug, isBaseSwap(swap) ? undefined : swap);
     },
     onSuccess: (food, input) => {
+      if (typeof input !== 'string' && 'balance' in input) return;
       rememberMealStoryFood(qc, typeof input === 'string' ? { slug: input } : input, food.foodId);
     },
   });

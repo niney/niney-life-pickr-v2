@@ -9,7 +9,7 @@ import { boardSays, boardScaleText, diveSays, diveSwapText, fractionText, journe
 import { LogMealButton, RecordRecipeButton, ShareStoryButton, StoryStatsLink } from './mealStoryActions';
 import { SWAP_KEYS, SWAP_LABEL, baseKey, keyWith, swapDiff, swapDiffText, swapTone, swapValueText } from './motion/fridge/fridgeLayout';
 
-// 장면 틀 14종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 칸 채우기 · 깊이 내려가기 · 바꿔 보기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
+// 장면 틀 15종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 칸 채우기 · 깊이 내려가기 · 바꿔 보기 · 저울 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
 // 그린다(숫자는 서버 계산). 떠오르는 차례는 --i(.msp-rise), 막대·숫자는 mealStory.css 의 애니메이션.
 
 type Scene<T extends MealStorySceneType['type']> = Extract<MealStorySceneType, { type: T }>;
@@ -691,6 +691,24 @@ export const MealStorySceneView = ({ scene, story }: { scene: MealStorySceneType
       return <Dive scene={scene} />;
     case 'swap':
       return <Swap scene={scene} />;
+    case 'balance':
+      return (
+        <div className="mss">
+          <h2 className="mss-title">{scene.title}</h2>
+          <p className="mss-note">{scene.basis} 기준</p>
+          <table className="my-4 w-full text-left text-sm tabular-nums">
+            <thead><tr><th>음식</th><th>분량</th><th>단백질</th><th>열량</th></tr></thead>
+            <tbody>
+              {[scene.reference, ...scene.options].map((f) => {
+                if (!f) return null;
+                const [protein, kcal] = f.values[f.matchG]!;
+                return <tr key={f.id} className="border-b border-border"><th className="py-2 font-medium">{f.label}</th><td>{f.matchG}g</td><td>{protein}g</td><td>{kcal}kcal</td></tr>;
+              })}
+            </tbody>
+          </table>
+          <p className="mss-note">{scene.note}</p>
+        </div>
+      );
     case 'list':
       return <List scene={scene} />;
     case 'ingredients':

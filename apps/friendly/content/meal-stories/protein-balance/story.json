@@ -1,0 +1,61 @@
+{
+  "slug": "protein-balance",
+  "status": "draft",
+  "title": "단백질 저울",
+  "summary": "달걀 한 알만큼의 단백질을 담아 봐요. 닭가슴살과 땅콩을 바꿔 올려도 저울이 가만히 있다면, 이번엔 열량으로 재 볼까요?",
+  "topic": { "nutrient": "protein", "direction": "increase" },
+  "look": "scale",
+  "publishedAt": "2026-12-27",
+  "reviewedAt": null,
+  "poster": "poster-ee8d8855.jpg",
+  "sources": [],
+  "foods": [
+    { "id": "egg", "label": "삶은 달걀", "ref": { "db": "raw", "code": "R210-003000046-0000" } },
+    { "id": "chicken", "label": "삶은 닭가슴살", "ref": { "db": "raw", "code": "R209-008000546-0000" } },
+    { "id": "peanut", "label": "볶은 땅콩", "ref": { "db": "raw", "code": "R105-007000058-0000" } },
+    { "id": "chickpea", "label": "삶은 병아리콩", "ref": { "db": "raw", "code": "R104-021010083-0000" } },
+    { "id": "tofu", "label": "두부", "group": { "db": "processed-full", "rep": "두부", "all": ["두부"], "none": ["순두부", "연두부", "면", "유부"] } },
+    { "id": "salmon", "label": "구운 연어", "ref": { "db": "raw", "code": "R211-201097450-7014" } },
+    { "id": "beef", "label": "구운 한우 등심", "ref": { "db": "raw", "code": "R209-027038351-0000" } },
+    { "id": "milk", "label": "우유", "ref": { "db": "raw", "code": "R213-009000000-0000" } }
+  ],
+  "scenes": [
+    { "type": "cover", "kicker": "달걀 한 알만큼", "title": "단백질 저울", "subtitle": "달걀 한 알과 단백질 양이 비슷해질 때까지 반대쪽 접시에 음식을 담아 봐요." },
+    {
+      "type": "balance",
+      "title": "달걀 한 알과 맞춰 봐요",
+      "basis": "껍데기를 뺀 삶은 달걀 한 알",
+      "reference": { "food": "egg", "short": "달걀", "icon": "egg", "grams": 50, "servingG": 50, "dishType": "other" },
+      "options": [
+        { "food": "chicken", "short": "닭가슴살", "icon": "chicken", "servingG": 50, "dishType": "other" },
+        { "food": "peanut", "short": "땅콩", "icon": "peanut", "servingG": 20, "dishType": "other" },
+        { "food": "chickpea", "short": "병아리콩", "icon": "chickpea", "servingG": 50, "dishType": "other" },
+        { "food": "tofu", "short": "두부", "icon": "tofu", "servingG": 50, "dishType": "other" },
+        { "food": "salmon", "short": "연어", "icon": "salmon", "servingG": 50, "dishType": "grill" },
+        { "food": "beef", "short": "한우 등심", "icon": "beef", "servingG": 50, "dishType": "grill" },
+        { "food": "milk", "short": "우유", "icon": "milk", "servingG": 100, "dishType": "dairy" }
+      ],
+      "note": "저울이 수평이면 단백질 양이 비슷해요. 음식의 무게와 열량은 다를 수 있어요. 접시 위 분량은 비교를 위한 예시예요."
+    },
+    {
+      "type": "list",
+      "title": "오늘 식탁에 올린다면",
+      "items": [
+        { "title": "아침에 빵을 먹는 날", "text": "삶은 달걀을 으깨 올리거나 우유를 곁들여 보세요." },
+        { "title": "점심에 샐러드를 먹는 날", "text": "닭가슴살을 찢어 얹거나 삶은 병아리콩을 한 숟갈 더해 보세요." },
+        { "title": "저녁에 밥을 먹는 날", "text": "찌개에 두부를 넣거나 구운 연어를 반찬으로 올려 보세요." }
+      ],
+      "note": "단백질 섭취량을 따로 안내받았다면 그 기준을 따라 주세요."
+    },
+    {
+      "type": "stat",
+      "title": "내 하루의 단백질",
+      "figures": [
+        { "label": "성인 남자 하루 권장량", "value": { "kdri": "protein", "sex": "male" } },
+        { "label": "성인 여자 하루 권장량", "value": { "kdri": "protein", "sex": "female" } },
+        { "label": "내 최근 2주 하루 평균", "value": { "my": "protein" } }
+      ]
+    },
+    { "type": "outro", "title": "오늘은 무엇을 드셨나요?", "text": "실제로 먹은 음식과 분량을 기록해 두면 내 단백질 섭취량을 돌아볼 수 있어요.", "actions": ["log", "stats", "share"] }
+  ]
+}

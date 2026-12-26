@@ -99,6 +99,7 @@ const StoryWeb = ({ slug, onRetry, onCrash }: { slug: string; onRetry: () => voi
       token: useAuthStore.getState().token,
       guestKey: useGuestKeyStore.getState().guestKey,
       theme: theme.mode,
+      mealStoryGrams: true,
     }),
   );
   const url = mealStoryWebUrl(slug);
@@ -133,10 +134,10 @@ const StoryWeb = ({ slug, onRetry, onCrash }: { slug: string; onRetry: () => voi
   };
 
   const openRecord = (story: LpEmbedStoryFood | undefined) => {
-    if (story) rememberMealStoryFood(qc, story, story.food.foodId);
+    if (story && !story.grams) rememberMealStoryFood(qc, story, story.food.foodId);
     router.push({
       pathname: '/meal/new',
-      params: story ? { quick: JSON.stringify(mealStoryQuickItem(story.food)) } : {},
+      params: story ? { quick: JSON.stringify(mealStoryQuickItem(story.food, story.grams)) } : {},
     } as never);
   };
 

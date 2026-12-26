@@ -12,7 +12,7 @@ import type { LoadedMealStory } from './meal-story.store.js';
 
 export class MealStoryFoodError extends Error {
   constructor(
-    readonly code: 'no_recipe' | 'name_taken' | 'no_swap',
+    readonly code: 'no_recipe' | 'name_taken' | 'no_swap' | 'no_balance_food',
     message: string,
   ) {
     super(message);
@@ -132,6 +132,49 @@ export const ensureMealStoryFood = async (
   const values = recipeFoodValues(loaded, swap);
   if (!values) throw new MealStoryFoodError('no_swap', '이 스토리에 없는 조합입니다');
   const sourceId = isBaseSwap(swap) ? sourceIdOf(loaded.script.slug) : swapSourceIdOf(loaded.script.slug, swap!);
+  return ensureCatalogFood(prisma, loaded.script.slug, sourceId, values);
+};
+
+// 원고에 실린 저울 재료마다 고정한 한 가지 분량만 등록한다. 실제 먹은 양은 개인 기록의 servings에만 남는다.
+// 레시피·바꿔 보기와 다른 출처 키라 목록의 recipeFoodId / swapFoodIds에 섞이지 않는다.
+export const ensureBalanceFood = async (
+  prisma: PrismaClient,
+  loaded: LoadedMealStory,
+  id: string,
+): Promise<MealStoryFoodResultType> => {
+  const scene = loaded.script.scenes.find((sc) => sc.type === 'balance');
+  const item = scene && [scene.reference, ...scene.options].find((it) => it.food === id);
+  const food = loaded.script.foods.find((it) => it.id === id);
+  const per100 = loaded.balancePer100?.get(id);
+  if (loaded.story.look !== 'scale' || !item || !food || !per100 || loaded.issues.length) {
+    throw new MealStoryFoodError('no_balance_food', '저울에 없는 음식입니다');
+  }
+  const { servingG, dishType } = item;
+  const serving = (k: MealStoryNutrientType) => (per100[k] == null ? null : (per100[k] * servingG) / 100);
+  const result = await ensureCatalogFood(prisma, loaded.script.slug, `meal-scale:${loaded.script.slug}:${id}`, {
+    name: `${food.label} ${servingG}g`,
+    dishType,
+    cuisine: 'other',
+    servingG,
+    kcal: serving('kcal'),
+    proteinG: serving('proteinG'),
+    carbG: serving('carbG'),
+    fatG: serving('fatG'),
+    sodiumMg: serving('sodiumMg'),
+    sugarG: serving('sugarG'),
+    kcalPer100g: per100.kcal ?? null,
+    nutrientsPer100gJson: JSON.stringify(Object.fromEntries(PER100_KEYS.filter((k) => per100[k] != null).map((k) => [k, per100[k]]))),
+    ingredients: [food.label],
+  });
+  return { ...result, servingG };
+};
+
+const ensureCatalogFood = async (
+  prisma: PrismaClient,
+  slug: string,
+  sourceId: string,
+  values: NonNullable<ReturnType<typeof recipeFoodValues>>,
+): Promise<MealStoryFoodResultType> => {
   const allergens = serializeFoodAllergenMetadata(inferFoodAllergens(values.ingredients));
   const nutrition = {
     dishType: values.dishType,
@@ -159,7 +202,7 @@ export const ensureMealStoryFood = async (
   }
 
   // 같은 이름의 음식이 있으면 '(건강식단)', 다른 스토리가 그 이름까지 썼으면 slug 까지 붙인다.
-  for (const name of [values.name, `${values.name}(건강식단)`, `${values.name}(건강식단·${loaded.script.slug})`]) {
+  for (const name of [values.name, `${values.name}(건강식단)`, `${values.name}(건강식단·${slug})`]) {
     const nameNorm = normalizeTerm(name);
     if (await prisma.foodItem.findUnique({ where: { nameNorm }, select: { id: true } })) continue;
     try {

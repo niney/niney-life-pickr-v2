@@ -1,0 +1,162 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "egg": {
+      "per100": {
+        "kcal": 145,
+        "carbG": 1.37,
+        "proteinG": 13.49,
+        "fatG": 8.69,
+        "sugarG": 0.13,
+        "fiberG": 0,
+        "sodiumMg": 128,
+        "potassiumMg": 115,
+        "calciumMg": 52,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R210-003000046-0000 '달걀_삶은것'",
+      "source": "mfds-raw"
+    },
+    "chicken": {
+      "per100": {
+        "kcal": 127,
+        "carbG": 0,
+        "proteinG": 28.09,
+        "fatG": 0.93,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 40,
+        "potassiumMg": 324,
+        "calciumMg": 4,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-008000546-0000 '닭고기_가슴(껍질 제거)_삶은것'",
+      "source": "mfds-raw"
+    },
+    "peanut": {
+      "per100": {
+        "kcal": 567,
+        "carbG": 19.91,
+        "proteinG": 28.5,
+        "fatG": 46.24,
+        "sugarG": 5.18,
+        "fiberG": 10.5,
+        "sodiumMg": 4,
+        "potassiumMg": 799,
+        "calciumMg": 67,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R105-007000058-0000 '땅콩_볶은것'",
+      "source": "mfds-raw"
+    },
+    "chickpea": {
+      "per100": {
+        "kcal": 183,
+        "carbG": 29.24,
+        "proteinG": 9.18,
+        "fatG": 3.2,
+        "sugarG": 0.71,
+        "fiberG": 8.8,
+        "sodiumMg": 0,
+        "potassiumMg": 350,
+        "calciumMg": 45,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R104-021010083-0000 '병아리콩_수입산(인도산)_말린것을 삶은 것'",
+      "source": "mfds-raw"
+    },
+    "tofu": {
+      "per100": {
+        "kcal": 90,
+        "carbG": 3,
+        "proteinG": 8,
+        "fatG": 4.8,
+        "sugarG": 0.03,
+        "fiberG": 0.9,
+        "sodiumMg": 5,
+        "potassiumMg": 111,
+        "calciumMg": 51,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '두부 · 두부' 제품 756개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 80g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 756,
+        "names": [
+          "[두부두모]두부",
+          "100% 국산콩 두부",
+          "100% 안동콩을 사용해 전통방식 그대로 만든 고소한 두부는 배민이지",
+          "1등급 국산콩 두부",
+          "1등급 콩으로 만든 100% 국산콩 두부",
+          "1등급 콩으로 만든 100% 국산콩 촌두부",
+          "1등급 콩으로 만든 100% 제주콩 두부",
+          "60두부",
+          "가마솥 국산콩 요리두부(부침용)",
+          "가마솥 국산콩 요리두부(찌개용)"
+        ],
+        "counts": {
+          "fiberG": 45,
+          "potassiumMg": 15,
+          "calciumMg": 50,
+          "vitaminCMg": 17
+        }
+      }
+    },
+    "salmon": {
+      "per100": {
+        "kcal": 232,
+        "carbG": null,
+        "proteinG": 25.2,
+        "fatG": 14.6,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 49,
+        "potassiumMg": 412,
+        "calciumMg": 11,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R211-201097450-7014 '연어류_연어_양식,육_구운것_수입_평균'",
+      "source": "mfds-raw"
+    },
+    "beef": {
+      "per100": {
+        "kcal": 400,
+        "carbG": 0,
+        "proteinG": 18.9,
+        "fatG": 33.99,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 59,
+        "potassiumMg": 262,
+        "calciumMg": 8,
+        "vitaminCMg": 0.97
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-027038351-0000 '소고기_한우_등심_구운것(팬)'",
+      "source": "mfds-raw"
+    },
+    "milk": {
+      "per100": {
+        "kcal": 67,
+        "carbG": 4.86,
+        "proteinG": 3.09,
+        "fatG": 3.85,
+        "sugarG": 4.81,
+        "fiberG": 0,
+        "sodiumMg": 40,
+        "potassiumMg": 162,
+        "calciumMg": 118,
+        "vitaminCMg": 0.79
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R213-009000000-0000 '우유'",
+      "source": "mfds-raw"
+    }
+  }
+}

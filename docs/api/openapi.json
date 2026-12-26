@@ -12544,7 +12544,8 @@
                               "table",
                               "pixel",
                               "sea",
-                              "fridge"
+                              "fridge",
+                              "scale"
                             ]
                           },
                           "recipeFoodId": {
@@ -12702,13 +12703,219 @@
                         "table",
                         "pixel",
                         "sea",
-                        "fridge"
+                        "fridge",
+                        "scale"
                       ]
                     },
                     "scenes": {
                       "type": "array",
                       "items": {
                         "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "balance"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "basis": {
+                                "type": "string"
+                              },
+                              "note": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "short": {
+                                    "type": "string"
+                                  },
+                                  "icon": {
+                                    "type": "string",
+                                    "enum": [
+                                      "egg",
+                                      "chicken",
+                                      "peanut",
+                                      "chickpea",
+                                      "tofu",
+                                      "salmon",
+                                      "beef",
+                                      "milk"
+                                    ]
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "servingG": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": true,
+                                    "minimum": 0
+                                  },
+                                  "matchG": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": true,
+                                    "minimum": 0
+                                  },
+                                  "near": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "integer"
+                                      }
+                                    ]
+                                  },
+                                  "values": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "minItems": 2,
+                                      "maxItems": 2,
+                                      "items": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "short",
+                                  "icon",
+                                  "source",
+                                  "detail",
+                                  "servingG",
+                                  "matchG",
+                                  "near",
+                                  "values"
+                                ],
+                                "additionalProperties": false,
+                                "nullable": true
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "short": {
+                                      "type": "string"
+                                    },
+                                    "icon": {
+                                      "type": "string",
+                                      "enum": [
+                                        "egg",
+                                        "chicken",
+                                        "peanut",
+                                        "chickpea",
+                                        "tofu",
+                                        "salmon",
+                                        "beef",
+                                        "milk"
+                                      ]
+                                    },
+                                    "source": {
+                                      "type": "string"
+                                    },
+                                    "detail": {
+                                      "type": "string",
+                                      "nullable": true
+                                    },
+                                    "servingG": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": true,
+                                      "minimum": 0
+                                    },
+                                    "matchG": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": true,
+                                      "minimum": 0
+                                    },
+                                    "near": {
+                                      "type": "array",
+                                      "minItems": 2,
+                                      "maxItems": 2,
+                                      "items": [
+                                        {
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "integer"
+                                        }
+                                      ]
+                                    },
+                                    "values": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "array",
+                                        "minItems": 2,
+                                        "maxItems": 2,
+                                        "items": [
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "number"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "label",
+                                    "short",
+                                    "icon",
+                                    "source",
+                                    "detail",
+                                    "servingG",
+                                    "matchG",
+                                    "near",
+                                    "values"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "title",
+                              "basis",
+                              "note",
+                              "reference",
+                              "options"
+                            ],
+                            "additionalProperties": false
+                          },
                           {
                             "type": "object",
                             "properties": {
@@ -15705,11 +15912,11 @@
     },
     "/api/v1/meal-stories/{slug}/food": {
       "post": {
-        "summary": "이 레시피로 기록 — 스토리 레시피를 카탈로그 음식으로 맞추고 그 id 를 준다",
+        "summary": "건강식단 기록 — 스토리의 레시피나 저울 음식을 카탈로그에 맞추고 그 id를 준다",
         "tags": [
           "meal-story"
         ],
-        "description": "처음 부르면 음식(source manual)을 만들고, 원고 숫자가 바뀌었으면 고친다. 새 기록 화면이 이 foodId 로 항목을 채워 스토리와 같은 1인분 영양이 기록된다. 레시피가 없는 스토리는 404. 바꿔 보기에서 재료를 바꿨으면 몸의 swap 에 조합(swap 장면의 combos 키)을 주면 그 조합의 값·이름으로 따로 맞춘다 — 없는 조합은 404.",
+        "description": "처음 부르면 음식(source manual)을 만들고, 원고 숫자가 바뀌었으면 고친다. 새 기록 화면이 이 foodId 로 항목을 채운다. 레시피 조합은 swap에 combos 키를, 단백질 저울은 balance에 음식 id를 준다. 저울은 1인분 무게(servingG)도 반환한다. 해당 레시피나 저울 음식이 없으면 404.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15720,14 +15927,32 @@
                     "not": {}
                   },
                   {
-                    "type": "object",
-                    "properties": {
-                      "swap": {
-                        "type": "string",
-                        "pattern": "^\\d{1,8}$"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "swap": {
+                            "type": "string",
+                            "pattern": "^\\d{1,8}$"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "balance": {
+                            "type": "string",
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                          }
+                        },
+                        "required": [
+                          "balance"
+                        ],
+                        "additionalProperties": false
                       }
-                    },
-                    "additionalProperties": false,
+                    ],
                     "nullable": true
                   }
                 ]
@@ -15790,6 +16015,11 @@
                         "alcohol",
                         "other"
                       ]
+                    },
+                    "servingG": {
+                      "type": "number",
+                      "exclusiveMinimum": true,
+                      "minimum": 0
                     }
                   },
                   "required": [
