@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Loader2, Receipt, X } from 'lucide-react';
 import {
   ApiError,
@@ -12,6 +12,7 @@ import { Button } from '~/components/ui/button';
 import { BusFavoriteStar } from '~/components/bus/BusFavoriteStar';
 import { cn } from '~/lib/utils';
 import { MealHereButton } from '~/routes/meal/MealHereButton';
+import { RetryButton } from '../RetryButton';
 import { AskTab } from './AskTab';
 import { HomeTab } from './HomeTab';
 import { InfoTab } from './InfoTab';
@@ -51,6 +52,7 @@ export const PublicRestaurantDetail = ({
   const detail = useRestaurantPublic(placeId);
   const insights = useRestaurantPublicInsights(placeId);
   const navigate = useNavigate();
+  const location = useLocation();
   const isLoggedIn = useAuthStore((s) => !!s.token);
   const [internalTab, setInternalTab] = useState<TabKey>('home');
   const tab = tabProp ?? internalTab;
@@ -149,9 +151,11 @@ export const PublicRestaurantDetail = ({
               size="sm"
               className="gap-1"
               onClick={() => {
-                // 비로그인은 로그인 페이지로 — 이후 redirect 는 추후 PR.
+                // 비로그인은 로그인 페이지로 — 로그인 뒤 홈이 아니라 이 상세(같은 탭·목록 조건)로 돌아오게 지금 주소를
+                // ?next= 로 넘긴다. LoginPage(safeNextPath)는 이 사이트 경로만 받는다.
                 if (!isLoggedIn) {
-                  navigate('/login');
+                  const here = `${location.pathname}${location.search}`;
+                  navigate(`/login?next=${encodeURIComponent(here)}`);
                   return;
                 }
                 navigate(`/restaurants/${placeId}/settle/new`);
@@ -213,9 +217,11 @@ export const PublicRestaurantDetail = ({
           <div className="flex h-48 items-center justify-center px-6 text-center text-sm text-muted-foreground">
             요청한 식당을 찾을 수 없습니다.
           </div>
-        ) : detail.isError ? (
-          <div className="flex h-48 items-center justify-center px-6 text-center text-sm text-destructive">
+        ) : detail.isError && !detail.data ? (
+          // 받아 둔 상세가 있으면 다시 받기 실패여도 그대로 보여 준다 — 실패 화면은 받은 게 없을 때만.
+          <div className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-destructive">
             상세 정보를 불러오지 못했습니다.
+            <RetryButton onRetry={() => void detail.refetch()} retrying={detail.isFetching} />
           </div>
         ) : detail.data ? (
           <ActiveTab
@@ -224,6 +230,10 @@ export const PublicRestaurantDetail = ({
             detail={detail.data}
             insights={insights.data}
             insightsLoading={insights.isLoading}
+            insightsError={insights.isError && !insights.data}
+            onRetryInsights={() => void insights.refetch()}
+            // 실패했을 때만 읽는다 — 평소 백그라운드 재조회마다 패널이 다시 그려지지 않게.
+            insightsRetrying={insights.isError && insights.isFetching}
             onChangeTab={handleChangeTab}
             tipFilter={tipFilter}
             onSelectTip={(term) => {
@@ -252,6 +262,9 @@ const ActiveTab = ({
   detail,
   insights,
   insightsLoading,
+  insightsError,
+  onRetryInsights,
+  insightsRetrying,
   onChangeTab,
   tipFilter,
   onSelectTip,
@@ -265,6 +278,9 @@ const ActiveTab = ({
   detail: NonNullable<ReturnType<typeof useRestaurantPublic>['data']>;
   insights: ReturnType<typeof useRestaurantPublicInsights>['data'];
   insightsLoading: boolean;
+  insightsError: boolean;
+  onRetryInsights(): void;
+  insightsRetrying: boolean;
   onChangeTab(next: TabKey): void;
   tipFilter: string | null;
   onSelectTip(term: string): void;
@@ -280,6 +296,9 @@ const ActiveTab = ({
           detail={detail}
           insights={insights}
           insightsLoading={insightsLoading}
+          insightsError={insightsError}
+          onRetryInsights={onRetryInsights}
+          insightsRetrying={insightsRetrying}
           onChangeTab={onChangeTab}
           onSelectTip={onSelectTip}
           onSelectMenu={onSelectMenu}
@@ -311,6 +330,9 @@ const ActiveTab = ({
           detail={detail}
           insights={insights}
           insightsLoading={insightsLoading}
+          insightsError={insightsError}
+          onRetryInsights={onRetryInsights}
+          insightsRetrying={insightsRetrying}
           onSelectTip={onSelectTip}
           onSelectMenu={onSelectMenu}
         />

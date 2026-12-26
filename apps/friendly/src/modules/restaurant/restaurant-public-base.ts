@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import type { RestaurantPublicListItemType } from '@repo/api-contract';
+import { positiveRating, type RestaurantPublicListItemType } from '@repo/api-contract';
 import { getPublicListTourMap } from '../tour/tour-public.service.js';
 import { buildPublicSearchText, type PublicSearchText } from './restaurant-public-search.js';
 import { invalidatePublicPlaceCaches } from './restaurant-public-place-cache.js';
@@ -276,7 +276,9 @@ async function computePublicRestaurantBase(prisma: PrismaClient): Promise<Public
       category: r.category,
       address: r.address,
       roadAddress: r.roadAddress,
-      rating: r.rating,
+      // 네이버가 별점 없는 가게에 주는 0 은 '없음'(null) — 카드·오늘 뭐 먹지에 '★0' 이 뜨지 않게(별점순에선 뒤로).
+      // 목록은 예전처럼 네이버 별점만 쓴다(상세의 다이닝코드·테이블링 대체는 머지 쪽).
+      rating: positiveRating(r.rating),
       reviewCount: toNullableNumber(r.reviewCount),
       latitude: r.latitude === null ? null : Number(r.latitude),
       longitude: r.longitude === null ? null : Number(r.longitude),

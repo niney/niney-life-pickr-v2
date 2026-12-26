@@ -1,7 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  MemoryRouter,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type InitialEntry,
+} from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { useAuthStore } from '@repo/shared';
@@ -18,17 +26,23 @@ import { RestaurantsV2Page } from './RestaurantsV2Page';
 //   ⑤ 식당을 연달아 골라도(경로가 바뀐 뒤에도) 선택 이동이 동작한다
 //   ⑥ 검색어가 있으면 bbox 를 빼고 전체에서(메뉴까지) 찾고 지도를 결과에 맞춘다 — 검색 중에 직접 고른
 //      지역으로만 좁히고, 검색어를 바꾸면 다시 전체, 지우면 둘러보던 지역으로
-// 상세 라우트는 조회를 하지 않는 스텁 — 상세 탭 자체는 이 테스트의 관심사가 아니다.
+//   ⑦ 상세가 열린 가게는 목록 범위 밖이어도 지도 핀으로 끼우고 지도가 그 가게로 간다 — 상세 주소로 바로 들어오면
+//      닫기 전에는 뒤늦은 내 위치로 끌려가지 않고, 닫으면 목록 지역으로 돌아온다
+//   ⑧ 가게를 고를 때 목록 조건은 넘기되 tab 은 빼고, 닫기가 몇 칸 뒤로 갈지 기록 state 에 싣는다
+//   ⑨ 빈 목록(지역으로 좁힌 것)엔 '전체 지역에서 보기', 조회 실패엔 '다시 시도'
+// 상세 라우트는 조회를 하지 않는 스텁 — 상세 탭 자체는 이 테스트의 관심사가 아니다(닫기만 흉내 낸다).
 
 const mapSpy = vi.hoisted(() => ({
   fitToCoords: vi.fn(),
   flyTo: vi.fn(),
   // 사용자가 지도를 옮긴 것처럼 뷰포트를 알린다.
   pan: null as ((viewport: unknown) => void) | null,
+  // 지도에 그려진 핀 id — 마지막 렌더 기준.
+  markerIds: [] as string[],
 }));
 vi.mock('~/components/restaurant/MapCanvas', () => ({
   MapCanvas: forwardRef(function MockMapCanvas(
-    props: { onViewportChangeEnd?: (viewport: unknown) => void },
+    props: { onViewportChangeEnd?: (viewport: unknown) => void; markers: { id: string }[] },
     ref,
   ) {
     useImperativeHandle(ref, () => ({
@@ -37,10 +51,13 @@ vi.mock('~/components/restaurant/MapCanvas', () => ({
       fitToMarkers: () => {},
       fitToCoords: mapSpy.fitToCoords,
     }));
-    const { onViewportChangeEnd } = props;
+    const { onViewportChangeEnd, markers } = props;
     useEffect(() => {
       mapSpy.pan = onViewportChangeEnd ?? null;
     }, [onViewportChangeEnd]);
+    useEffect(() => {
+      mapSpy.markerIds = markers.map((m) => m.id);
+    }, [markers]);
     return <div data-testid="map-canvas" />;
   }),
 }));
@@ -77,6 +94,11 @@ const listItem = (placeId: string, name: string) => ({
 
 const defaultList = () => ({ items: [listItem('P1', '서울집'), listItem('P2', '한강집')], total: 2 });
 let listResponse: (url: URL) => { items: ReturnType<typeof listItem>[]; total: number } = defaultList;
+// 목록 조회를 실패시킬 횟수(앞에서부터).
+let listFailures = 0;
+
+// 목록(서울시청 근처) 밖의 가게 — 랭킹·즐겨찾기에서 상세 주소로 바로 들어오는 경우.
+const FAR = { lat: 35.1, lng: 129.0 };
 
 const seen = { list: [] as URL[], detail: [] as string[], insights: [] as string[] };
 const useHandlers = () =>
@@ -84,6 +106,10 @@ const useHandlers = () =>
     http.get('/api/v1/settings/map/public', () => HttpResponse.json({ provider: 'vworld', apiKey: 'test-key' })),
     http.get('/api/v1/restaurants/public', ({ request }) => {
       seen.list.push(new URL(request.url));
+      if (listFailures > 0) {
+        listFailures -= 1;
+        return HttpResponse.json({ message: 'boom' }, { status: 500 });
+      }
       return HttpResponse.json(listResponse(new URL(request.url)));
     }),
     http.get('/api/v1/restaurants/public/:placeId/insights', ({ params }) => {
@@ -91,10 +117,13 @@ const useHandlers = () =>
       return HttpResponse.json({ analyzedCount: 0 });
     }),
     http.get('/api/v1/restaurants/public/:placeId', ({ params }) => {
-      seen.detail.push(String(params.placeId));
-      // 페이지는 공유 라우트에서만 상세 응답을 읽는다(지도 핀 조립) — 그때 쓰는 필드만 채운다.
+      const placeId = String(params.placeId);
+      seen.detail.push(placeId);
+      // 페이지는 상세 응답으로 지도 핀을 조립한다 — 그때 쓰는 필드만 채운다. FAR 로 시작하는 가게는 목록 밖 좌표.
+      const far = placeId.startsWith('FAR');
       return HttpResponse.json({
-        ...listItem(String(params.placeId), '공유집'),
+        ...listItem(placeId, '공유집'),
+        ...(far ? { name: '부산집', latitude: FAR.lat, longitude: FAR.lng } : {}),
         imageUrls: [],
         storedReviewCount: { naver: 0, diningcode: 0, tabling: 0, total: 0 },
         reviewsFirstPage: [],
@@ -111,7 +140,28 @@ const stubNavigator = (key: 'geolocation' | 'permissions', value: unknown) => {
 
 const LocationProbe = () => {
   const loc = useLocation();
-  return <div data-testid="location">{`${loc.pathname}${loc.search}`}</div>;
+  return (
+    <>
+      <div data-testid="location">{`${loc.pathname}${loc.search}`}</div>
+      <div data-testid="location-state">{JSON.stringify(loc.state ?? null)}</div>
+    </>
+  );
+};
+
+// 상세 라우트 스텁 — 조회하지 않고, 닫기만 흉내 낸다(목록 주소로 바꿔 쓰기 — 실제 규칙은 RestaurantDetailRoute 테스트).
+const DetailStub = () => {
+  const navigate = useNavigate();
+  const loc = useLocation();
+  return (
+    <div data-testid="detail-outlet">
+      <button
+        type="button"
+        onClick={() => navigate({ pathname: '/restaurants-v2', search: loc.search }, { replace: true })}
+      >
+        상세 닫기
+      </button>
+    </div>
+  );
 };
 
 // PublicLayout 흉내 — 페이지가 등록한 subBar 를 DOM 에 그려 준다.
@@ -126,19 +176,19 @@ const LayoutStub = () => {
   );
 };
 
-const renderPage = (initialUrl: string) => {
+const renderPage = (initial: InitialEntry) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialUrl]}>
+      <MemoryRouter initialEntries={[initial]}>
         <LocationProbe />
         <Routes>
           <Route element={<LayoutStub />}>
             <Route path="/restaurants-v2" element={<RestaurantsV2Page />}>
-              <Route path=":placeId" element={<div data-testid="detail-outlet" />} />
+              <Route path=":placeId" element={<DetailStub />} />
             </Route>
             <Route path="/r" element={<RestaurantsV2Page />}>
-              <Route path=":placeId" element={<div data-testid="detail-outlet" />} />
+              <Route path=":placeId" element={<DetailStub />} />
             </Route>
           </Route>
         </Routes>
@@ -161,8 +211,10 @@ beforeEach(() => {
   seen.detail = [];
   seen.insights = [];
   listResponse = defaultList;
+  listFailures = 0;
   mapSpy.fitToCoords.mockClear();
   mapSpy.flyTo.mockClear();
+  mapSpy.markerIds = [];
   useHandlers();
 });
 
@@ -376,10 +428,9 @@ describe('RestaurantsV2Page (데스크톱)', () => {
   it('식당 선택 → 상세 경로로 이동하고(연달아 골라도 동작), 페이지가 상세·인사이트 조회를 먼저 건다', async () => {
     renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
     fireEvent.click(await screen.findByText('서울집'));
-    // (검색·필터 query 보존은 window.location.search 를 읽는 동작이라 MemoryRouter 에선 보지 않는다.)
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/restaurants-v2/P1'));
     expect(screen.getAllByTestId('detail-outlet')).toHaveLength(1);
-    // 상세 스텁은 조회하지 않는다 — 이 요청들은 페이지(RestaurantDetailWarmup)가 낸 것.
+    // 상세 스텁은 조회하지 않는다 — 이 요청들은 페이지(RestaurantDetailWarmup·지도 핀)가 낸 것(같은 캐시라 한 번).
     await waitFor(() => expect(seen.detail).toEqual(['P1']));
     await waitFor(() => expect(seen.insights).toEqual(['P1']));
 
@@ -387,6 +438,117 @@ describe('RestaurantsV2Page (데스크톱)', () => {
     fireEvent.click(screen.getByText('한강집'));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/restaurants-v2/P2'));
     await waitFor(() => expect(seen.detail).toEqual(['P1', 'P2']));
+  });
+
+  describe('가게 고르기의 기록(닫기가 몇 칸 뒤로 갈지)', () => {
+    const LIST_SEARCH = `?bbox=${encodeURIComponent(URL_BBOX)}`;
+    const navState = () => JSON.parse(screen.getByTestId('location-state').textContent ?? 'null');
+    const locationText = () => screen.getByTestId('location').textContent;
+
+    it('목록에서 고르면 목록 조건을 넘기고 1칸, 상세에서 다른 가게를 고르면 한 칸 더', async () => {
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+      fireEvent.click(await screen.findByText('서울집'));
+      await waitFor(() => expect(locationText()).toBe(`/restaurants-v2/P1${LIST_SEARCH}`));
+      expect(navState()).toEqual({ listDepth: 1, listSearch: LIST_SEARCH });
+
+      fireEvent.click(screen.getByText('한강집'));
+      await waitFor(() => expect(locationText()).toBe(`/restaurants-v2/P2${LIST_SEARCH}`));
+      expect(navState()).toEqual({ listDepth: 2, listSearch: LIST_SEARCH });
+    });
+
+    it('다른 가게로 바꿀 때 직전 가게의 ?tab= 은 넘기지 않는다', async () => {
+      renderPage({
+        pathname: '/restaurants-v2/P1',
+        search: `?bbox=${URL_BBOX}&tab=menu`,
+        state: { listDepth: 2, listSearch: LIST_SEARCH },
+      });
+      fireEvent.click(await screen.findByText('한강집'));
+      await waitFor(() => expect(locationText()).toBe(`/restaurants-v2/P2${LIST_SEARCH}`));
+      expect(navState()).toEqual({ listDepth: 3, listSearch: LIST_SEARCH });
+    });
+
+    it('상세 주소로 바로 들어온 뒤 고른 가게는 밑에 목록 기록이 없어 state 를 싣지 않는다', async () => {
+      renderPage(`/restaurants-v2/P1?bbox=${URL_BBOX}`);
+      fireEvent.click(await screen.findByText('한강집'));
+      await waitFor(() => expect(locationText()).toBe(`/restaurants-v2/P2${LIST_SEARCH}`));
+      expect(navState()).toBeNull();
+    });
+  });
+
+  describe('상세가 열린 가게의 지도 핀', () => {
+    it('상세 주소로 바로 들어온 목록 밖 가게 — 핀을 끼우고 지도가 그 가게로 간다', async () => {
+      renderPage(`/restaurants-v2/FAR1?bbox=${URL_BBOX}`);
+      await waitFor(() =>
+        expect(mapSpy.markerIds).toEqual(expect.arrayContaining(['FAR1', 'P1', 'P2'])),
+      );
+      await waitFor(() => expect(mapSpy.flyTo).toHaveBeenCalledWith(FAR.lat, FAR.lng));
+      // 목록 카드에는 끼우지 않는다(지도 핀만).
+      expect(screen.queryByText('부산집')).toBeNull();
+    });
+
+    it('목록에 이미 있는 가게는 핀을 겹쳐 끼우지 않는다', async () => {
+      renderPage(`/restaurants-v2/P1?bbox=${URL_BBOX}`);
+      await waitFor(() => expect(seen.detail).toEqual(['P1']));
+      await waitFor(() => expect(mapSpy.markerIds).toEqual(['P1', 'P2']));
+    });
+
+    it('바로 들어온 상세를 보는 동안엔 뒤늦은 내 위치로 끌려가지 않고, 닫으면 목록 지역(내 주변)으로 돌아온다', async () => {
+      let resolvePosition: ((pos: unknown) => void) | null = null;
+      stubNavigator('geolocation', {
+        getCurrentPosition: (ok: (pos: unknown) => void) => {
+          resolvePosition = ok;
+        },
+      });
+      renderPage('/restaurants-v2/FAR1');
+      await waitFor(() => expect(mapSpy.flyTo).toHaveBeenCalledWith(FAR.lat, FAR.lng));
+
+      const coords = { lat: 37.5, lng: 127.0 };
+      await act(async () => {
+        resolvePosition?.({ coords: { latitude: coords.lat, longitude: coords.lng } });
+      });
+      // 목록 지역은 내 주변으로 정해지지만 지도는 가게에 머문다.
+      const expected = formatBbox(computeBboxAround(coords, 1.5));
+      await waitFor(() =>
+        expect(screen.getByTestId('location')).toHaveTextContent(`bbox=${encodeURIComponent(expected)}`),
+      );
+      await sleep(50);
+      expect(mapSpy.flyTo).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: '상세 닫기' }));
+      await waitFor(() => expect(mapSpy.flyTo).toHaveBeenCalledTimes(2));
+      const [lat, lng] = mapSpy.flyTo.mock.calls[1]!;
+      expect(lat).toBeCloseTo(coords.lat, 4);
+      expect(lng).toBeCloseTo(coords.lng, 4);
+    });
+  });
+
+  describe('막다른 화면 대신 다음 할 일', () => {
+    it('지역으로 좁힌 목록이 비면 "전체 지역에서 보기" — 지역을 풀고 전체에서 다시 찾는다', async () => {
+      listResponse = (url) =>
+        url.searchParams.get('bbox') ? { items: [], total: 0 } : defaultList();
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+      expect(await screen.findByText('조건에 맞는 식당이 없습니다.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '전체 지역에서 보기' }));
+      await waitFor(() => expect(screen.getAllByText('서울집')).toHaveLength(1));
+      expect(screen.getByTestId('location')).not.toHaveTextContent('bbox=');
+      expect(listBboxes()).toEqual([URL_BBOX, null]);
+    });
+
+    it('지역 제한 없이 빈 목록(전체 검색)에는 그 단추가 없다', async () => {
+      listResponse = () => ({ items: [], total: 0 });
+      renderPage('/restaurants-v2?q=없는집');
+      expect(await screen.findByText('조건에 맞는 식당이 없습니다.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '전체 지역에서 보기' })).toBeNull();
+    });
+
+    it('목록 조회 실패 — "다시 시도"로 다시 받는다', async () => {
+      listFailures = 1;
+      renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
+      expect(await screen.findByText('결과를 불러오지 못했습니다.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+      await waitFor(() => expect(screen.getAllByText('서울집')).toHaveLength(1));
+      expect(seen.list).toHaveLength(2);
+    });
   });
 
   it('공유 라우트(/r/:placeId)는 자동 bbox 없이 즉시 조회하고 목록 패널을 그리지 않는다', async () => {
@@ -400,6 +562,8 @@ describe('RestaurantsV2Page (데스크톱)', () => {
     expect(screen.queryByPlaceholderText(SEARCH_PLACEHOLDER)).toBeNull();
     expect(screen.getAllByTestId('detail-outlet')).toHaveLength(1);
     await waitFor(() => expect(seen.detail).toContain('P9'));
+    // 공유 진입도 예전처럼 목록에 없는 가게를 지도 핀으로 끼운다.
+    await waitFor(() => expect(mapSpy.markerIds).toContain('P9'));
   });
 });
 

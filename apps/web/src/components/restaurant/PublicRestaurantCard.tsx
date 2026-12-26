@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Star } from 'lucide-react';
 import { reviewThumbnailUrl } from '@repo/utils';
-import type { RestaurantPublicListItemType } from '@repo/api-contract';
+import { positiveRating, type RestaurantPublicListItemType } from '@repo/api-contract';
 import { ImgWithFallback } from '~/components/ImgWithFallback';
 import { BusFavoriteStar } from '~/components/bus/BusFavoriteStar';
 import { cn } from '~/lib/utils';
@@ -35,6 +35,8 @@ export const PublicRestaurantCard = memo(function PublicRestaurantCard({
   onToggleFavorite,
 }: Props) {
   const hasAi = item.analyzedCount > 0;
+  // 0 이하는 '별점 없음' — 서버가 이미 null 로 주지만, 옛 응답(캐시)에도 '★0' 이 뜨지 않게 한 번 더.
+  const rating = positiveRating(item.rating);
   const totalSentimented = item.positiveCount + item.negativeCount + item.neutralCount;
   const positivePct = totalSentimented > 0 ? (item.positiveCount / totalSentimented) * 100 : 0;
   const negativePct = totalSentimented > 0 ? (item.negativeCount / totalSentimented) * 100 : 0;
@@ -95,9 +97,9 @@ export const PublicRestaurantCard = memo(function PublicRestaurantCard({
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-            {item.rating !== null && (
+            {rating !== null && (
               <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                <Star className="size-3 fill-current" /> {item.rating}
+                <Star className="size-3 fill-current" /> {rating}
               </span>
             )}
             {item.reviewCount !== null && <span>리뷰 {item.reviewCount}</span>}

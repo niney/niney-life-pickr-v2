@@ -7,8 +7,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Outlet, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
-import type { RestaurantPublicListItemType } from '@repo/api-contract';
+import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import type {
+  RestaurantPublicDetailType,
+  RestaurantPublicListItemType,
+} from '@repo/api-contract';
 import {
   useRestaurantFavorites,
   useRestaurantMapFit,
@@ -19,6 +22,7 @@ import {
 import { computeBboxAround, formatBbox, isInKorea } from '@repo/utils';
 import { usePublicLayout } from '~/components/PublicLayout';
 import { RestaurantDetailWarmup } from '~/components/restaurant/RestaurantDetailWarmup';
+import { listSearchOf, nextDetailNavState } from '~/components/restaurant/detailNav';
 import { toFavoriteItem } from '~/components/restaurant/favoriteSnapshot';
 import {
   isRestaurantSortKey,
@@ -47,6 +51,49 @@ const SEOUL: { lat: number; lng: number } = { lat: 37.5665, lng: 126.978 };
 // 첫 진입에서 위치 판정(→ bbox 자동 적용)을 기다려 주는 상한(ms). 이 안에 정해지면 목록 조회는 bbox
 // 가 붙은 1회뿐이고, 넘으면(첫 방문의 권한 프롬프트·콜드 측위) 전역 목록을 먼저 보여 준다.
 const INITIAL_AREA_WAIT_MS = 800;
+
+// bbox 문자열("minLng,minLat,maxLng,maxLat")의 가운데 — 상세를 닫고 목록 지역으로 지도를 되돌릴 때.
+const bboxCenter = (bbox: string): { lat: number; lng: number } | null => {
+  const [minLng, minLat, maxLng, maxLat] = bbox.split(',').map(Number);
+  if (![minLng, minLat, maxLng, maxLat].every((n) => Number.isFinite(n))) return null;
+  return { lat: (minLat! + maxLat!) / 2, lng: (minLng! + maxLng!) / 2 };
+};
+
+// 상세 응답 → 지도 핀용 목록 행. 목록 범위 밖 가게를 상세로 열었을 때 그 핀을 지도에 끼운다.
+const detailToMapItem = (detail: RestaurantPublicDetailType): RestaurantPublicListItemType => ({
+  placeId: detail.placeId,
+  name: detail.name,
+  category: detail.category,
+  address: detail.address,
+  roadAddress: detail.roadAddress,
+  rating: detail.rating,
+  reviewCount: detail.reviewCount,
+  latitude: detail.latitude,
+  longitude: detail.longitude,
+  thumbnailUrl: detail.imageUrls[0] ?? null,
+  firstCrawledAt: detail.firstCrawledAt,
+  totalReviews: detail.storedReviewCount.total,
+  summaryPending: 0,
+  summaryRunning: 0,
+  summaryDone: 0,
+  summaryFailed: 0,
+  analyzedCount: 0,
+  avgSentimentScore: null,
+  avgSatisfactionScore: null,
+  positiveCount: 0,
+  negativeCount: 0,
+  neutralCount: 0,
+  // 지도 핀은 상세 응답으로 조립 — 여행로그 요약도 상세의 tour 에서.
+  tour: detail.tour
+    ? {
+        nTravelers: detail.tour.nTravelers,
+        bayesScore: detail.tour.bayesScore,
+        spendPpMedian: detail.tour.spendPpMedian,
+        revisitRate: detail.tour.revisitRate,
+      }
+    : null,
+});
+
 // /restaurants 의 모바일 UX 를 네이버 지도식 바텀시트 패턴으로 교체한 v2.
 // xl+ 데스크톱은 기존 RestaurantsPage 와 같은 3-column, 그 아래는 시트 패턴 — 분기는 CSS 이중
 // 마운트(hidden xl:flex / xl:hidden)가 아니라 useIsDesktopXl(JS)로 한 벌만 그린다(일상지도·집값과
@@ -93,10 +140,19 @@ export const RestaurantsV2Page = () => {
   // BrowserRouter 의 useNavigate 는 pathname 이 바뀔 때마다 새 함수를 돌려준다(상대 경로 해석용
   // 클로저). 그대로 콜백 deps 에 두면 식당을 고를 때마다 handleSelectItem 이 새 참조가 되어 카드
   // 80장의 memo 가 전부 깨진다 — favoritesRef 와 같은 방식으로 최신 함수만 ref 에 담아 둔다.
+  // 지금 주소(검색어·기록 state)도 같은 이유로 ref 로 읽는다 — 가게를 고를 때 목록 조건을 넘기고 기록 수를 센다.
   const navigate = useNavigate();
+  const location = useLocation();
   const navigateRef = useRef(navigate);
+  const currentLocation = {
+    search: location.search,
+    state: location.state as unknown,
+    inDetail: placeId !== null,
+  };
+  const locationRef = useRef(currentLocation);
   useEffect(() => {
     navigateRef.current = navigate;
+    locationRef.current = currentLocation;
   });
 
   const viewMode: 'list' | 'detail' = placeId === null ? 'list' : 'detail';
@@ -173,9 +229,11 @@ export const RestaurantsV2Page = () => {
   // 식당이 없습니다" 로 보이므로 로딩으로 친다.
   const listLoading = list.isLoading || waitingForArea;
   // 직전 결과를 보여 주는 동안(placeholder)의 "다음 페이지" 는 새 조건의 것이 아니라 감춘다.
-  const { fetchNextPage } = list;
+  const { fetchNextPage, refetch: refetchList } = list;
   const loadNextPage = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const handleLoadMore = list.hasNextPage && !list.isPlaceholderData ? loadNextPage : undefined;
+  // 목록 조회 실패의 '다시 시도'.
+  const retryList = useCallback(() => void refetchList(), [refetchList]);
 
   // 전체에서 찾은 결과는 보던 지역 밖에 있을 수 있어 지도를 결과에 맞추고, 검색어를 지우면 둘러보던 지역으로 돌아간다.
   const mapFit = useRestaurantMapFit({
@@ -196,49 +254,19 @@ export const RestaurantsV2Page = () => {
   const handleToggleFavorite = useCallback((item: RestaurantPublicListItemType) => {
     favoritesRef.current.toggle(toFavoriteItem(item));
   }, []);
-  const shareDetail = useRestaurantPublic(isShareRoute ? placeId : null);
-  const shareMapItem = useMemo<RestaurantPublicListItemType | null>(() => {
-    const detail = shareDetail.data;
-    if (!isShareRoute || !detail) return null;
-    return {
-      placeId: detail.placeId,
-      name: detail.name,
-      category: detail.category,
-      address: detail.address,
-      roadAddress: detail.roadAddress,
-      rating: detail.rating,
-      reviewCount: detail.reviewCount,
-      latitude: detail.latitude,
-      longitude: detail.longitude,
-      thumbnailUrl: detail.imageUrls[0] ?? null,
-      firstCrawledAt: detail.firstCrawledAt,
-      totalReviews: detail.storedReviewCount.total,
-      summaryPending: 0,
-      summaryRunning: 0,
-      summaryDone: 0,
-      summaryFailed: 0,
-      analyzedCount: 0,
-      avgSentimentScore: null,
-      avgSatisfactionScore: null,
-      positiveCount: 0,
-      negativeCount: 0,
-      neutralCount: 0,
-      // 공유 진입의 지도 핀은 상세 응답으로 조립 — 여행로그 요약도 상세의 tour 에서.
-      tour: detail.tour
-        ? {
-            nTravelers: detail.tour.nTravelers,
-            bayesScore: detail.tour.bayesScore,
-            spendPpMedian: detail.tour.spendPpMedian,
-            revisitRate: detail.tour.revisitRate,
-          }
-        : null,
-    };
-  }, [isShareRoute, shareDetail.data]);
+  // 열린 상세의 가게를 지도 항목에 끼운다 — 랭킹·즐겨찾기·오늘 뭐 먹지에서 들어온 가게는 목록 범위(내 위치 ±1.5km)
+  // 밖이기 쉬운데, 그러면 핀도 없고 지도도 그 가게로 가지 않았다(예전엔 공유 경로만 끼웠다). 상세 조회는 Warmup·상세가
+  // 거는 것과 같은 캐시라 요청이 늘지 않고, 읽는 필드가 data 하나라 받을 때 한 번만 다시 그린다.
+  const openDetail = useRestaurantPublic(placeId);
+  const detailMapItem = useMemo<RestaurantPublicListItemType | null>(
+    () => (openDetail.data ? detailToMapItem(openDetail.data) : null),
+    [openDetail.data],
+  );
   const mapItems = useMemo(() => {
-    if (!shareMapItem) return items;
-    if (items.some((it) => it.placeId === shareMapItem.placeId)) return items;
-    return [shareMapItem, ...items];
-  }, [items, shareMapItem]);
+    if (!detailMapItem) return items;
+    if (items.some((it) => it.placeId === detailMapItem.placeId)) return items;
+    return [detailMapItem, ...items];
+  }, [items, detailMapItem]);
 
   // 더블클릭 = 해당 식당으로 지도 확대. 매번 새 객체를 만들어 같은 식당을 다시
   // 더블클릭해도 PublicRestaurantsMap 의 effect 가 재실행된다.
@@ -247,10 +275,14 @@ export const RestaurantsV2Page = () => {
 
   const handleSelectItem = useCallback(
     (id: string) => {
-      navigateRef.current({
-        pathname: isShareRoute ? `/r/${id}` : `/restaurants-v2/${id}`,
-        search: isShareRoute ? '' : window.location.search,
-      });
+      // 목록 조건(검색어·지역·정렬)은 넘기되 상세 전용 tab 은 뺀다 — 다음 가게가 직전 가게의 탭으로 열리지 않게.
+      // 기록 state 는 닫기가 몇 칸 뒤로 갈지(detailNav). 공유 경로는 밑에 목록 기록이 없어 싣지 않는다.
+      const from = locationRef.current;
+      const search = isShareRoute ? '' : listSearchOf(from.search);
+      navigateRef.current(
+        { pathname: isShareRoute ? `/r/${id}` : `/restaurants-v2/${id}`, search },
+        { state: isShareRoute ? undefined : nextDetailNavState(from, search) },
+      );
       // 시트 스냅 전이(목록 peek·상세 half, 닫힐 때 복원)는 placeId 변화를 보고 useMapSheets 가 처리.
     },
     [isShareRoute],
@@ -265,6 +297,8 @@ export const RestaurantsV2Page = () => {
     () => setParams(trimmedQ ? { area: null } : { bbox: null }),
     [setParams, trimmedQ],
   );
+  // 빈 목록의 '전체 지역에서 보기' — 지역으로 좁힌 목록일 때만(지도의 '전체 영역'과 같은 동작).
+  const clearAreaFromList = appliedBbox !== null ? handleClearArea : undefined;
 
   // 첫 진입 시 자동 bbox 적용. one-shot — 한 번 적용된 후 사용자가 "전체 영역"
   // 으로 해제하거나 직접 패닝해 재검색하면 다시 끼어들지 않는다. granted +
@@ -275,12 +309,25 @@ export const RestaurantsV2Page = () => {
   // 양쪽 다. 권한 거부면 null → 서울시청 폴백. 전체 검색 중에 자동으로 도착한 위치는 쓰지 않는다(지도는 검색
   // 결과에 맞춰져 있다). 그래서 최신 값만 ref 로 읽는다 — deps 에 두면 검색을 지우는 순간 뒤늦게 날아간다.
   const [focusCoord, setFocusCoord] = useState<{ lat: number; lng: number } | null>(null);
+  // 상세 주소(/restaurants-v2/:id)로 바로 들어온 경우(랭킹·즐겨찾기·오늘 뭐 먹지) — 지도는 그 가게 핀으로 간다
+  // (PublicRestaurantsMap 의 선택 이동). 그 상세를 닫기 전에는 뒤늦게 도착한 내 위치로 지도를 데려가지 않고, 닫으면
+  // 목록이 보여 주는 지역(bbox)의 가운데로 되돌린다 — 그대로 두면 핀 없는 가게 쪽 지도 옆에서 '이 지역' 목록이 따로
+  // 논다. 공유 경로는 원래 내 위치로 가지 않는다. 렌더 중 파생 — 닫힌 그 렌더에서 바로 되돌린다.
+  const [directDetail, setDirectDetail] = useState(!isShareRoute && placeId !== null);
+  if (directDetail && placeId === null) {
+    setDirectDetail(false);
+    const center = appliedBbox ? bboxCenter(appliedBbox) : null;
+    if (center) setFocusCoord(center);
+  }
   const searchingAllRef = useRef(searchingAll);
+  const directDetailRef = useRef(directDetail);
   useEffect(() => {
     searchingAllRef.current = searchingAll;
+    directDetailRef.current = directDetail;
   });
   useEffect(() => {
-    if (isShareRoute || userLoc.status !== 'granted' || searchingAllRef.current) return;
+    if (isShareRoute || userLoc.status !== 'granted') return;
+    if (searchingAllRef.current || directDetailRef.current) return;
     setFocusCoord(userLoc.coords);
   }, [isShareRoute, userLoc.status, userLoc.coords]);
   const appliedGeoBboxRef = useRef(false);
@@ -419,6 +466,9 @@ export const RestaurantsV2Page = () => {
                 onTogglePanelSide={togglePanelSide}
                 isFavorite={favorites.isFavorite}
                 onToggleFavorite={handleToggleFavorite}
+                onClearArea={clearAreaFromList}
+                onRetry={retryList}
+                isRetrying={list.isError && list.isFetching}
               />
             </aside>
           )}
@@ -462,6 +512,9 @@ export const RestaurantsV2Page = () => {
                 isLoadingMore={list.isFetchingNextPage}
                 isFavorite={favorites.isFavorite}
                 onToggleFavorite={handleToggleFavorite}
+                onClearArea={clearAreaFromList}
+                onRetry={retryList}
+                isRetrying={list.isError && list.isFetching}
               />
             </div>
           </BottomSheet>

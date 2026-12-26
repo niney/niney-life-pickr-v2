@@ -9,6 +9,7 @@ import { Input } from '~/components/ui/input';
 import { cn } from '~/lib/utils';
 import type { PanelSide } from '~/stores/panelPrefsStore';
 import { PublicRestaurantCard } from './PublicRestaurantCard';
+import { RetryButton } from './RetryButton';
 
 type SortKey = NonNullable<RestaurantPublicListQueryType['sort']>;
 
@@ -192,6 +193,12 @@ export interface PublicRestaurantListBodyProps {
   // 즐겨찾기 — 페이지가 소유한 useRestaurantFavorites 파생. 미지정 시 별 미렌더.
   isFavorite?(placeId: string): boolean;
   onToggleFavorite?(item: RestaurantPublicListItemType): void;
+  // 막다른 화면 대신 다음 할 일. 지역으로 좁힌 목록일 때만 넘긴다 — 비었으면 '전체 지역에서 보기'(지도의 '전체 영역'과
+  // 같은 동작). 첫 진입이 내 주변 ±1.5km 라 지방·외곽에선 빈 목록이 흔하다.
+  onClearArea?(): void;
+  // 조회 실패면 '다시 시도'.
+  onRetry?(): void;
+  isRetrying?: boolean;
 }
 
 export const PublicRestaurantListBody = ({
@@ -205,6 +212,9 @@ export const PublicRestaurantListBody = ({
   isLoadingMore = false,
   isFavorite,
   onToggleFavorite,
+  onClearArea,
+  onRetry,
+  isRetrying = false,
 }: PublicRestaurantListBodyProps) => {
   if (isLoading && items.length === 0) {
     return (
@@ -215,15 +225,21 @@ export const PublicRestaurantListBody = ({
   }
   if (isError) {
     return (
-      <div className="flex h-32 items-center justify-center text-sm text-destructive">
+      <div className="flex h-32 flex-col items-center justify-center gap-2 text-sm text-destructive">
         결과를 불러오지 못했습니다.
+        {onRetry && <RetryButton onRetry={onRetry} retrying={isRetrying} />}
       </div>
     );
   }
   if (items.length === 0) {
     return (
-      <div className="flex h-32 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
+      <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-md border border-dashed text-sm text-muted-foreground">
         조건에 맞는 식당이 없습니다.
+        {onClearArea && (
+          <Button type="button" variant="outline" size="sm" onClick={onClearArea}>
+            전체 지역에서 보기
+          </Button>
+        )}
       </div>
     );
   }
@@ -288,6 +304,10 @@ interface Props {
   // 즐겨찾기 — Body 로 pass-through. 미지정 시 별 미렌더 (기존 사용처 무변경).
   isFavorite?(placeId: string): boolean;
   onToggleFavorite?(item: RestaurantPublicListItemType): void;
+  // 빈 목록·실패의 다음 할 일 — Body 로 pass-through.
+  onClearArea?(): void;
+  onRetry?(): void;
+  isRetrying?: boolean;
 }
 
 export const PublicRestaurantList = ({
@@ -311,6 +331,9 @@ export const PublicRestaurantList = ({
   isLoadingMore,
   isFavorite,
   onToggleFavorite,
+  onClearArea,
+  onRetry,
+  isRetrying,
 }: Props) => {
   return (
     <div className="flex flex-col">
@@ -344,6 +367,9 @@ export const PublicRestaurantList = ({
           isLoadingMore={isLoadingMore}
           isFavorite={isFavorite}
           onToggleFavorite={onToggleFavorite}
+          onClearArea={onClearArea}
+          onRetry={onRetry}
+          isRetrying={isRetrying}
         />
       </div>
     </div>

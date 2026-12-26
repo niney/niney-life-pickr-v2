@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Dices, Star } from 'lucide-react';
+import { positiveRating } from '@repo/api-contract';
 import {
   computeBboxAround,
   formatBbox,
@@ -187,6 +188,8 @@ export const SmartPickSection = ({
     outcome && favorites ? favorites.items.find((i) => i.placeId === outcome.placeId) : undefined;
   const resultThumbnail = enriched?.thumbnailUrl ?? enrichedFav?.thumbnailUrl ?? null;
   const resultCategory = enriched?.category ?? enrichedFav?.category ?? null;
+  // 0 이하는 '별점 없음'(목록 카드와 같은 규칙).
+  const resultRating = positiveRating(enriched?.rating);
   // 내 주변 모드에서만 거리 표시 — 목록 응답엔 dist 가 없어 클라에서 계산.
   // formatDistanceM 은 정수(m)를 가정하므로(서버 dist 계약) 반올림해 넘긴다.
   const resultDist =
@@ -327,9 +330,9 @@ export const SmartPickSection = ({
                     )}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                    {enriched?.rating != null && (
+                    {resultRating !== null && (
                       <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                        <Star className="size-3 fill-current" /> {enriched.rating}
+                        <Star className="size-3 fill-current" /> {resultRating}
                       </span>
                     )}
                     {enriched && enriched.avgSatisfactionScore !== null && (

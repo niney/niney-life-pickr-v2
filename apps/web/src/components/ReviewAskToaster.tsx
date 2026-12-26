@@ -29,8 +29,9 @@ export const ReviewAskToaster = (): null => {
       new URLSearchParams(window.location.search).get('tab') === 'ask';
     if (onThisAskTab) return;
 
-    // 어떤 상세 레이아웃에서 떠났든 canonical 상세 라우트의 Ask 탭으로 복귀.
-    const goAsk = () => navigate(`/restaurants/${placeId}?tab=ask`);
+    // 어떤 상세 레이아웃에서 떠났든 지금 쓰는 맛집 화면(v2) 상세의 Ask 탭으로 복귀 — 옛 v1 상세(/restaurants/:id)는
+    // 지도·시트가 없는 예전 화면이다.
+    const goAsk = () => navigate(`/restaurants-v2/${placeId}?tab=ask`);
 
     if (!ok) {
       toast.error('답변을 가져오지 못했어요', {

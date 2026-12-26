@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type { SettlementDraftType } from '@repo/api-contract';
@@ -61,6 +61,11 @@ const useHandlers = (drafts: SettlementDraftType[]) => {
   return calls;
 };
 
+const LocationProbe = () => {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname}</div>;
+};
+
 const renderAt = (path: string) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
@@ -68,9 +73,12 @@ const renderAt = (path: string) => {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
+        <LocationProbe />
         <Routes>
           <Route path="/me/settlements/new" element={<SettlementNewPage />} />
+          <Route path="/restaurants/:placeId/settle/new" element={<SettlementNewPage />} />
           <Route path="/restaurants/:placeId/settle/:id/edit" element={<SettlementNewPage />} />
+          <Route path="/restaurants-v2/:placeId" element={<div>맛집 상세</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -156,5 +164,14 @@ describe('SettlementNewPage', () => {
     // create 모드에선 식당 미지정 슬롯이 바로 이 화면의 슬롯이다.
     expect(await screen.findByDisplayValue('엉뚱이')).toBeInTheDocument();
     expect(calls.drafts).toBe(1);
+  });
+
+  it('식당에서 시작한 새 정산의 첫 단계 "뒤로"는 지금 쓰는 맛집 화면(v2)의 그 식당 상세로', async () => {
+    useHandlers([]);
+    renderAt(`/restaurants/${TEST_PLACE_ID}/settle/new`);
+    expect(await screen.findByText(/정산하기 · 초밥천국/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(await screen.findByText('맛집 상세')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/restaurants-v2/${TEST_PLACE_ID}`);
   });
 });

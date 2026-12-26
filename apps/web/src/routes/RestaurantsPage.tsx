@@ -1,10 +1,11 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { List, MapIcon } from 'lucide-react';
 import type { RestaurantPublicListItemType } from '@repo/api-contract';
 import { useRestaurantFavorites, useRestaurantsPublicPages } from '@repo/shared';
 import { isRestaurantSortKey, PublicRestaurantList } from '~/components/restaurant/PublicRestaurantList';
 import { RestaurantDetailWarmup } from '~/components/restaurant/RestaurantDetailWarmup';
+import { listSearchOf, nextDetailNavState } from '~/components/restaurant/detailNav';
 import { toFavoriteItem } from '~/components/restaurant/favoriteSnapshot';
 import { PublicRestaurantsMap } from '~/components/restaurant/PublicRestaurantsMap';
 import { Button } from '~/components/ui/button';
@@ -42,9 +43,18 @@ export const RestaurantsPage = () => {
   // 클로저). 그대로 콜백 deps 에 두면 식당을 고를 때마다 handleSelectItem 이 새 참조가 되어 카드
   // 80장의 memo 가 전부 깨진다 — favoritesRef 와 같은 방식으로 최신 함수만 ref 에 담아 둔다.
   const navigate = useNavigate();
+  const location = useLocation();
   const navigateRef = useRef(navigate);
+  // 지금 주소(검색어·기록 state)도 같은 이유로 ref — 가게를 고를 때 목록 조건을 넘기고 기록 수를 센다(detailNav).
+  const currentLocation = {
+    search: location.search,
+    state: location.state as unknown,
+    inDetail: placeId !== null,
+  };
+  const locationRef = useRef(currentLocation);
   useEffect(() => {
     navigateRef.current = navigate;
+    locationRef.current = currentLocation;
   });
 
   const setParam = useCallback(
@@ -97,8 +107,13 @@ export const RestaurantsPage = () => {
 
   const handleSelectItem = useCallback((id: string) => {
     // 식당 선택 = path 전환 (push) — 식당 간 뒤로가기 가능, tab query 는
-    // 초기화(home). 기존 list 검색/필터 query 는 보존.
-    navigateRef.current({ pathname: `/restaurants/${id}`, search: window.location.search });
+    // 초기화(home — 상세 전용 tab 은 뺀다). 기존 list 검색/필터 query 는 보존. state 는 닫기가 몇 칸 뒤로 갈지.
+    const from = locationRef.current;
+    const search = listSearchOf(from.search);
+    navigateRef.current(
+      { pathname: `/restaurants/${id}`, search },
+      { state: nextDetailNavState(from, search) },
+    );
     setMobileView('list');
   }, []);
 
@@ -150,6 +165,10 @@ export const RestaurantsPage = () => {
             onTogglePanelSide={togglePanelSide}
             isFavorite={favorites.isFavorite}
             onToggleFavorite={handleToggleFavorite}
+            // 빈 목록·실패의 다음 할 일(v2 와 같은 규칙) — 지역으로 좁혔을 때만 '전체 지역에서 보기'.
+            onClearArea={bbox !== null ? handleClearArea : undefined}
+            onRetry={() => void list.refetch()}
+            isRetrying={list.isError && list.isFetching}
           />
         </aside>
 

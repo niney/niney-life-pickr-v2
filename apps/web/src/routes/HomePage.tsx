@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useRestaurantFavorites, useRestaurantRanking } from '@repo/shared';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { cn } from '~/lib/utils';
+import { RetryButton } from '~/components/restaurant/RetryButton';
 import { SmartPickSection } from '~/components/restaurant/SmartPickSection';
 import { RestaurantFavoritesStrip } from '~/components/restaurant/RestaurantFavoritesStrip';
 import { loadSerifFont } from '~/lib/serifFont';
@@ -12,12 +12,45 @@ const PAGE_SIZE = 20;
 
 type Sort = 'positive' | 'negative';
 
+// 랭킹 정렬·중립·쪽 번호는 주소(?sort=negative&neutral=exclude&page=2)에 둔다 — 화면 상태로만 두면 가게 상세에 갔다가
+// 뒤로 오면 1쪽·기본 정렬로 돌아갔다. 기본값(긍정·중립 포함·1쪽)은 주소에 남기지 않고, 이상한 값은 기본값으로 읽는다.
+interface RankingParams {
+  sort: Sort;
+  excludeNeutral: boolean;
+  page: number;
+}
+const readRankingParams = (params: URLSearchParams): RankingParams => {
+  const page = Number(params.get('page'));
+  return {
+    sort: params.get('sort') === 'negative' ? 'negative' : 'positive',
+    excludeNeutral: params.get('neutral') === 'exclude',
+    page: Number.isInteger(page) && page >= 1 ? page : 1,
+  };
+};
+
 export const HomePage = () => {
   // 아래 타로·사주 안내 카드의 제목이 세리프(font-serif-kr)다 — 글꼴 CSS 는 쓰는 화면에서만 받는다.
   loadSerifFont();
-  const [sort, setSort] = useState<Sort>('positive');
-  const [excludeNeutral, setExcludeNeutral] = useState(false);
-  const [offset, setOffset] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { sort, excludeNeutral, page } = readRankingParams(searchParams);
+  const offset = (page - 1) * PAGE_SIZE;
+
+  // 정렬·필터·쪽을 바꾸는 건 같은 화면 안의 조작이라 기록을 쌓지 않는다(replace) — 뒤로가기는 상세 → 랭킹 한 번.
+  const setRanking = (next: RankingParams) => {
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next.sort === 'positive') params.delete('sort');
+        else params.set('sort', next.sort);
+        if (next.excludeNeutral) params.set('neutral', 'exclude');
+        else params.delete('neutral');
+        if (next.page === 1) params.delete('page');
+        else params.set('page', String(next.page));
+        return params;
+      },
+      { replace: true },
+    );
+  };
 
   // 맛집 즐겨찾기 — 페이지당 1회 호출 원칙. 픽 섹션(즐겨찾기 뽑기 모드)과
   // 스트립이 같은 인스턴스를 공유한다.
@@ -33,14 +66,13 @@ export const HomePage = () => {
 
   const onChangeSort = (next: Sort) => {
     if (next === sort) return;
-    setSort(next);
-    setOffset(0);
+    setRanking({ sort: next, excludeNeutral, page: 1 });
   };
   const onToggleNeutral = (next: boolean) => {
     if (next === excludeNeutral) return;
-    setExcludeNeutral(next);
-    setOffset(0);
+    setRanking({ sort, excludeNeutral: next, page: 1 });
   };
+  const goToPage = (next: number) => setRanking({ sort, excludeNeutral, page: Math.max(1, next) });
 
   const items = ranking.data?.items ?? [];
   const total = ranking.data?.total ?? 0;
@@ -153,8 +185,11 @@ export const HomePage = () => {
 
       {ranking.isLoading ? (
         <p className="py-12 text-center text-sm text-muted-foreground">불러오는 중…</p>
-      ) : ranking.isError ? (
-        <p className="py-12 text-center text-sm text-destructive">랭킹을 불러오지 못했습니다.</p>
+      ) : ranking.isError && !ranking.data ? (
+        <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-destructive">
+          랭킹을 불러오지 못했습니다.
+          <RetryButton onRetry={() => void ranking.refetch()} retrying={ranking.isFetching} />
+        </div>
       ) : items.length === 0 ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
           조건에 맞는 식당이 아직 없습니다.
@@ -175,7 +210,7 @@ export const HomePage = () => {
             variant="outline"
             size="sm"
             disabled={!hasPrev}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            onClick={() => goToPage(page - 1)}
           >
             이전
           </Button>
@@ -186,7 +221,7 @@ export const HomePage = () => {
             variant="outline"
             size="sm"
             disabled={!hasNext}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
+            onClick={() => goToPage(page + 1)}
           >
             다음
           </Button>

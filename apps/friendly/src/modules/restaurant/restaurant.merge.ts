@@ -4,6 +4,7 @@
 //
 // 머지 규칙은 어드민과 합의된 "전 필드 Naver 1순위" + 필드별 폴백:
 //   rating / reviewCount    → Naver > DC > 테이블링 (단 UI 는 sources 분리값 우선)
+//                             별점 0 이하는 '없음'으로 보고 다음 출처로 넘어간다(positiveRating)
 //   phone / address         → Naver > DC > 테이블링
 //   businessHours           → Naver text > 테이블링 요일별 직렬화 > DC summary
 //                             (테이블링이 가게 직접 관리 데이터라 DC 요약보다 정확)
@@ -16,18 +17,19 @@
 //
 // 테이블링은 partner 행(숫자 idx) 만 융합 대상 — 미입점 place 행은 얕은
 // 스냅샷(다른 shape) 이라 공개 경로에서 제외한다.
-import type {
-  BlogReviewType,
-  DiningcodeShopDataType,
-  MenuGroupType,
-  MenuItemType,
-  NaverPlaceDataType,
-  PublicDiningcodeAddonType,
-  PublicSourcesType,
-  PublicStoredReviewCountType,
-  PublicTablingAddonType,
-  TablingBusinessDayType,
-  TablingShopDataType,
+import {
+  positiveRating,
+  type BlogReviewType,
+  type DiningcodeShopDataType,
+  type MenuGroupType,
+  type MenuItemType,
+  type NaverPlaceDataType,
+  type PublicDiningcodeAddonType,
+  type PublicSourcesType,
+  type PublicStoredReviewCountType,
+  type PublicTablingAddonType,
+  type TablingBusinessDayType,
+  type TablingShopDataType,
 } from '@repo/api-contract';
 import { isVolatileNaverPhoto } from '../media/panorama-cache.js';
 
@@ -158,14 +160,15 @@ export const mergeBusinessHours = (
   return null;
 };
 
+// 네이버는 별점 없는 가게를 0 으로 준다 — 0 을 값으로 받으면 다이닝코드·테이블링 별점이 있어도 '★0' 이 된다.
 export const mergeRating = (
   naverRow: MergeRestaurantRow | null,
   dcSnap: DiningcodeSnapshot | null,
   tbSnap: TablingSnapshot | null = null,
-): number | null => {
-  if (naverRow?.rating !== null && naverRow?.rating !== undefined) return naverRow.rating;
-  return dcSnap?.scoreDetail?.average ?? tbSnap?.rating ?? null;
-};
+): number | null =>
+  positiveRating(naverRow?.rating) ??
+  positiveRating(dcSnap?.scoreDetail?.average) ??
+  positiveRating(tbSnap?.rating);
 
 export const mergeReviewCount = (
   naverRow: MergeRestaurantRow | null,
@@ -335,6 +338,7 @@ export interface TablingRowMeta {
   siteReviewCount: number | null;
 }
 
+// 출처별 별점도 0 이하는 null — 상세 머리줄의 출처별 분리값에 '네이버 0.0' 이 끼지 않게.
 export const computeSources = (
   naverRow: MergeRestaurantRow | null,
   naverSnap: NaverSnapshot | null,
@@ -345,12 +349,16 @@ export const computeSources = (
     naverRow && naverSnap
       ? {
           placeId: naverSnap.placeId,
-          rating: naverRow.rating,
+          rating: positiveRating(naverRow.rating),
           siteReviewCount: naverRow.reviewCount,
           rawSourceUrl: naverRow.rawSourceUrl,
         }
       : null;
-  return { naver, diningcode: dc, tabling };
+  return {
+    naver,
+    diningcode: dc ? { ...dc, rating: positiveRating(dc.rating) } : null,
+    tabling: tabling ? { ...tabling, rating: positiveRating(tabling.rating) } : null,
+  };
 };
 
 export const computeStoredReviewCount = (

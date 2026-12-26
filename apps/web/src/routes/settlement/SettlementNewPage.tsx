@@ -185,11 +185,11 @@ export const SettlementNewPage = () => {
     else if (step === 'review') setStep('edit');
     else {
       // step==='participants' 의 뒤로가기. edit 모드는 결과 페이지로, create 는
-      // 식당 상세로 (또는 history).
+      // 식당 상세로 (또는 history). 상세는 지금 쓰는 맛집 화면(v2) — 옛 v1 상세로 보내지 않는다.
       if (isEdit && id && placeId) {
         navigate(`/restaurants/${placeId}/settle/${id}`);
       } else if (placeId) {
-        navigate(`/restaurants/${placeId}`);
+        navigate(`/restaurants-v2/${placeId}`);
       } else {
         navigate('/me/settlements');
       }

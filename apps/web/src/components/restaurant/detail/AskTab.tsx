@@ -3,45 +3,14 @@ import { Loader2, MessageSquareText, Send, Sparkles, Star } from 'lucide-react';
 import { useReviewAskStore, useReviewQaReady } from '@repo/shared';
 import type { ReviewAskResultType } from '@repo/api-contract';
 import { Badge } from '~/components/ui/badge';
+import { RetryButton } from '../RetryButton';
+import { ASK_SUGGESTIONS } from './askSuggestions';
 
 interface Props {
   placeId: string;
   // 완료 토스트 제목에 식당명을 싣기 위해 부모(상세)가 전달.
   restaurantName?: string | null;
 }
-
-const SUGGESTED = [
-  '주차 돼요?',
-  '웨이팅 긴가요?',
-  '대표 메뉴 뭐예요?',
-  '분위기 어때요?',
-  '양은 푸짐한가요?',
-  '가격대 어때요?',
-  '가성비 좋아요?',
-  '맛없다는 평도 있어요?',
-  '직원분들 친절해요?',
-  '아이랑 가도 괜찮아요?',
-  '데이트하기 좋아요?',
-  '단체 모임 가능해요?',
-  '재방문하고 싶다는 평 많아요?',
-  '매운 메뉴 있어요?',
-  '혼밥하기 괜찮아요?',
-  '술 한잔하기 좋아요?',
-  '룸(개별 공간) 있어요?',
-  '매장 깨끗한가요?',
-  '어떤 메뉴가 인기예요?',
-  '예약 되나요?',
-  // 특별 관련 주제 (상황·니치)
-  '여기만의 특별한 점이 있어요?',
-  '기념일에 가기 좋아요?',
-  '반려동물 동반 되나요?',
-  '채식 메뉴 있어요?',
-  '뷰가 좋아요?',
-  '사진 찍기 좋아요?',
-  '콜키지 되나요?',
-  '노키즈존인가요?',
-  '시즌 한정 메뉴 있어요?',
-];
 
 const CONFIDENCE_LABEL: Record<ReviewAskResultType['confidence'], string> = {
   high: '신뢰도 높음',
@@ -57,11 +26,13 @@ export const AskTab = ({ placeId, restaurantName }: Props) => {
   // 진행 중 요청·결과는 전역 store — 탭/페이지를 떠나도 살아남고, 재진입 시
   // 식당별 마지막 Q&A 가 즉시 복원된다(영속).
   const ask = useReviewAskStore((s) => s.ask);
-  const pending = useReviewAskStore((s) => !!s.inFlight[placeId]);
+  // 진행 중인 질문 — 홈 탭의 추천 질문처럼 다른 곳에서 묻고 들어오면 입력칸에 지난 질문 대신 이것을 보인다.
+  const inFlightQuery = useReviewAskStore((s) => s.inFlight[placeId]?.query);
+  const pending = inFlightQuery !== undefined;
   const isError = useReviewAskStore((s) => !!s.errorByPlace[placeId]);
   const last = useReviewAskStore((s) => s.lastByPlace[placeId]);
   const isFresh = useReviewAskStore((s) => !!s.freshThisSession[placeId]);
-  const [query, setQuery] = useState(last?.query ?? '');
+  const [query, setQuery] = useState(inFlightQuery ?? last?.query ?? '');
 
   const result: ReviewAskResultType | null = last?.result ?? null;
   // 이번 세션에서 직접 물어본 답이 아니라 영속 복원된 '지난 답변'이면 안내.
@@ -79,6 +50,16 @@ export const AskTab = ({ placeId, restaurantName }: Props) => {
     return (
       <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
         <Loader2 className="mr-2 size-4 animate-spin" /> 불러오는 중…
+      </div>
+    );
+  }
+
+  // 준비 여부 조회가 실패했으면 '준비 안 됨'이 아니라 실패로 안내한다(받은 값이 있으면 그 값으로 그린다).
+  if (ready.isError && !ready.data) {
+    return (
+      <div className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-destructive">
+        질문 준비 상태를 확인하지 못했어요.
+        <RetryButton onRetry={() => void ready.refetch()} retrying={ready.isFetching} />
       </div>
     );
   }
@@ -125,7 +106,7 @@ export const AskTab = ({ placeId, restaurantName }: Props) => {
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {SUGGESTED.map((s) => (
+        {ASK_SUGGESTIONS.map((s) => (
           <button
             key={s}
             type="button"

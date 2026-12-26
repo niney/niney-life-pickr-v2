@@ -122,4 +122,16 @@ describe('restaurant-preview (OG)', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).not.toContain('rel="preload" as="image"');
   });
+
+  it('네이버 별점 0(별점 없음)은 설명·JSON-LD 에 "평점 0.0" 으로 싣지 않는다', async () => {
+    const placeId = stamp();
+    await service.upsertRestaurantFromCrawl(placeData({ placeId, rating: 0, reviewCount: 12 }));
+
+    const res = await app.inject({ method: 'GET', url: `/r/${placeId}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain('평점');
+    expect(res.body).not.toContain('aggregateRating');
+    // 리뷰 수는 그대로 싣는다.
+    expect(res.body).toContain('리뷰 12');
+  });
 });

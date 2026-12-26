@@ -68,3 +68,9 @@ export const recomputeCanonicalAggregates = (
     mixedCount,
   };
 };
+
+// 가게 별점 — 0 이하는 '별점 없음'으로 본다. 네이버는 별점이 안 붙은 가게를 0 으로 준다(2026-12 공개 460곳 중 90곳).
+// 그대로 두면 목록·상세에 '★0', 공유 미리보기에 '평점 0.0' 이 뜨고, 상세 머지의 다이닝코드·테이블링 대체(??)도 0 에서
+// 멈춘다. 서버 공개 경로(머지·공개 목록 베이스·SEO)와 웹 표시가 이 한 규칙을 쓴다. 저장값(Restaurant.rating)은 그대로다.
+export const positiveRating = (rating: number | null | undefined): number | null =>
+  typeof rating === 'number' && Number.isFinite(rating) && rating > 0 ? rating : null;

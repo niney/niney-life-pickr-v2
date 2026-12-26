@@ -89,6 +89,8 @@ export const PublicRestaurantsMap = ({
   // 으로만 트리거 — 단순 호버로는 패닝하지 않는다. 이건 사용자 인터랙션이 아니라
   // 시스템 동작 — onViewportChangeEnd 안 발사. 선택 하나에 한 번만 — items 는 선택보다 늦게 올 수 있어
   // deps 에 있지만, "더 보기"·재검색으로 목록만 바뀔 때 사용자가 옮긴 지도를 끌어오지 않는다.
+  // 상세 주소로 바로 들어오면 선택이 지도보다 먼저 정해진다 — 지도 키가 늦게 와 지도가 나중에 그려져도 가게로 가도록
+  // apiKey 도 deps 에 둔다(focusCoord 와 같은 이유).
   const flownPlaceIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!selectedPlaceId) {
@@ -100,7 +102,7 @@ export const PublicRestaurantsMap = ({
     if (!target || target.latitude === null || target.longitude === null) return;
     flownPlaceIdRef.current = selectedPlaceId;
     handleRef.current.flyTo(target.latitude, target.longitude);
-  }, [selectedPlaceId, items]);
+  }, [selectedPlaceId, items, apiKey]);
 
   // 더블클릭 = 해당 식당으로 확대. zoomFocus 참조가 바뀔 때마다 flyToZoomIn —
   // 클릭 패닝(줌 유지)과 달리 ZOOM_IN_LEVEL 까지 당긴다(이미 더 확대면 유지).

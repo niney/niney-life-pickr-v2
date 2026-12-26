@@ -44,6 +44,7 @@ describe('restaurant-public-base', () => {
     snapshotJson?: string;
     name?: string;
     category?: string | null;
+    rating?: number | null;
   }): Promise<{ id: string; canonicalId: string; placeId: string | null }> => {
     const key = stamp();
     const source = opts.source ?? 'naver';
@@ -55,6 +56,7 @@ describe('restaurant-public-base', () => {
         placeId,
         name: opts.name ?? '베이스 테스트',
         category: opts.category === undefined ? '한식' : opts.category,
+        rating: opts.rating ?? null,
         rawSourceUrl: 'https://example.com',
         snapshotJson: opts.snapshotJson ?? '{}',
         ...(opts.canonicalId
@@ -161,6 +163,20 @@ describe('restaurant-public-base', () => {
     });
     expect(item(wrongTypes.id)).toMatchObject({ latitude: null, longitude: null, roadAddress: null, thumbnailUrl: null });
     expect(item(broken.id)).toMatchObject({ latitude: null, longitude: null, roadAddress: null, thumbnailUrl: null });
+  });
+
+  it('네이버 별점 0 은 "별점 없음"(null) 으로 싣는다 — 저장값은 그대로', async () => {
+    const zero = await seed({ rating: 0 });
+    const rated = await seed({ rating: 4.3 });
+    const base = await getPublicRestaurantBase(prisma);
+    const item = (id: string) => base.rows.find((r) => r.id === id)!.item;
+    expect(item(zero.id).rating).toBeNull();
+    expect(item(rated.id).rating).toBe(4.3);
+    const stored = await prisma.restaurant.findUnique({
+      where: { id: zero.id },
+      select: { rating: true },
+    });
+    expect(stored?.rating).toBe(0);
   });
 
   it('메뉴 이름은 등록 메뉴·메뉴 묶음·메뉴판 사진에서 모으고, 네이버에 없으면 형제 출처를 쓴다', async () => {

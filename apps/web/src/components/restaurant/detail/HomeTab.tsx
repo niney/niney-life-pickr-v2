@@ -1,8 +1,15 @@
-import { ArrowRight, MapPin, Star } from 'lucide-react';
-import type { RestaurantInsightsType, RestaurantPublicDetailType } from '@repo/api-contract';
+import { ArrowRight, MapPin, Sparkles, Star } from 'lucide-react';
+import {
+  positiveRating,
+  type RestaurantInsightsType,
+  type RestaurantPublicDetailType,
+} from '@repo/api-contract';
+import { useReviewAskStore } from '@repo/shared';
 import { restaurantHeroThumbnailUrl } from '@repo/utils';
 import { Button } from '~/components/ui/button';
 import { ImgWithFallback } from '~/components/ImgWithFallback';
+import { RetryButton } from '../RetryButton';
+import { ASK_SUGGESTIONS, HOME_ASK_SUGGESTION_COUNT } from './askSuggestions';
 import {
   AiSummary,
   MenuGrid,
@@ -22,6 +29,10 @@ interface Props {
   detail: RestaurantPublicDetailType;
   insights: RestaurantInsightsType | undefined;
   insightsLoading: boolean;
+  // 분석 조회가 실패해 받은 값이 없는지 — '아직 분석된 리뷰가 없습니다'로 잘못 안내하지 않게 따로 받는다.
+  insightsError?: boolean;
+  onRetryInsights?(): void;
+  insightsRetrying?: boolean;
   onChangeTab(tab: TabKey): void;
   onSelectTip(term: string): void;
   onSelectMenu(name: string): void;
@@ -40,6 +51,9 @@ export const HomeTab = ({
   detail,
   insights,
   insightsLoading,
+  insightsError = false,
+  onRetryInsights,
+  insightsRetrying = false,
   onChangeTab,
   onSelectTip,
   onSelectMenu,
@@ -162,11 +176,18 @@ export const HomeTab = ({
         <section className="border-t px-4 pt-4 text-xs text-muted-foreground">
           분석 정보 불러오는 중…
         </section>
+      ) : insightsError ? (
+        <section className="flex items-center justify-between gap-2 border-t px-4 pt-4 text-xs text-destructive">
+          분석 정보를 불러오지 못했습니다.
+          {onRetryInsights && <RetryButton onRetry={onRetryInsights} retrying={insightsRetrying} />}
+        </section>
       ) : (
         <section className="border-t px-4 pt-4 text-xs text-muted-foreground">
           아직 분석된 리뷰가 없습니다.
         </section>
       )}
+
+      {canOpen('ask') && <AskEntry detail={detail} onOpen={() => onChangeTab('ask')} />}
 
       {detail.tour && (
         <section className="space-y-2 border-t px-4 pt-4">
@@ -237,14 +258,15 @@ export const HomeTab = ({
 
 // 별점 라인 — 출처가 둘 이상이면 "★ 4.4 (네이버 4.2 · 다이닝코드 4.6 ·
 // 테이블링 4.8)" 처럼 대표값 + 출처별 분리값을 함께 표시. 하나면 그 값 단독.
+// 0 이하는 '별점 없음'(서버가 null 로 주지만 옛 응답 캐시에도 '★0'·'네이버 0.0' 이 뜨지 않게).
 const SourceRatingLine = ({ detail }: { detail: RestaurantPublicDetailType }) => {
   const entries = [
-    { label: '네이버', rating: detail.sources.naver?.rating ?? null },
-    { label: '다이닝코드', rating: detail.sources.diningcode?.rating ?? null },
-    { label: '테이블링', rating: detail.sources.tabling?.rating ?? null },
+    { label: '네이버', rating: positiveRating(detail.sources.naver?.rating) },
+    { label: '다이닝코드', rating: positiveRating(detail.sources.diningcode?.rating) },
+    { label: '테이블링', rating: positiveRating(detail.sources.tabling?.rating) },
   ].filter((e): e is { label: string; rating: number } => e.rating !== null);
   if (entries.length === 0) return null;
-  const main = detail.rating ?? entries[0]!.rating;
+  const main = positiveRating(detail.rating) ?? entries[0]!.rating;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
       <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
@@ -280,6 +302,47 @@ const ReviewCountLine = ({ detail }: { detail: RestaurantPublicDetailType }) => 
         </span>
       )}
     </div>
+  );
+};
+
+// 'AI 질문' 탭 입구 — 탭 줄 여섯째 칸에만 있어 거의 쓰이지 않았다(10일 2건, 공개 460곳 중 459곳 질문 가능).
+// 분석 바로 아래에서 탭으로 보내고, 추천 질문을 누르면 그 질문을 바로 묻고 탭으로 간다(질문 탭의 칩과 같은 동작 —
+// 답은 전역 스토어가 받아 두어 탭을 옮겨도 이어진다). 준비 안 된 가게는 질문 탭이 안내한다.
+const AskEntry = ({
+  detail,
+  onOpen,
+}: {
+  detail: RestaurantPublicDetailType;
+  onOpen(): void;
+}) => {
+  const ask = useReviewAskStore((s) => s.ask);
+  return (
+    <section className="space-y-2 border-t px-4 pt-4">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-primary/10"
+      >
+        <Sparkles className="size-4 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1">이 가게에 대해 AI 에게 물어보기</span>
+        <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+      <div className="flex flex-wrap gap-1.5">
+        {ASK_SUGGESTIONS.slice(0, HOME_ASK_SUGGESTION_COUNT).map((q) => (
+          <button
+            key={q}
+            type="button"
+            onClick={() => {
+              void ask(detail.placeId, q, detail.name);
+              onOpen();
+            }}
+            className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 };
 

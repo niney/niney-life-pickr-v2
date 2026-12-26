@@ -4,6 +4,7 @@ import type {
   RestaurantInsightsType,
   RestaurantPublicDetailType,
 } from '@repo/api-contract';
+import { RetryButton } from '../RetryButton';
 import { AiSummary } from './shared';
 import { CategoryTree } from './CategoryTree';
 import { ClusterTopics } from './ClusterTopics';
@@ -12,6 +13,10 @@ interface Props {
   detail: RestaurantPublicDetailType;
   insights: RestaurantInsightsType | undefined;
   insightsLoading: boolean;
+  // 분석 조회가 실패해 받은 값이 없는지 — '분석 없음'과 나눠 실패 안내 + 다시 시도를 보인다.
+  insightsError?: boolean;
+  onRetryInsights?(): void;
+  insightsRetrying?: boolean;
   onSelectTip(term: string): void;
   onSelectMenu(name: string): void;
 }
@@ -24,6 +29,9 @@ export const InsightsTab = ({
   detail,
   insights,
   insightsLoading,
+  insightsError = false,
+  onRetryInsights,
+  insightsRetrying = false,
   onSelectTip,
   onSelectMenu,
 }: Props) => {
@@ -37,6 +45,14 @@ export const InsightsTab = ({
     return (
       <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">
         <Loader2 className="mr-2 size-4 animate-spin" /> 분석 정보 불러오는 중…
+      </div>
+    );
+  }
+  if (insightsError && !insights) {
+    return (
+      <div className="mx-4 my-6 flex flex-col items-center gap-2 rounded-md border border-dashed px-4 py-8 text-center text-sm text-destructive">
+        분석 정보를 불러오지 못했습니다.
+        {onRetryInsights && <RetryButton onRetry={onRetryInsights} retrying={insightsRetrying} />}
       </div>
     );
   }

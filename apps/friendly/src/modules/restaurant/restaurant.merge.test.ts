@@ -290,6 +290,32 @@ describe('mergeRating + mergeReviewCount', () => {
       ),
     ).toBe(4.6);
   });
+  // 네이버는 별점 없는 가게를 0 으로 준다 — '별점 없음'으로 보고 다음 출처로 넘어간다.
+  it('0 이하 별점은 없음으로 보고 다이닝코드 → 테이블링 순으로 대체, 모두 없으면 null', () => {
+    const dcWith = (average: number | null) =>
+      dcSnap({
+        scoreDetail: {
+          average,
+          total: 10,
+          reviewTotal: 8,
+          taste: null,
+          service: null,
+          price: null,
+          clean: null,
+          distribution: { s5: 0, s4_5: 0, s4: 0, s3_5: 0, s3: 0, s2: 0, s1: 0 },
+          tasteInfo: null,
+          priceInfo: null,
+          serviceInfo: null,
+          cleanInfo: null,
+          text: null,
+        },
+      });
+    expect(mergeRating(row({ rating: 0 }), dcWith(4.6), tbSnap())).toBe(4.6);
+    expect(mergeRating(row({ rating: 0 }), dcWith(0), tbSnap({ rating: 4.8 }))).toBe(4.8);
+    expect(mergeRating(row({ rating: -1 }), null, tbSnap({ rating: 4.8 }))).toBe(4.8);
+    expect(mergeRating(row({ rating: 0 }), dcWith(0), tbSnap({ rating: 0 }))).toBeNull();
+    expect(mergeRating(row({ rating: 0 }), null, null)).toBeNull();
+  });
   it('reviewCount Naver wins, DC fills with reviewTotal', () => {
     expect(mergeReviewCount(row({ reviewCount: 100 }), dcSnap({ scoreDetail: null }))).toBe(100);
     expect(
@@ -567,6 +593,19 @@ describe('computeSources', () => {
       diningcode: null,
       tabling: null,
     });
+  });
+  it('출처별 별점 0 이하는 null 로 — 머리줄에 "네이버 0.0" 이 끼지 않게', () => {
+    const got = computeSources(
+      row({ rating: 0 }),
+      naverSnap({ placeId: 'pid' }),
+      { vRid: 'v1', rating: 0, siteReviewCount: 3, rawSourceUrl: 'https://dc.example' },
+      { idx: 1, rating: 4.4, siteReviewCount: 5, rawSourceUrl: 'https://tb.example' },
+    );
+    expect(got.naver?.rating).toBeNull();
+    expect(got.diningcode?.rating).toBeNull();
+    expect(got.tabling?.rating).toBe(4.4);
+    // 나머지 필드는 그대로.
+    expect(got.diningcode).toMatchObject({ vRid: 'v1', siteReviewCount: 3 });
   });
 });
 

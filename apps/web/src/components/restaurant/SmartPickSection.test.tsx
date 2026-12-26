@@ -138,3 +138,55 @@ describe('SmartPickSection — 내 주변 게이트', () => {
     await waitFor(() => expect(rollButton()).toBeEnabled());
   });
 });
+
+// 뽑힌 가게 카드의 별점 — 네이버가 '별점 없음'에 주는 0 은 '★0' 으로 그리지 않는다(목록 카드와 같은 규칙).
+// 연출은 '동작 줄이기'로 건너뛰어(transitionend 없이) 바로 결과 카드를 본다.
+describe('SmartPickSection — 결과 카드 별점', () => {
+  const originalMatchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
+  const pickWith = async (rating: number | null) => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    server.use(
+      http.get(PUBLIC_LIST_URL, () =>
+        HttpResponse.json({ items: [{ ...listItem('1', '서울집'), rating }] }),
+      ),
+      http.post(`${PUBLIC_LIST_URL}/smart-pick`, () =>
+        HttpResponse.json({
+          picked: {
+            placeId: '1',
+            name: '서울집',
+            weight: 1,
+            avgSentimentScore: null,
+            avgSatisfactionScore: null,
+            avgTravelerScore: null,
+          },
+          candidates: 1,
+          strategy: 'balanced',
+        }),
+      ),
+    );
+    renderSection();
+    await waitFor(() => expect(rollButton()).toBeEnabled());
+    fireEvent.click(rollButton());
+    return screen.findByRole('link', { name: /상세 보기/ });
+  };
+
+  it('별점 0 은 그리지 않는다', async () => {
+    const card = await pickWith(0);
+    expect(card).toHaveTextContent('서울집');
+    expect(card.textContent).not.toMatch(/\b0\b/);
+  });
+
+  it('별점이 있으면 그대로 보인다', async () => {
+    const card = await pickWith(4.2);
+    expect(card).toHaveTextContent('4.2');
+  });
+});

@@ -25,13 +25,15 @@ export const SettlementResultPage = () => {
 
   const handleEdit = () => navigate(`/restaurants/${placeId}/settle/${id}/edit`);
 
-  const handleBack = () => navigate(`/restaurants/${placeId}`);
+  // 뒤로·삭제 뒤에는 그 식당 상세로 — 지금 쓰는 맛집 화면(v2). 옛 v1 상세(/restaurants/:id)로 보내지 않는다.
+  const restaurantPath = `/restaurants-v2/${placeId}`;
+  const handleBack = () => navigate(restaurantPath);
 
   const handleDelete = async () => {
     if (!window.confirm('이 정산 이력을 삭제할까요?')) return;
     try {
       await remove.mutateAsync(id);
-      navigate(`/restaurants/${placeId}`);
+      navigate(restaurantPath);
     } catch (e) {
       window.alert(e instanceof ApiError ? e.message : '삭제 실패');
     }
