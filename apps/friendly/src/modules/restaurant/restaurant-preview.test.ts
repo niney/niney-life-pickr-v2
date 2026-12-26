@@ -3,8 +3,10 @@ import type { FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import type { NaverPlaceDataType } from '@repo/api-contract';
+import { restaurantHeroThumbnailUrl } from '@repo/utils';
 import { buildApp } from '../../app.js';
 import { env } from '../../config/env.js';
+import { escapeHtml } from '../../lib/html.js';
 import { RestaurantService } from './restaurant.service.js';
 
 // 빌드된 dist/index.html 대신 소스 템플릿을 가리켜(구조 동일) OG 주입만 검증한다.
@@ -80,6 +82,8 @@ describe('restaurant-preview (OG)', () => {
       `property="og:image" content="${env.PUBLIC_ORIGIN}${panorama}"`,
     );
     expect(res.body).not.toContain('media/thumbnail');
+    // 대표 사진 미리받기도 화면처럼 사본 경로 그대로.
+    expect(res.body).toContain(`<link rel="preload" as="image" href="${panorama}"`);
   });
 
   it('대표이미지가 외부 CDN(http) 이면 og:image 는 thumbnail 프록시를 경유', async () => {
@@ -94,5 +98,28 @@ describe('restaurant-preview (OG)', () => {
     expect(res.body).toContain(
       `property="og:image" content="${env.PUBLIC_ORIGIN}/api/v1/media/thumbnail?url=`,
     );
+  });
+
+  it('공유 링크 HTML 은 상세 홈 탭의 대표 사진을 화면과 같은 주소로 미리 받는다', async () => {
+    const placeId = stamp();
+    const photo = 'https://phinf.pstatic.net/a.jpg';
+    await service.upsertRestaurantFromCrawl(placeData({ placeId, imageUrls: [photo] }));
+
+    const res = await app.inject({ method: 'GET', url: `/r/${placeId}` });
+    expect(res.statusCode).toBe(200);
+    // 웹 상세(HomeTab)의 <img src> 와 글자 하나까지 같아야 브라우저가 미리 받은 것을 쓴다(& 는 &amp; 로 적힌다).
+    const href = escapeHtml(restaurantHeroThumbnailUrl(photo));
+    expect(res.body).toContain(`<link rel="preload" as="image" href="${href}" fetchpriority="high"`);
+  });
+
+  it('다른 탭으로 연 링크(?tab=menu)에는 대표 사진이 없어 미리 받지 않는다', async () => {
+    const placeId = stamp();
+    await service.upsertRestaurantFromCrawl(
+      placeData({ placeId, imageUrls: ['https://phinf.pstatic.net/a.jpg'] }),
+    );
+
+    const res = await app.inject({ method: 'GET', url: `/r/${placeId}?tab=menu` });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain('rel="preload" as="image"');
   });
 });

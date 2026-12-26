@@ -307,16 +307,18 @@ export const useRestaurantMapFit = ({
 };
 
 // 공개 식당 상세. placeId 가 null/빈 문자열이면 비활성화 — 패널 닫힘 상태.
+/** 공개 상세 조회 설정 — 화면(useRestaurantPublic)과 웹의 첫 진입 미리 받기(apps/web lib/routePreload)가 같은 캐시를 쓴다. */
+export const restaurantPublicQuery = (placeId: string | null) => ({
+  queryKey: ['restaurant', 'public', 'detail', placeId] as const,
+  queryFn: () => {
+    if (!placeId) throw new Error('placeId required');
+    return restaurantApi.publicByPlaceId(placeId);
+  },
+  staleTime: 60_000,
+});
+
 export const useRestaurantPublic = (placeId: string | null) =>
-  useQuery({
-    queryKey: ['restaurant', 'public', 'detail', placeId],
-    queryFn: () => {
-      if (!placeId) throw new Error('placeId required');
-      return restaurantApi.publicByPlaceId(placeId);
-    },
-    enabled: !!placeId,
-    staleTime: 60_000,
-  });
+  useQuery({ ...restaurantPublicQuery(placeId), enabled: !!placeId });
 
 // 공개 가중 랜덤 픽 — 사용자 트리거(굴리기 버튼) 액션이라 mutation. 매 굴림이
 // 새 랜덤이어야 하므로 캐싱하지 않는다.
@@ -406,16 +408,18 @@ export const useRestaurantPublicReviews = (
   });
 };
 
+/** 공개 인사이트 조회 설정 — restaurantPublicQuery 와 같은 이유로 따로 둔다. */
+export const restaurantPublicInsightsQuery = (placeId: string | null) => ({
+  queryKey: ['restaurant', 'public', 'insights', placeId] as const,
+  queryFn: () => {
+    if (!placeId) throw new Error('placeId required');
+    return restaurantApi.publicInsights(placeId);
+  },
+  staleTime: 60_000,
+});
+
 export const useRestaurantPublicInsights = (placeId: string | null) =>
-  useQuery({
-    queryKey: ['restaurant', 'public', 'insights', placeId],
-    queryFn: () => {
-      if (!placeId) throw new Error('placeId required');
-      return restaurantApi.publicInsights(placeId);
-    },
-    enabled: !!placeId,
-    staleTime: 60_000,
-  });
+  useQuery({ ...restaurantPublicInsightsQuery(placeId), enabled: !!placeId });
 
 // "여행자" 탭 — 여행로그 집계. placeId null 이면 비활성(탭이 닫혀 있거나 매칭 없음). 재적재 때만 바뀌는 값이라 5분.
 export const useRestaurantPublicTourStats = (placeId: string | null) =>

@@ -1,6 +1,6 @@
 import { ArrowRight, MapPin, Star } from 'lucide-react';
 import type { RestaurantInsightsType, RestaurantPublicDetailType } from '@repo/api-contract';
-import { reviewThumbnailUrl } from '@repo/utils';
+import { restaurantHeroThumbnailUrl } from '@repo/utils';
 import { Button } from '~/components/ui/button';
 import { ImgWithFallback } from '~/components/ImgWithFallback';
 import {
@@ -32,9 +32,9 @@ interface Props {
 
 const HOME_MENU_PREVIEW = 4;
 const HOME_REVIEW_PREVIEW = 3;
-// 히어로 썸네일 폭(px) — 썸네일 프록시의 상한. 히어로는 모바일에선 화면 폭 전체, 어드민 상세에선
-// 900px 안팎까지 넓어져서 고밀도 화면에서도 흐려지지 않게 상한을 그대로 쓴다.
-const HERO_THUMB_WIDTH = 1200;
+// 히어로 썸네일은 썸네일 프록시의 상한 폭(1200px)으로 받는다 — 모바일에선 화면 폭 전체, 어드민 상세에선 900px 안팎까지
+// 넓어져서 고밀도 화면에서도 흐려지지 않게. 주소는 restaurantHeroThumbnailUrl 하나로 만든다 — 공유 링크(/r/:id) HTML 이
+// 같은 주소를 미리 받아 두므로(서버 restaurant-preview) 여기서 폭·인자를 따로 바꾸면 사진을 두 번 받는다.
 
 export const HomeTab = ({
   detail,
@@ -70,7 +70,7 @@ export const HomeTab = ({
       {/* 상세를 열면 가장 먼저 보이는 큰 이미지 — 원본 대신 프록시 썸네일(프록시 상한 폭)로 받고,
           첫 화면이라 lazy 를 끄고 우선순위를 올린다. 프록시가 실패하면 원본으로 되돌아간다. */}
       <ImgWithFallback
-        src={reviewThumbnailUrl(hero, HERO_THUMB_WIDTH)}
+        src={restaurantHeroThumbnailUrl(hero)}
         fallbackSrc={hero}
         loading="eager"
         fetchPriority="high"

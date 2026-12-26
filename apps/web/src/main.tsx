@@ -18,6 +18,7 @@ import {
   useGuestKeyStore,
 } from '@repo/shared';
 import { App } from './App';
+import { preloadEntryRoute } from './lib/routePreload';
 import { useThemeStore } from './stores/theme';
 import './styles/tailwind.css';
 import './styles/global.css';
@@ -83,6 +84,10 @@ configureApi({
     });
   },
 });
+
+// 첫 주소가 무거운 화면(맛집 상세·등산·건강식단 이야기)이면 그 화면의 코드와 주 데이터를 첫 렌더 전에 함께 받기 시작한다 —
+// 화면 코드를 받아 그린 뒤에야 데이터를 부르는 줄서기를 없앤다(lib/routePreload). API 설정(토큰) 뒤에 불러야 한다.
+preloadEntryRoute(window.location, queryClient, { signedIn: !!useAuthStore.getState().token });
 
 const applyMode = (mode: 'light' | 'dark') => {
   document.documentElement.classList.toggle('dark', mode === 'dark');

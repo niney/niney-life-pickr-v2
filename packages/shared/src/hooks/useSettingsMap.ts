@@ -57,13 +57,14 @@ export const useMapProviderSecret = (id: MapProviderIdType, enabled = true) =>
 
 // 공개 맛집 지도 페이지가 vworld WMTS 호출에 쓸 키. 키 미등록이면 404 — 호출
 // 자가 query.error 의 ApiError.statusCode 로 분기해 placeholder 노출.
-export const useMapPublicConfig = (enabled = true) =>
-  useQuery({
-    queryKey: ['settings', 'map', 'public'],
-    queryFn: settingsMapApi.publicConfig,
-    enabled,
-    staleTime: Infinity,
-    gcTime: Infinity,
-    // 404 는 정상 상태(키 미등록) — 자동 retry 안 함.
-    retry: false,
-  });
+/** 지도 공개 키 조회 설정 — 화면(useMapPublicConfig)과 웹의 첫 진입 미리 받기(apps/web lib/routePreload)가 같은 캐시를 쓴다. */
+export const mapPublicConfigQuery = () => ({
+  queryKey: ['settings', 'map', 'public'] as const,
+  queryFn: settingsMapApi.publicConfig,
+  staleTime: Infinity,
+  gcTime: Infinity,
+  // 404 는 정상 상태(키 미등록) — 자동 retry 안 함.
+  retry: false,
+});
+
+export const useMapPublicConfig = (enabled = true) => useQuery({ ...mapPublicConfigQuery(), enabled });

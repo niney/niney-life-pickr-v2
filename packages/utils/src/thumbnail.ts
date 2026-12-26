@@ -40,3 +40,13 @@ export const reviewThumbnailUrl = (
   if (quality !== undefined) params.set('q', String(quality));
   return `/api/v1/media/thumbnail?${params.toString()}`;
 };
+
+/** 맛집 상세 맨 위 대표 사진의 폭(프록시 상한). */
+export const RESTAURANT_HERO_THUMB_WIDTH = 1200;
+
+/**
+ * 맛집 상세 맨 위 대표 사진 주소 — 웹 상세(HomeTab)와 서버의 공유 링크 HTML(restaurant-preview 의 미리받기)이 둘 다 이걸
+ * 쓴다. 한 글자라도 다르면 브라우저가 미리 받은 사진을 쓰지 못하고 한 번 더 받는다.
+ */
+export const restaurantHeroThumbnailUrl = (originalUrl: string): string =>
+  reviewThumbnailUrl(originalUrl, RESTAURANT_HERO_THUMB_WIDTH);

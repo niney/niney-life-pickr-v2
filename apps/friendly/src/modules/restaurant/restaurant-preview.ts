@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Routes } from '@repo/api-contract';
+import { restaurantHeroThumbnailUrl } from '@repo/utils';
 import { env } from '../../config/env.js';
 import { escapeHtml, formatThousands } from '../../lib/html.js';
 import { RestaurantService, type RestaurantPublicSeoMeta } from './restaurant.service.js';
@@ -53,6 +54,8 @@ interface RestaurantOgMeta {
   jsonLd?: string;
   bodyHtml?: string;
   noindex?: boolean;
+  /** 첫 화면의 대표 사진 — head 에 미리받기로 걸어 JS·상세 조회를 기다리지 않고 받기 시작하게 한다. */
+  preloadImage?: string;
 }
 
 function buildMetaTags(og: RestaurantOgMeta): string {
@@ -77,6 +80,12 @@ function buildMetaTags(og: RestaurantOgMeta): string {
     `<meta name="twitter:image" content="${image}" />`,
   ];
   if (og.noindex) tags.push('<meta name="robots" content="noindex" />');
+  if (og.preloadImage) {
+    // 화면의 <img>(ImgWithFallback: referrerPolicy no-referrer)와 같은 조건이어야 미리 받은 것을 그대로 쓴다.
+    tags.push(
+      `<link rel="preload" as="image" href="${escapeHtml(og.preloadImage)}" fetchpriority="high" referrerpolicy="no-referrer" />`,
+    );
+  }
   if (og.jsonLd) tags.push(`<script type="application/ld+json">${og.jsonLd}</script>`);
   return tags.join('\n    ');
 }
@@ -200,7 +209,7 @@ export async function registerRestaurantPreview(app: FastifyInstance): Promise<v
   const service = new RestaurantService(app.prisma);
 
   const handler = async (
-    req: FastifyRequest<{ Params: { placeId: string } }>,
+    req: FastifyRequest<{ Params: { placeId: string }; Querystring: { tab?: string } }>,
     reply: FastifyReply,
   ) => {
     const loaded = await loadIndex();
@@ -236,6 +245,11 @@ export async function registerRestaurantPreview(app: FastifyInstance): Promise<v
     }
 
     const image = thumbnailUrl(origin, meta.imageUrls[0] ?? null) ?? fallbackImage;
+    // 상세 홈 탭(기본 탭)의 맨 위 대표 사진 — 화면이 쓰는 것과 같은 주소로 미리 받기 시작한다. 그냥 두면 엔트리 JS → 지도 화면
+    // → 상세 조회 → 상세 코드를 다 기다린 뒤에야 출발했다(운영 휴대폰 조건 2.35초 출발 → 그대로 LCP). 다른 탭으로 연
+    // 링크에는 대표 사진이 없어 걸지 않는다. SEO 메타와 공개 상세 조회는 같은 mergePhotos 로 사진 목록을 만든다.
+    const tab = req.query.tab;
+    const hero = meta.imageUrls[0];
     const og = {
       title: `${meta.name} - Life Pickr`,
       description: buildDescription(meta),
@@ -244,6 +258,7 @@ export async function registerRestaurantPreview(app: FastifyInstance): Promise<v
       image,
       jsonLd: buildJsonLd(meta, canonicalUrl, image),
       bodyHtml: buildSeoBody(meta, image),
+      preloadImage: hero && (!tab || tab === 'home') ? restaurantHeroThumbnailUrl(hero) : undefined,
     };
 
     return reply

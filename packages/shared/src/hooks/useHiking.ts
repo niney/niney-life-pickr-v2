@@ -6,8 +6,14 @@ import { hikingApi, type HikingRecommendParams } from '../api/hiking.api.js';
 
 const STALE_MS = 60 * 60_000;
 
-export const useHikingMountains = () =>
-  useQuery({ queryKey: ['hiking', 'mountains'], queryFn: () => hikingApi.mountains(), staleTime: STALE_MS });
+/** 산 목록 조회 설정 — 화면(useHikingMountains)과 웹의 첫 진입 미리 받기(apps/web lib/routePreload)가 같은 캐시를 쓴다. */
+export const hikingMountainsQuery = () => ({
+  queryKey: ['hiking', 'mountains'] as const,
+  queryFn: () => hikingApi.mountains(),
+  staleTime: STALE_MS,
+});
+
+export const useHikingMountains = () => useQuery(hikingMountainsQuery());
 
 // id 가 없으면 비활성.
 export const useHikingMountain = (id: string | null) =>

@@ -18,15 +18,20 @@ export const useMealStories = (enabled = true) => {
   });
 };
 
+/**
+ * 이야기 한 편 조회 설정 — 화면(useMealStory)과 웹의 첫 진입 미리 받기(apps/web lib/routePreload)가 같은 캐시를 쓴다.
+ * audience 는 관리자면 'admin'(초안까지), 아니면 'public' — 부팅 직후(내 정보를 받기 전)에는 화면도 'public' 으로 시작한다.
+ */
+export const mealStoryQuery = (slug: string, audience: 'admin' | 'public') => ({
+  queryKey: ['meal-story', 'detail', slug, audience] as const,
+  queryFn: () => mealStoryApi.get(slug),
+  staleTime: STALE,
+  retry: false,
+});
+
 export const useMealStory = (slug: string | undefined) => {
   const audience = useAudience();
-  return useQuery({
-    queryKey: ['meal-story', 'detail', slug ?? '', audience],
-    queryFn: () => mealStoryApi.get(slug!),
-    enabled: !!slug,
-    staleTime: STALE,
-    retry: false,
-  });
+  return useQuery({ ...mealStoryQuery(slug ?? '', audience), enabled: !!slug });
 };
 
 /** 레시피 그대로의 조합('000')인가 — 바꾼 재료가 없다. */

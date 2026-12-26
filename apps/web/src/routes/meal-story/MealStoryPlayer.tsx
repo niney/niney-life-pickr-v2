@@ -20,6 +20,18 @@ import {
   useLeaveStory,
   useStoryParams,
 } from './mealStoryNav';
+import {
+  canPlayMotion,
+  isFridge,
+  isSea,
+  loadFridge,
+  loadMotion,
+  loadSea,
+  loadStoryView,
+  storyViewOf,
+  storyViewOfLook,
+  wantsMotion,
+} from './storyView';
 
 // 스토리 재생기 — 두 가지 보기. 영상으로 보기(기본, MealStoryMotion — 장면이 이어 재생되는 모션 그래픽)와 글로 보기(이 파일 —
 // 장면을 손으로 넘기고 장면 안의 움직임만 CSS 로 돈다). '동작 줄이기'를 켰거나 영상을 돌릴 수 없는 환경이면 글로 본다.
@@ -30,22 +42,10 @@ import {
 // 나가는 단추는 왼쪽 위 '← 뒤로' 하나(useLeaveStory — 식단 상세·입력 화면과 같다). 로그인했으면 식단 셸 안에 뜬다 — 넓은 화면은
 // 사이드 메뉴 옆 본문 자리에, 휴대폰은 화면 가득(mealStory.css .meal-story-inshell).
 
-// 영상 재생기는 무거워 나눠 받는다. 스토리 응답을 기다리는 동안 미리 받기 시작한다(같은 import 는 한 번만 받는다) —
-// 응답 뒤에야 받기 시작하면 첫 화면이 그만큼 늦는다.
-const loadMotion = () => import('./MealStoryMotion');
+// 움직이는 화면(영상·바다·냉장고)은 무거워 나눠 받는다(storyView — 첫 진입 미리 받기와 같은 import 라 한 번만 받는다).
 const MealStoryMotion = lazy(loadMotion);
-const loadSea = () => import('./MealStorySea');
 const MealStorySea = lazy(loadSea);
-const loadFridge = () => import('./MealStoryFridge');
 const MealStoryFridge = lazy(loadFridge);
-
-/** 스크롤해 내려가 보는 이야기인가 — 영상 재생기가 아니라 바다 화면으로 띄운다. */
-const isSea = (story: MealStoryType): boolean => story.look === 'sea' && story.scenes.some((s) => s.type === 'dive');
-/** 재료를 바꿔 보는 이야기인가 — 영상 재생기가 아니라 냉장고 화면으로 띄운다. */
-const isFridge = (story: MealStoryType): boolean => story.look === 'fridge' && story.scenes.some((s) => s.type === 'swap');
-
-// 영상 재생기(@remotion/player)는 ResizeObserver 로 크기를 잰다 — 없는 환경(테스트 jsdom·아주 낡은 브라우저)은 글로 본다.
-const canPlayMotion = (): boolean => typeof window !== 'undefined' && typeof window.ResizeObserver === 'function';
 
 const sceneImage = (scene: MealStoryType['scenes'][number] | undefined): string | null =>
   scene && (scene.type === 'cover' || scene.type === 'step') ? scene.image : null;
@@ -194,13 +194,16 @@ export const MealStoryPlayer = ({ inShell = false }: { inShell?: boolean }) => {
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)', false);
   const motionAvailable = canPlayMotion();
   const view = params.get('view');
-  const motion = motionAvailable && (view === 'motion' || (view !== 'text' && !reduced));
+  const motion = wantsMotion({ view, reduced, available: motionAvailable });
   // 받다가 실패하면 lazy 쪽이 알아서 다시 알린다 — 여기서는 조용히. 응답 전에는 목록에서 받아 둔 그림체로 어느 화면인지 짐작한다(바다
-  // 이야기에 무거운 영상 재생기를 받지 않게). 목록을 안 거쳤으면(공유 링크) 대부분의 편이 쓰는 영상 재생기부터.
-  const listed = useMealStories(false).data?.items.find((s) => s.slug === slug)?.look;
-  const sea = story.data ? isSea(story.data) : listed === 'sea';
-  const fridge = story.data ? isFridge(story.data) : listed === 'fridge';
-  if (motion) void (sea ? loadSea() : fridge ? loadFridge() : loadMotion()).catch(() => undefined);
+  // 이야기에 무거운 영상 재생기를 받지 않게). 그림체를 모르면(목록을 안 거친 공유 링크) 짐작하지 않고 응답을 기다린다 — 예전엔
+  // 영상 재생기부터 받았는데, 바다·냉장고 편이면 gzip 190kB 를 받기만 하고 버렸다. 공유 링크는 첫 진입 미리 받기(lib/routePreload)가
+  // 이야기를 처음부터 받아 응답이 오자마자 맞는 화면을 받기 시작하므로 기다리는 값이 거의 없다.
+  const listedLook = useMealStories(false).data?.items.find((s) => s.slug === slug)?.look;
+  const guess = story.data ? storyViewOf(story.data) : listedLook ? storyViewOfLook(listedLook) : null;
+  if (motion && guess) void loadStoryView(guess).catch(() => undefined);
+  const sea = guess === 'sea';
+  const fridge = guess === 'fridge';
   if (story.data) {
     const index = sceneIndexFrom(params.get('s'), story.data.scenes.length);
     if (motion && sea) {
