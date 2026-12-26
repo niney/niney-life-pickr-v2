@@ -15,6 +15,7 @@ import { sweepMealRecognitionDebugDumps } from '../modules/meal/meal-recognition
 import { MealNutritionEstimator } from '../modules/meal/meal-nutrition-estimate.js';
 import { MealPhotoService } from '../modules/meal/meal-photo.service.js';
 import { MealPlaceMenuService } from '../modules/meal/meal-place-menu.service.js';
+import { MealNutritionService } from '../modules/meal-nutrition/meal-nutrition.service.js';
 import { RestaurantService } from '../modules/restaurant/restaurant.service.js';
 import { scheduleRegistry } from '../modules/schedule/schedule-registry.js';
 
@@ -106,6 +107,10 @@ export default fp(
       ),
     );
 
+    // 영양소 점검 — 영양 탭·통계·조언 라우트와 끼니 추천이 같은 인스턴스를 쓴다. 어휘·제안 후보 10분 캐시와 같은 점검의
+    // 합류가 인스턴스 안에 있어, 라우트마다 따로 만들면 캐시를 두 벌 데우고 같은 사용자의 점검도 합류하지 못했다(2026-12-26 검토).
+    app.decorate('mealNutrition', new MealNutritionService(app.prisma, { refs: app.foodNutrientRefs }));
+
     // 부팅 직후 1회 + 매일 — DB 고아 행뿐 아니라 DB 기록 전에 종료돼 파일만 남은 경우도 정리한다.
     const runPhotoGc = async (): Promise<void> => {
       await mealPhotos.drainDeletionOutbox();
@@ -135,5 +140,6 @@ declare module 'fastify' {
     mealNutritionEstimator: MealNutritionEstimator;
     mealPlaceMenus: MealPlaceMenuService;
     foodNutrientRefs: FoodNutrientRefService;
+    mealNutrition: MealNutritionService;
   }
 }

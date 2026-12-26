@@ -1270,7 +1270,13 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
       expect(catalogLoads).toBe(1);
       expect(first).toEqual(await new MealNutritionService(app.prisma).foodSuggestions(calcium, [], []));
       vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+      // 만료 뒤 첫 요청 — 지난 후보로 바로 답하고, 뒤에서 어휘를 다시 읽은 다음 그 새 어휘로 후보를 한 번 만든다.
       await svc.foodSuggestions(calcium, [], []);
+      await vi.waitFor(() => expect(catalogLoads).toBe(2));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      // 새 어휘가 들어온 뒤의 요청은 다시 만들지 않는다(예전엔 지난 어휘로 만든 후보라며 한 번 더 — 만료마다 두 번).
+      await svc.foodSuggestions(calcium, [], []);
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(catalogLoads).toBe(2);
     } finally {
       vi.useRealTimers();

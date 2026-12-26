@@ -761,9 +761,12 @@ export class MealNutritionService {
     if (!loading) {
       loading = (async () => {
         try {
+          // 어휘를 다시 읽는 중이면(lexicon() 이 지난 어휘로 답했다) 그 새 어휘로 만든다 — 지난 어휘로 만들면 새 어휘가 들어온
+          // 다음 요청이 어휘가 바뀌었다며 한 번 더 만들었다(만료마다 두 번, 2026-12-26 검토). 다시 읽기가 실패하면 지난 어휘로.
+          const source = (await this.lexiconLoading?.catch(() => lex)) ?? lex;
           const list =
-            kind === 'meal' ? await this.loadSuggestionCandidates(lex) : await this.loadSideCandidates(lex);
-          this.poolCache.set(kind, { at: Date.now(), lexicon: lex, list });
+            kind === 'meal' ? await this.loadSuggestionCandidates(source) : await this.loadSideCandidates(source);
+          this.poolCache.set(kind, { at: Date.now(), lexicon: source, list });
           return list;
         } finally {
           this.poolLoading.delete(kind);

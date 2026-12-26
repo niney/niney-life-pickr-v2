@@ -26,7 +26,6 @@ import {
 } from './meal-nutrition-advice.service.js';
 import { MealNutritionGroupsService } from './meal-nutrition-groups.js';
 import { MealNutritionStatsService } from './meal-nutrition-stats.js';
-import { MealNutritionService } from './meal-nutrition.service.js';
 
 // 영양소 점검·영양제 조언 — 로그인 사용자 본인 기록만. 점검은 LLM 없이 계산만, 조언은 텍스트 LLM 1콜
 // (같은 날·같은 점검 결과면 저장된 조언을 다시 줘 일일 한도를 쓰지 않는다).
@@ -37,8 +36,9 @@ const mealNutritionRoutes: FastifyPluginAsync = async (app) => {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const aiConfig = new AiConfigService(app.prisma, buildLlmProviderEnv());
   const dailyQuota = new MealDailyQuotaService(app.prisma);
-  // 영양 기준 음식(plugins/meal) — 비타민·무기질이 없는 행·이름을 표준 음식의 열량당 영양소로 계산한다.
-  const nutrition = new MealNutritionService(app.prisma, { refs: app.foodNutrientRefs });
+  // 영양소 점검(plugins/meal — 끼니 추천과 같은 인스턴스). 영양 기준 음식으로 비타민·무기질이 없는 행·이름을 표준 음식의
+  // 열량당 영양소로 계산한다.
+  const nutrition = app.mealNutrition;
   const groups = new MealNutritionGroupsService(app.prisma, nutrition);
   const stats = new MealNutritionStatsService(app.prisma, nutrition);
   // 통계 기간 — from ≤ to, 최대 MEAL_STATS_MAX_DAYS 일(묶음별 몫·영양소별 하루 평균이 같은 규칙).
