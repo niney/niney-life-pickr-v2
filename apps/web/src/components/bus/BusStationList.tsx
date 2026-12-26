@@ -186,8 +186,9 @@ export interface BusStationListBodyProps {
   nearMode: boolean;
   // 주변 조회 반경(m) — 빈 결과 문구용.
   nearRadius: number;
-  // Geolocation 실패 안내(권한 거부/타임아웃/미지원/비보안). 있으면 최우선 표시.
-  geoError: string | null;
+  // 내 위치를 못 받았을 때의 한 줄 안내(TransitGeoNotice — 호출부가 만든다). 목록 맨 위에 얹고 아래 내용(즐겨찾기·
+  // 결과)은 그대로 보인다(2026-12-27 — 예전엔 안내가 목록 자리를 통째로 차지했다).
+  geoNotice?: React.ReactNode;
   isLoading: boolean;
   isError: boolean;
   // 실패의 까닭 한 줄(busErrorText — 서버가 보낸 '내일 다시'·'N초 뒤' 문구 등). 없으면 제목만.
@@ -217,12 +218,18 @@ export interface BusStationListBodyProps {
   crossSearchContent?: React.ReactNode;
 }
 
-export const BusStationListBody = ({
+export const BusStationListBody = ({ geoNotice, ...props }: BusStationListBodyProps) => (
+  <>
+    {geoNotice}
+    <BusStationListContent {...props} />
+  </>
+);
+
+const BusStationListContent = ({
   q,
   items,
   nearMode,
   nearRadius,
-  geoError,
   isLoading,
   isError,
   errorMessage = null,
@@ -238,11 +245,7 @@ export const BusStationListBody = ({
   onToggleStationFavorite,
   favoritesContent,
   crossSearchContent,
-}: BusStationListBodyProps) => {
-  // Geolocation 실패는 모드 무관 최우선 — 좌표를 못 얻어 주변 조회 자체가 불가.
-  if (geoError) {
-    return <Hint>{geoError}</Hint>;
-  }
+}: Omit<BusStationListBodyProps, 'geoNotice'>) => {
   const trimmed = q.trim();
   // q 길이 힌트는 키워드 모드에서만 — 주변 모드는 검색어 없이 좌표로 조회한다.
   if (!nearMode) {

@@ -12,6 +12,7 @@ import {
 } from '@repo/utils';
 import {
   ApiError,
+  useAirLocation,
   useBusFavorites,
   useBusNearbyStations,
   useSubwayCongestion,
@@ -25,7 +26,13 @@ import {
   useSubwayTimetable,
 } from '@repo/shared';
 import { usePublicLayout } from '~/components/PublicLayout';
+import { TransitGeoNotice } from '~/components/transit/TransitGeoNotice';
 import { TransitTabs } from '~/components/transit/TransitTabs';
+import {
+  requestTransitPosition,
+  transitMapCenter,
+  type TransitGeoError,
+} from '~/components/transit/transitGeo';
 import {
   TransitFavoritesSection,
   type TransitFavTarget,
@@ -115,9 +122,9 @@ export const SubwayPage = () => {
     initialListSnap: qInput.trim().length >= 1 || nearMode ? 'half' : 'peek',
   });
 
-  // Geolocation 실패 안내(권한 거부/타임아웃/미지원/비보안) — 좌표를 못 얻으면 URL 을
-  // 바꾸지 않으므로 이 로컬 상태로만 리스트 영역에 노출한다.
-  const [geoError, setGeoError] = useState<string | null>(null);
+  // Geolocation 실패 종류(권한 거부/타임아웃/미지원/비보안) — 좌표를 못 얻으면 URL 을 바꾸지 않으므로 이 로컬 상태로만
+  // 목록 맨 위 한 줄(TransitGeoNotice)에 알린다.
+  const [geoError, setGeoError] = useState<TransitGeoError | null>(null);
 
   // 지도 자동 재조회 좌표 — 줌이 가까운 상태에서 패닝이 끝나면 지도가 넘겨준다.
   // URL(near)은 명시 액션의 몫이라 건드리지 않는다(history 오염 방지, 새로고침 시
@@ -458,59 +465,15 @@ export const SubwayPage = () => {
     [setParam],
   );
 
-  // '주변 역' — Geolocation 으로 좌표를 얻어 near 모드로. 성공 시 q(입력 포함)를 지워
-  // (배타) URL 을 near 로 교체, 실패 시 리스트 영역에 안내만 남긴다.
-  const handleNearby = useCallback(() => {
-    setGeoError(null);
-    setAutoNear(null);
-    // HTTPS(또는 localhost) 아니면 브라우저가 Geolocation 자체를 막는다.
-    if (!('geolocation' in navigator) || !window.isSecureContext) {
-      setGeoError(
-        '내 위치를 사용하려면 보안 연결(HTTPS)이 필요합니다. 이 기기의 브라우저에서 위치 접근이 제한됐을 수 있어요.',
-      );
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = roundCoord(pos.coords.latitude);
-        const lng = roundCoord(pos.coords.longitude);
-        // 라이브 검색 입력도 비운다(near↔q 배타 — 입력이 남으면 다음 타이핑 없이도
-        // 검색 잔상이 될 수 있다).
-        setQInput('');
-        setSearchParams(
-          (prev) => {
-            const sp = new URLSearchParams(prev);
-            sp.set('near', `${lat},${lng}`);
-            sp.delete('q');
-            sp.delete('stn');
-            sp.delete('line');
-            sp.delete('to');
-            return sp;
-          },
-          { replace: true },
-        );
-        setListSnap((s) => (s === 'peek' ? 'half' : s));
-      },
-      (err) => {
-        // 코드별 안내 — 권한 거부(1)/위치 불가(2)/타임아웃(3).
-        const msg =
-          err.code === err.PERMISSION_DENIED
-            ? '위치 접근이 거부됐습니다. 브라우저 설정에서 위치 권한을 허용해 주세요.'
-            : err.code === err.TIMEOUT
-              ? '위치를 가져오는 데 시간이 너무 오래 걸렸어요. 다시 시도해 주세요.'
-              : '현재 위치를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
-        setGeoError(msg);
-      },
-      { enableHighAccuracy: false, timeout: 10_000 },
-    );
-  }, [setSearchParams, setListSnap]);
-
-  // '이 위치에서 재검색' — 지도 중심 좌표로 near 를 교체(명시 액션). 이전 선택(stn)은
+  // 주변 모드로 — 정한 지점(내 위치·지도 중심·저장한 내 위치·'이 위치에서 재검색')에서 찾는다(명시 액션). 라이브 검색
+  // 입력·확정 검색어도 비운다(near↔q 배타 — 입력이 남으면 다음 타이핑 없이도 검색 잔상이 될 수 있다). 이전 선택(stn)은
   // 새 영역과 무관해 함께 해제. 자동 조회 좌표(autoNear)는 리셋.
-  const handleResearchAt = useCallback(
+  const enterNearAt = useCallback(
     (center: { lat: number; lng: number }) => {
       setGeoError(null);
       setAutoNear(null);
+      setQInput('');
+      setSubmittedQ('');
       setSearchParams(
         (prev) => {
           const sp = new URLSearchParams(prev);
@@ -526,6 +489,29 @@ export const SubwayPage = () => {
       setListSnap((s) => (s === 'peek' ? 'half' : s));
     },
     [setSearchParams, setListSnap],
+  );
+
+  // '주변 역' — Geolocation 으로 좌표를 얻어 near 모드로. 실패하면 목록 맨 위 한 줄 안내(TransitGeoNotice)에 지도
+  // 중심·저장한 내 위치에서 찾는 단추를 둔다 — URL 은 그대로.
+  const handleNearby = useCallback(() => {
+    setGeoError(null);
+    setAutoNear(null);
+    requestTransitPosition(enterNearAt, (error) => {
+      setGeoError(error);
+      // 모바일 목록 시트가 내려가 있으면 그 한 줄이 안 보인다 — 반쯤 올린다.
+      setListSnap((s) => (s === 'peek' ? 'half' : s));
+    });
+  }, [enterNearAt, setListSnap]);
+
+  // '이 위치에서 재검색'(지도 단추) — 지도 중심으로 near 를 교체.
+  const handleResearchAt = enterNearAt;
+
+  // 위치를 못 받았을 때의 대안(2026-12-27) — 지금 지도 중심 / 저장한 내 위치(날씨·대기와 공유, 있을 때만)에서 찾는다.
+  const savedLocation = useAirLocation().location;
+  const handleNearMapCenter = useCallback(() => enterNearAt(transitMapCenter()), [enterNearAt]);
+  const handleNearSaved = useMemo(
+    () => (savedLocation ? () => enterNearAt({ lat: savedLocation.lat, lng: savedLocation.lng }) : undefined),
+    [savedLocation, enterNearAt],
   );
 
   // 지도 자동 재조회 — 줌이 가까운 상태의 패닝 종료 시 지도에서 호출. URL 은 건드리지
@@ -741,10 +727,20 @@ export const SubwayPage = () => {
       <BusCrossSection q={submittedQ} />
     ) : undefined;
 
+  // 내 위치를 못 받았을 때 목록 맨 위 한 줄 — 즐겨찾기·결과는 그 아래 그대로(2026-12-27).
+  const geoNotice = geoError ? (
+    <TransitGeoNotice
+      error={geoError}
+      onMapCenter={handleNearMapCenter}
+      savedLabel={savedLocation?.label ?? null}
+      onSaved={handleNearSaved}
+    />
+  ) : null;
+
   const listProps = {
     q: qInput,
     nearMode,
-    geoError,
+    geoNotice,
     total: activeTotal,
     fetchedAt: activeFetchedAt,
     items: activeItems,
@@ -826,7 +822,7 @@ export const SubwayPage = () => {
     () =>
       isDesktop ? DESKTOP_SUBBAR : (
         <div>
-          <TransitTabs active="subway" />
+          <TransitTabs active="subway" near={effectiveNear} />
           {!(stn !== null) && (
             <SubwayStationSearchBar
               q={qInput}
@@ -842,7 +838,7 @@ export const SubwayPage = () => {
           )}
         </div>
       ),
-    [isDesktop, stn, qInput, nearMode, activeTotal, activeFetchedAt, truncated, handleChangeQ, handleSubmitQ, handleNearby, handleClearNear],
+    [isDesktop, effectiveNear, stn, qInput, nearMode, activeTotal, activeFetchedAt, truncated, handleChangeQ, handleSubmitQ, handleNearby, handleClearNear],
   );
   useLayoutEffect(() => {
     setSubBar(subBarContent);
@@ -856,8 +852,9 @@ export const SubwayPage = () => {
       className="flex w-full flex-col xl:h-[calc(100dvh-var(--header-h))]"
       style={{ '--header-h': `${headerHeight}px` } as React.CSSProperties}
     >
-      {/* 대중교통 서브탭 — 데스크톱은 여기, 모바일은 상단바 subBar 안에 같은 탭. */}
-      {isDesktop && <TransitTabs active="subway" />}
+      {/* 대중교통 서브탭 — 데스크톱은 여기, 모바일은 상단바 subBar 안에 같은 탭. 주변 모드면 지금 기준점을 버스 탭으로
+          들고 간다. */}
+      {isDesktop && <TransitTabs active="subway" near={effectiveNear} />}
       <div className={cn('min-h-0 flex-1', isDesktop && 'flex')}>
         {/* 데스크톱 (xl+) — 좌 검색 패널(400px). 역 선택 시 도착정보(→시간표·길찾기) 뷰로 전환 —
             '← 목록'으로 복귀. */}
@@ -924,7 +921,7 @@ export const SubwayPage = () => {
                   q={qInput}
                   items={activeItems}
                   nearMode={nearMode}
-                  geoError={geoError}
+                  geoNotice={geoNotice}
                   isLoading={activeLoading}
                   isError={activeError}
                   selectedId={stn}

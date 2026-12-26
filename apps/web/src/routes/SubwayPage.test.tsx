@@ -12,7 +12,7 @@ import type {
   SubwayStationSearchResultType,
   SubwayTimetableResultType,
 } from '@repo/api-contract';
-import { useAuthStore, useBusFavoriteStore, useSubwayFavoriteStore } from '@repo/shared';
+import { useAirLocationStore, useAuthStore, useBusFavoriteStore, useSubwayFavoriteStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { useTransitFavExpandStore } from '~/stores/transitFavExpandStore';
 import { SubwayPage } from './SubwayPage';
@@ -179,9 +179,27 @@ const arrivalPolling = (queryClient: QueryClient, stationId: string): unknown[] 
 
 const stnUrl = (id: string) => `/subway?stn=${encodeURIComponent(id)}`;
 
+// 위치 실패 흉내(2026-12-27) — 보안 연결이라 Geolocation 을 부르되 그 실패 코드(1 거부·2 못 찾음·3 시간 초과)로 바로 돌려준다.
+const failGeolocation = (code: 1 | 2 | 3) => {
+  Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+  Object.defineProperty(navigator, 'geolocation', {
+    configurable: true,
+    value: {
+      getCurrentPosition: (_ok: unknown, onError: (e: GeolocationPositionError) => void) =>
+        onError({ code, message: '', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+    },
+  });
+};
+
+afterEach(() => {
+  delete (navigator as { geolocation?: unknown }).geolocation;
+  delete (window as { isSecureContext?: unknown }).isSecureContext;
+});
+
 beforeEach(() => {
   window.localStorage.clear();
   useAuthStore.setState({ token: null, user: null, isGuest: false });
+  useAirLocationStore.setState({ location: null });
   useBusFavoriteStore.setState({ stations: [], routes: [] });
   useSubwayFavoriteStore.setState({ stations: [], lines: [] });
   useTransitFavExpandStore.setState({ expandedKey: null });
@@ -281,6 +299,64 @@ describe('SubwayPage (데스크톱 — matchMedia 없음 = xl 이상)', () => {
     expect(await screen.findByText(/30초마다 자동 갱신/)).toBeInTheDocument();
     expect(mapSpy.flyToZoomIn).toHaveBeenCalledTimes(1);
     expect(mapSpy.fitToMarkers).not.toHaveBeenCalled();
+  });
+});
+
+describe('SubwayPage 위치를 못 받을 때 — 한 줄 안내·지도 중심·저장한 내 위치, 탭을 바꿔도 내 주변(2026-12-27)', () => {
+  let nearbyAt: string[] = [];
+  beforeEach(() => {
+    nearbyAt = [];
+    server.use(
+      http.get('/api/v1/subway/stations/nearby', ({ request }) => {
+        const url = new URL(request.url);
+        nearbyAt.push(`${url.searchParams.get('lat')},${url.searchParams.get('lng')}`);
+        const body: SubwayNearbyResultType = { items: [{ ...GANGNAM, dist: 30 }], total: 1, fetchedAt: FETCHED_AT, source: 'db' };
+        return HttpResponse.json(body);
+      }),
+    );
+  });
+
+  it('위치 권한이 거부돼도 즐겨찾기는 그대로 — 그 위 한 줄 안내의 지도 중심에서 찾기로 주변 역(지도가 아직 안 그려졌으면 서울시청)', async () => {
+    useBusFavoriteStore.setState({
+      stations: [{ stId: '100000001', arsId: '01001', name: '시청앞', lat: 37.5665, lng: 126.978 }],
+      routes: [],
+    });
+    failGeolocation(1);
+    // 지도(목)가 뷰포트를 적지 않았다 — MapCanvas 기본 중심(서울시청)에서 찾는다. 이 파일에선 저장 뷰포트를 남기지
+    // 않는다(지하철 지도는 저장 뷰포트가 있으면 첫 fit 을 건너뛰어, 뒤 시험의 fit 판정이 흔들린다).
+    renderPage('/subway');
+    fireEvent.click(await screen.findByRole('button', { name: '내 주변 역' }));
+
+    const notice = await screen.findByTestId('transit-geo-notice');
+    expect(within(notice).getByText(/위치 권한이 꺼져 있어요/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '즐겨찾기' })).toBeInTheDocument();
+    expect(within(notice).queryByRole('button', { name: /저장한 내 위치/ })).toBeNull();
+
+    fireEvent.click(within(notice).getByRole('button', { name: '지도 중심에서 찾기' }));
+    const list = await screen.findByTestId('subway-station-list');
+    expect(within(list).getByText('강남')).toBeInTheDocument();
+    expect(nearbyAt).toEqual(['37.5665,126.978']);
+    expect(screen.queryByTestId('transit-geo-notice')).toBeNull();
+  });
+
+  it('저장한 내 위치가 있으면 그 자리에서 찾는 단추', async () => {
+    useAirLocationStore.setState({
+      location: { lat: 37.55, lng: 126.92, label: null, source: 'geolocation', updatedAt: FETCHED_AT },
+    });
+    failGeolocation(3);
+    renderPage('/subway');
+    fireEvent.click(await screen.findByRole('button', { name: '내 주변 역' }));
+
+    const notice = await screen.findByTestId('transit-geo-notice');
+    fireEvent.click(within(notice).getByRole('button', { name: '저장한 내 위치에서 찾기' }));
+    await waitFor(() => expect(nearbyAt).toEqual(['37.55,126.92']));
+  });
+
+  it('탭을 바꿔도 내 주변 — 주변 모드면 버스 탭 링크가 지금 기준점(near)을 들고 간다', async () => {
+    renderPage('/subway?near=37.4979,127.0276');
+    await screen.findByTestId('subway-station-list');
+    expect(screen.getByRole('link', { name: '버스' })).toHaveAttribute('href', '/bus?near=37.4979,127.0276');
+    expect(screen.getByRole('link', { name: '지하철' })).toHaveAttribute('href', '/subway');
   });
 });
 

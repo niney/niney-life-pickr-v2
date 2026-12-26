@@ -15,6 +15,7 @@ import {
 } from '@repo/utils';
 import {
   ApiError,
+  useAirLocation,
   useBusFavorites,
   useBusNearbyStations,
   useBusPositions,
@@ -41,7 +42,13 @@ import type { MapMarker } from '~/components/restaurant/MapCanvas';
 import { BottomSheet } from '~/components/sheet/BottomSheet';
 import { SHEET_PEEK_HEIGHT, useMapSheets } from '~/components/sheet/useMapSheets';
 import { useTransitCrossShowStore } from '~/stores/transitCrossShowStore';
+import { TransitGeoNotice } from '~/components/transit/TransitGeoNotice';
 import { TransitTabs } from '~/components/transit/TransitTabs';
+import {
+  requestTransitPosition,
+  transitMapCenter,
+  type TransitGeoError,
+} from '~/components/transit/transitGeo';
 import {
   TransitFavoritesSection,
   type TransitFavTarget,
@@ -117,9 +124,9 @@ export const BusPage = () => {
     initialListSnap: qInput.trim().length >= 2 || nearMode ? 'half' : 'peek',
   });
 
-  // Geolocation 실패 안내(권한 거부/타임아웃/미지원/비보안) — 좌표를 못 얻으면
-  // URL 을 바꾸지 않으므로 이 로컬 상태로만 리스트 영역에 노출한다.
-  const [geoError, setGeoError] = useState<string | null>(null);
+  // Geolocation 실패 종류(권한 거부/타임아웃/미지원/비보안) — 좌표를 못 얻으면 URL 을 바꾸지 않으므로 이 로컬 상태로만
+  // 목록 맨 위 한 줄(TransitGeoNotice)에 알린다.
+  const [geoError, setGeoError] = useState<TransitGeoError | null>(null);
 
   // 이름 검색의 '가까운 순' 기준점 — 주변 모드에서 이름을 치기 시작하면 그 기준점(내 위치·재검색 지점)을 넘긴다
   // (서버가 결과를 그 지점에서 가까운 순으로 늘어세운다). 입력을 비우거나 새 주변 조회를 하면 해제.
@@ -340,62 +347,16 @@ export const BusPage = () => {
   // 크로스 게이트가 거른다 — 지하철 탭의 버스 크로스와 대칭).
   const handleSubmitQ = useCallback(() => setSubmittedQ(qInput), [qInput]);
 
-  // '주변 정류장' 버튼 — Geolocation 으로 좌표를 얻어 near 모드로. 성공 시 q 를
-  // 지워(배타) URL 을 near 로 교체, 실패 시 리스트 영역에 안내만 남긴다.
-  const handleNearby = useCallback(() => {
-    setGeoError(null);
-    setAutoNear(null);
-    // HTTPS(또는 localhost) 아니면 브라우저가 Geolocation 자체를 막는다.
-    if (!('geolocation' in navigator) || !window.isSecureContext) {
-      setGeoError(
-        '내 위치를 사용하려면 보안 연결(HTTPS)이 필요합니다. 이 기기의 브라우저에서 위치 접근이 제한됐을 수 있어요.',
-      );
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = roundCoord(pos.coords.latitude);
-        const lng = roundCoord(pos.coords.longitude);
-        // 검색 입력도 비운다(near↔q 배타 — 입력이 남으면 다음 타이핑 없이도 검색 잔상이 될 수 있다). 새 지점이라
-        // 반경도 기본으로.
-        setQInput('');
-        setSubmittedQ('');
-        setSearchNear(null);
-        setNearRadius(NEAR_RADIUS_M);
-        setSearchParams(
-          (prev) => {
-            const sp = new URLSearchParams(prev);
-            sp.set('near', `${lat},${lng}`);
-            sp.delete('q');
-            sp.delete('stId');
-            sp.delete('routeId');
-            return sp;
-          },
-          { replace: true },
-        );
-        setListSnap((s) => (s === 'peek' ? 'half' : s));
-      },
-      (err) => {
-        // 코드별 안내 — 권한 거부(1)/위치 불가(2)/타임아웃(3).
-        const msg =
-          err.code === err.PERMISSION_DENIED
-            ? '위치 접근이 거부됐습니다. 브라우저 설정에서 위치 권한을 허용해 주세요.'
-            : err.code === err.TIMEOUT
-              ? '위치를 가져오는 데 시간이 너무 오래 걸렸어요. 다시 시도해 주세요.'
-              : '현재 위치를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.';
-        setGeoError(msg);
-      },
-      { enableHighAccuracy: false, timeout: 10_000 },
-    );
-  }, [setSearchParams, setListSnap]);
-
-  // '이 위치에서 재검색' — 지도 중심 좌표로 near 를 교체. 기준점이 더 이상
-  // 내 위치(GPS)가 아닐 수 있지만 파란 점 마커의 의미는 '조회 기준점'으로
-  // 통일한다. 이전 선택(stId/routeId)은 새 영역과 무관해 함께 해제.
-  const handleResearchAt = useCallback(
+  // 주변 모드로 — 정한 지점(내 위치·지도 중심·저장한 내 위치·'이 위치에서 재검색')에서 찾는다. 기준점이 내 위치(GPS)가
+  // 아닐 수 있지만 파란 점 마커의 의미는 '조회 기준점'으로 통일한다. 검색어·이전 선택(stId/routeId)은 새 영역과 무관해
+  // 함께 지운다(near↔q 배타 — 입력이 남으면 다음 타이핑 없이도 검색 잔상이 될 수 있다). 새 지점이라 반경도 기본으로.
+  const enterNearAt = useCallback(
     (center: { lat: number; lng: number }) => {
       setGeoError(null);
       setAutoNear(null);
+      setQInput('');
+      setSubmittedQ('');
+      setSearchNear(null);
       setNearRadius(NEAR_RADIUS_M);
       setSearchParams(
         (prev) => {
@@ -411,6 +372,29 @@ export const BusPage = () => {
       setListSnap((s) => (s === 'peek' ? 'half' : s));
     },
     [setSearchParams, setListSnap],
+  );
+
+  // '주변 정류장' 버튼 — Geolocation 으로 좌표를 얻어 near 모드로. 실패하면 목록 맨 위 한 줄 안내(TransitGeoNotice)에
+  // 지도 중심·저장한 내 위치에서 찾는 단추를 둔다 — URL 은 그대로.
+  const handleNearby = useCallback(() => {
+    setGeoError(null);
+    setAutoNear(null);
+    requestTransitPosition(enterNearAt, (error) => {
+      setGeoError(error);
+      // 모바일 목록 시트가 내려가 있으면 그 한 줄이 안 보인다 — 반쯤 올린다.
+      setListSnap((s) => (s === 'peek' ? 'half' : s));
+    });
+  }, [enterNearAt, setListSnap]);
+
+  // '이 위치에서 재검색'(지도 단추) — 지도 중심으로 near 를 교체.
+  const handleResearchAt = enterNearAt;
+
+  // 위치를 못 받았을 때의 대안(2026-12-27) — 지금 지도 중심 / 저장한 내 위치(날씨·대기와 공유, 있을 때만)에서 찾는다.
+  const savedLocation = useAirLocation().location;
+  const handleNearMapCenter = useCallback(() => enterNearAt(transitMapCenter()), [enterNearAt]);
+  const handleNearSaved = useMemo(
+    () => (savedLocation ? () => enterNearAt({ lat: savedLocation.lat, lng: savedLocation.lng }) : undefined),
+    [savedLocation, enterNearAt],
   );
 
   // 지도 자동 재조회 — 줌이 가까운 상태의 패닝 종료 시 지도에서 호출. URL 은
@@ -776,11 +760,21 @@ export const BusPage = () => {
   // 실패 화면의 까닭 한 줄 — 검색은 서버가 보낸 '내일 다시'·'N초 뒤' 문구 등, 주변 조회는 제목만.
   const listErrorMessage = !nearMode && search.isError ? busErrorText(search.error, 'search') : null;
 
+  // 내 위치를 못 받았을 때 목록 맨 위 한 줄 — 즐겨찾기·결과는 그 아래 그대로(2026-12-27).
+  const geoNotice = geoError ? (
+    <TransitGeoNotice
+      error={geoError}
+      onMapCenter={handleNearMapCenter}
+      savedLabel={savedLocation?.label ?? null}
+      onSaved={handleNearSaved}
+    />
+  ) : null;
+
   const listProps = {
     q: qInput,
     nearMode,
     nearRadius,
-    geoError,
+    geoNotice,
     items: activeItems,
     total: activeTotal,
     fetchedAt: activeFetchedAt,
@@ -815,7 +809,7 @@ export const BusPage = () => {
     () =>
       isDesktop ? DESKTOP_SUBBAR : (
         <div>
-          <TransitTabs active="bus" />
+          <TransitTabs active="bus" near={effectiveNear} />
           {!(stId !== null) && (
             <BusStationSearchBar
               q={qInput}
@@ -836,7 +830,7 @@ export const BusPage = () => {
           )}
         </div>
       ),
-    [isDesktop, stId, qInput, nearMode, nearRadius, activeTotal, activeFetchedAt, searchSource, refreshPending, activeItems.length, hasQ, stale, handleChangeQ, handleSubmitQ, handleForceRefresh, handleNearby, handleClearNear],
+    [isDesktop, effectiveNear, stId, qInput, nearMode, nearRadius, activeTotal, activeFetchedAt, searchSource, refreshPending, activeItems.length, hasQ, stale, handleChangeQ, handleSubmitQ, handleForceRefresh, handleNearby, handleClearNear],
   );
   useLayoutEffect(() => {
     setSubBar(subBarContent);
@@ -851,8 +845,8 @@ export const BusPage = () => {
       style={{ '--header-h': `${headerHeight}px` } as React.CSSProperties}
     >
       {/* 대중교통 서브탭 — 버스/지하철 전환. 데스크톱은 여기(아래 콘텐츠가 잔여 높이를 채운다),
-          모바일은 상단바 subBar 안에 같은 탭이 있다. */}
-      {isDesktop && <TransitTabs active="bus" />}
+          모바일은 상단바 subBar 안에 같은 탭이 있다. 주변 모드면 지금 기준점을 지하철 탭으로 들고 간다. */}
+      {isDesktop && <TransitTabs active="bus" near={effectiveNear} />}
       <div className={cn('min-h-0 flex-1', isDesktop && 'flex')}>
         {/* 데스크톱 (xl+) — 좌 검색 패널(400px). 정류장 선택 시 도착정보 뷰로 전환 — '← 목록'으로 복귀. 고른 정류장을
             아직 못 그렸으면(되살리는 중·찾지 못함) 목록 대신 그 안내 — 예전엔 패널이 사라지고 목록이 나왔다. */}
@@ -926,7 +920,7 @@ export const BusPage = () => {
                   q={qInput}
                   nearMode={nearMode}
                   nearRadius={nearRadius}
-                  geoError={geoError}
+                  geoNotice={geoNotice}
                   items={activeItems}
                   isLoading={activeLoading}
                   isError={activeError}
