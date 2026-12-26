@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { Loader2, LocateFixed, RefreshCcw, Search, X } from 'lucide-react';
 import type {
   BusFavoriteStationItemType,
   BusStationItemType,
+  BusStationSearchResultType,
 } from '@repo/api-contract';
 import { formatDistanceM, formatRelativeMin } from '@repo/utils';
 import { Badge } from '~/components/ui/badge';
@@ -15,26 +15,36 @@ import { BusFavoriteStar } from './BusFavoriteStar';
 // 덧댄 형태. 키워드 모드 항목은 dist 가 없어(undefined) 배지를 생략한다.
 export type BusStationRow = BusStationItemType & { dist?: number };
 
+// 반경 표기 — 500m / 1km(주변 반경은 서버 상한 1000m 라 km 는 정수로 떨어진다).
+const radiusLabel = (m: number): string => (m >= 1000 ? `${m / 1000}km` : `${m}m`);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BusStationSearchBar — 제출형 검색 인풋 + 메타 행(총수·갱신·강제 새로고침).
-// 일 1,000건(개발계정) 한도 보호를 위해 onChange 검색이 아니라 Enter/버튼
-// 제출만 서버를 때린다. 모바일 레이아웃에서는 지도 위 고정 영역으로 단독 사용.
+// BusStationSearchBar — 라이브 검색 인풋 + '검색' 버튼 + '주변 정류장' 버튼 + 메타 행.
+// 정류장 검색이 서버 정류소 자료에서 먼저 끝나(서울시 API 한도 안 씀) 지하철처럼 입력하면 바로 찾는다(2026-12-27 —
+// 디바운스·IME 안전은 호출부의 로컬 state 가 맡는다). '검색' 버튼/Enter 는 이 검색어를 '확정'해 상대 도메인(지하철)
+// 크로스 조회를 띄우는 채널이다(지하철 검색바와 대칭). 모바일 레이아웃에서는 상단바 subBar 로 단독 사용.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface BusStationSearchBarProps {
+  // 입력값 — 호출부의 로컬 state(URL q 는 쓰기 전용 미러).
   q: string;
-  // 주변 모드 여부 — true 면 메타 행이 '내 주변' 라벨 + 총수/갱신으로 바뀌고
+  // 주변 모드 여부 — true 면 메타 행이 '내 주변' 라벨 + 반경/총수/갱신으로 바뀌고
   // 강제 새로고침 대신 모드 해제(X) 버튼을 노출한다.
   nearMode: boolean;
+  // 주변 조회 반경(m) — 메타 행 표기용.
+  nearRadius: number;
   total: number;
   fetchedAt: string | null;
+  // 검색 응답의 출처 — db(서버 정류소 자료)면 '갱신 N분 전'·강제 새로고침이 뜻이 없어 숨긴다.
+  source: BusStationSearchResultType['source'] | null;
   refreshing: boolean;
   // items.length < total — 서버가 100건으로 절단했음을 알린다.
   truncated: boolean;
   // 응답 source==='stale' — 서울시 API 실패로 만료 캐시를 표시 중.
   stale: boolean;
-  onSubmitQ(next: string): void;
+  onChangeQ(next: string): void;
+  // Enter/검색 버튼 — 이 검색어를 확정해 지하철 크로스 조회를 띄운다(라이브 검색과 별개 채널).
+  onSubmit(): void;
   onForceRefresh(): void;
   // 주변 정류장 버튼 클릭 — Geolocation 요청은 상위(BusPage)에서.
   onNearby(): void;
@@ -45,48 +55,42 @@ export interface BusStationSearchBarProps {
 export const BusStationSearchBar = ({
   q,
   nearMode,
+  nearRadius,
   total,
   fetchedAt,
+  source,
   refreshing,
   truncated,
   stale,
-  onSubmitQ,
+  onChangeQ,
+  onSubmit,
   onForceRefresh,
   onNearby,
   onClearNear,
 }: BusStationSearchBarProps) => {
-  // 제출형이라 draft 는 로컬 — 제출 전까지 URL/q 를 건드리지 않는다.
-  // q 가 외부(다른 인스턴스 제출, 뒤로가기)에서 바뀌면 렌더 중 동기화.
-  const [draft, setDraft] = useState(q);
-  const [prevQ, setPrevQ] = useState(q);
-  if (prevQ !== q) {
-    setPrevQ(q);
-    setDraft(q);
-  }
-
   const hasQ = q.trim().length >= 2;
 
   return (
     <div className="space-y-2 p-3">
-      {/* form 제출형 — Android 가상 키보드 '검색' 키는 keydown 이 아니라
-          submit 이벤트로 들어오므로 form 으로 받아야 동작한다. */}
+      {/* 라이브 검색(onChange) + Enter/검색 버튼으로 크로스 조회 확정. form 제출형 — Android 가상 키보드
+          '검색' 키는 keydown 이 아니라 submit 이벤트로 들어오므로 form 으로 받아야 동작한다. */}
       <form
         className="flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmitQ(draft);
+          onSubmit();
         }}
       >
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            placeholder="정류장 이름으로 검색 (2자 이상)"
+            placeholder="정류장 이름·번호로 검색 (2자 이상)"
             className="pl-9"
             aria-label="정류장 검색"
             maxLength={50}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            value={q}
+            onChange={(e) => onChangeQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter') return;
               // 한글 조합 확정용 Enter 는 form 제출로 새지 않게 차단.
@@ -112,11 +116,12 @@ export const BusStationSearchBar = ({
         </Button>
       </form>
 
-      {/* 키워드 모드 메타 — 총수/갱신 + 강제 새로고침. */}
+      {/* 키워드 모드 메타 — 총수. 서울시 API 로 보탠 결과(키워드 30일 기억)만 갱신 시각·강제 새로고침을 단다 —
+          서버 정류소 자료(db)에서 찾은 결과는 새로 받을 것이 없다. */}
       {!nearMode && hasQ && fetchedAt && (
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5 tabular-nums">
-            총 {total}개 · 갱신 {formatRelativeMin(fetchedAt)}
+            총 {total}개{source !== 'db' && <> · 갱신 {formatRelativeMin(fetchedAt)}</>}
             {truncated && <span title="서버가 100건으로 절단했습니다">· 일부만 표시</span>}
             {stale && (
               <Badge variant="amber" title="서울시 API 오류 — 저장된 결과를 표시 중입니다">
@@ -124,20 +129,22 @@ export const BusStationSearchBar = ({
               </Badge>
             )}
           </span>
-          <button
-            type="button"
-            onClick={onForceRefresh}
-            disabled={refreshing}
-            aria-label="강제 새로고침"
-            title="서울시 API 에서 다시 가져오기"
-            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
-          >
-            <RefreshCcw className={cn('size-3.5', refreshing && 'animate-spin')} />
-          </button>
+          {source !== 'db' && (
+            <button
+              type="button"
+              onClick={onForceRefresh}
+              disabled={refreshing}
+              aria-label="강제 새로고침"
+              title="서울시 API 에서 다시 가져오기"
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              <RefreshCcw className={cn('size-3.5', refreshing && 'animate-spin')} />
+            </button>
+          )}
         </div>
       )}
 
-      {/* 주변 모드 메타 — '내 주변' 라벨 + 총수/갱신 + 모드 해제(X). */}
+      {/* 주변 모드 메타 — '내 주변' 라벨 + 반경/총수/갱신 + 모드 해제(X). */}
       {nearMode && (
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5 tabular-nums">
@@ -146,7 +153,7 @@ export const BusStationSearchBar = ({
             </Badge>
             {fetchedAt && (
               <>
-                총 {total}개 · 갱신 {formatRelativeMin(fetchedAt)}
+                반경 {radiusLabel(nearRadius)} · 총 {total}개 · 갱신 {formatRelativeMin(fetchedAt)}
                 {truncated && <span title="서버가 100건으로 절단했습니다">· 일부만 표시</span>}
               </>
             )}
@@ -177,19 +184,27 @@ export interface BusStationListBodyProps {
   items: BusStationRow[];
   // 주변 모드 — q 길이 힌트 대신 거리 배지·주변 전용 문구를 쓴다.
   nearMode: boolean;
+  // 주변 조회 반경(m) — 빈 결과 문구용.
+  nearRadius: number;
   // Geolocation 실패 안내(권한 거부/타임아웃/미지원/비보안). 있으면 최우선 표시.
   geoError: string | null;
   isLoading: boolean;
   isError: boolean;
+  // 실패의 까닭 한 줄(busErrorText — 서버가 보낸 '내일 다시'·'N초 뒤' 문구 등). 없으면 제목만.
+  errorMessage?: string | null;
   selectedStId: string | null;
   // 선택 stId 가 확정 결과에 없음 — 리스트 상단 안내만, URL 정리는 안 함.
   selectedMissing: boolean;
   // 강제 새로고침 진행 중 — 재시도 버튼 연타 차단.
   refreshing: boolean;
   onSelect(stId: string): void;
-  // 에러 시 재시도. force 재호출(useBusStationsRefresh)을 그대로 물려도 된다 —
-  // 성공하면 같은 검색 키 캐시가 교체돼 에러 상태가 풀린다.
+  // 에러 시 재시도 — 같은 검색을 다시 부른다(강제 재조회가 아니다: 한도 소진이면 같은 503 만 다시 온다).
   onRetry(): void;
+  // 검색 실패 화면의 '내 주변으로 찾기' — 이름 검색이 막혀도 정류소 자료로 주변을 찾게 한다.
+  onNearby?(): void;
+  // 주변 빈 결과에서 반경을 넓히는 단추 — 넓힐 반경(m)과 핸들러. 이미 상한이면 호출부가 넘기지 않는다.
+  widenRadius?: number | null;
+  onWidenNear?(): void;
   // 즐겨찾기 — 행 별 토글. 미지정이면 별을 렌더하지 않는다(공개 페이지에서도
   // 접근 가능하지만 통합 지점을 좁게 유지).
   isStationFavorite?(stId: string): boolean;
@@ -206,14 +221,19 @@ export const BusStationListBody = ({
   q,
   items,
   nearMode,
+  nearRadius,
   geoError,
   isLoading,
   isError,
+  errorMessage = null,
   selectedStId,
   selectedMissing,
   refreshing,
   onSelect,
   onRetry,
+  onNearby,
+  widenRadius = null,
+  onWidenNear,
   isStationFavorite,
   onToggleStationFavorite,
   favoritesContent,
@@ -228,7 +248,7 @@ export const BusStationListBody = ({
   if (!nearMode) {
     if (trimmed.length < 2) {
       // 초기 화면 — 즐겨찾기가 있으면 섹션을, 없으면 기존 안내를 보여준다.
-      return favoritesContent ?? <Hint>정류장 이름을 2자 이상 입력해 검색하세요.</Hint>;
+      return favoritesContent ?? <Hint>정류장 이름이나 번호를 2자 이상 입력해 검색하세요.</Hint>;
     }
     // 인풋 maxLength 로는 못 막는 URL 직접 진입 케이스 — 서버 제약(50자) 안내.
     if (trimmed.length > 50) {
@@ -244,24 +264,43 @@ export const BusStationListBody = ({
   }
   if (isError) {
     return (
-      <div className="flex h-32 flex-col items-center justify-center gap-2 text-sm text-destructive">
-        정류장을 불러오지 못했습니다.
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={refreshing}
-          onClick={onRetry}
-        >
-          재시도
-        </Button>
+      <div className="flex min-h-32 flex-col items-center justify-center gap-2 px-2 py-4 text-center text-sm">
+        <p className="text-destructive">
+          {nearMode ? '주변 정류장을 불러오지 못했습니다.' : '정류장을 불러오지 못했습니다.'}
+        </p>
+        {errorMessage && <p className="text-xs text-muted-foreground">{errorMessage}</p>}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={refreshing} onClick={onRetry}>
+            재시도
+          </Button>
+          {/* 이름 검색이 막혀도(서울시 API 한도·장애) 주변 정류장은 서버 정류소 자료로 찾는다. */}
+          {!nearMode && onNearby && (
+            <Button type="button" variant="outline" size="sm" onClick={onNearby}>
+              <LocateFixed className="size-3.5" /> 내 주변으로 찾기
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
   if (items.length === 0) {
+    if (nearMode) {
+      // 주변 조회는 서울시 정류소 자료뿐이라 서울 밖에서는 늘 비어 있다 — 까닭을 밝히고, 반경을 한 번 넓힐 수 있게.
+      return (
+        <div className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-4 text-center text-sm text-muted-foreground">
+          <p>반경 {radiusLabel(nearRadius)} 안에 버스 정류장이 없어요.</p>
+          <p className="text-xs">서울 버스만 지원해요 — 서울 밖에서는 정류장이 나오지 않아요.</p>
+          {widenRadius !== null && onWidenNear && (
+            <Button type="button" variant="outline" size="sm" onClick={onWidenNear}>
+              {radiusLabel(widenRadius)} 로 넓히기
+            </Button>
+          )}
+        </div>
+      );
+    }
     return (
       <>
-        <Hint>{nearMode ? '주변에 정류장이 없습니다.' : '검색 결과가 없습니다.'}</Hint>
+        <Hint>검색 결과가 없습니다.</Hint>
         {crossSearchContent}
       </>
     );
@@ -347,87 +386,16 @@ const Hint = ({ children }: { children: React.ReactNode }) => (
 // BusStationList — 데스크톱 좌측 패널용 컴포지션 (검색바 고정 + 본체 스크롤).
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface Props {
-  q: string;
-  nearMode: boolean;
-  geoError: string | null;
-  items: BusStationRow[];
-  total: number;
-  fetchedAt: string | null;
-  isLoading: boolean;
-  isError: boolean;
-  selectedStId: string | null;
-  selectedMissing: boolean;
-  refreshing: boolean;
-  stale: boolean;
-  onSubmitQ(next: string): void;
-  onSelect(stId: string): void;
-  onForceRefresh(): void;
-  onNearby(): void;
-  onClearNear(): void;
-  isStationFavorite?(stId: string): boolean;
-  onToggleStationFavorite?(item: BusFavoriteStationItemType): void;
-  favoritesContent?: React.ReactNode;
-  crossSearchContent?: React.ReactNode;
-}
+type Props = Omit<BusStationSearchBarProps, 'truncated'> &
+  Omit<BusStationListBodyProps, 'refreshing'> & { items: BusStationRow[] };
 
-export const BusStationList = ({
-  q,
-  nearMode,
-  geoError,
-  items,
-  total,
-  fetchedAt,
-  isLoading,
-  isError,
-  selectedStId,
-  selectedMissing,
-  refreshing,
-  stale,
-  onSubmitQ,
-  onSelect,
-  onForceRefresh,
-  onNearby,
-  onClearNear,
-  isStationFavorite,
-  onToggleStationFavorite,
-  favoritesContent,
-  crossSearchContent,
-}: Props) => (
+export const BusStationList = (props: Props) => (
   <div className="flex min-h-0 flex-1 flex-col">
     <div className="border-b">
-      <BusStationSearchBar
-        q={q}
-        nearMode={nearMode}
-        total={total}
-        fetchedAt={fetchedAt}
-        refreshing={refreshing}
-        truncated={items.length < total}
-        stale={stale}
-        onSubmitQ={onSubmitQ}
-        onForceRefresh={onForceRefresh}
-        onNearby={onNearby}
-        onClearNear={onClearNear}
-      />
+      <BusStationSearchBar {...props} truncated={props.items.length < props.total} />
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
-      <BusStationListBody
-        q={q}
-        nearMode={nearMode}
-        geoError={geoError}
-        items={items}
-        isLoading={isLoading}
-        isError={isError}
-        selectedStId={selectedStId}
-        selectedMissing={selectedMissing}
-        refreshing={refreshing}
-        onSelect={onSelect}
-        onRetry={onForceRefresh}
-        isStationFavorite={isStationFavorite}
-        onToggleStationFavorite={onToggleStationFavorite}
-        favoritesContent={favoritesContent}
-        crossSearchContent={crossSearchContent}
-      />
+      <BusStationListBody {...props} />
     </div>
   </div>
 );

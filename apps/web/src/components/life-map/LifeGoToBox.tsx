@@ -16,8 +16,8 @@ import { useLifeMapRecentStore } from '~/stores/lifeMapRecentStore';
 
 // 일상지도 "지역 이동" 옴니박스 — 검색창 하나로 네 가지 이동을 묶는다.
 //   입력 없음: 저장한 내 위치 · 최근 본 위치 · 시도 칩 → 시·군·구 칩(로컬 245지점)
-//   입력 중:   행정구역(로컬 즉시) · 지하철역(수도권, 기존 검색 API) · 버스정류장(서울, 기존 검색 API)
-//              · 주소·장소(VWorld 검색 프록시 — 디바운스 250ms, 서버 키 없으면 섹션 숨김)
+//   입력 중:   행정구역(로컬 즉시) · 지하철역(수도권, 기존 검색 API) · 버스정류장(서울, 기존 검색 API — 서버 정류소
+//              자료 우선) · 주소·장소(VWorld 검색 프록시, 서버 키 없으면 섹션 숨김) — 원격 셋은 같은 디바운스 250ms
 // 선택 → onGo(종류별 줌: 시도 11 · 시 13 · 구 14 · 역/정류장 16 · 주소/장소 17) + 최근에 기록.
 // ↑↓ 로 결과 이동, Enter 선택(없으면 첫 결과), Esc 는 입력 지우기→닫기.
 // variant: 'panel'(데스크톱 좌패널 — 열리면 패널 본문 자리를 차지) / 'bar'(모바일 상단바 subBar —
@@ -47,27 +47,11 @@ const regionTarget = (p: WeatherPlace): LifeGoToTarget => ({
   lng: p.lng,
   zoom: p.kind === 'district' ? ZOOM.district : ZOOM.city,
 });
+// 원격 검색(역·정류장·주소) 디바운스. 버스 정류장도 이제 서버 정류소 자료에서 먼저 찾아(서울시 API 한도 안 씀) 다른
+// 칸과 같은 값으로 보낸다(2026-12-27 — 예전엔 450ms + 조합 중 낱자모 대기). 낱자모가 섞인 검색어("강ㄴ")는 서버가
+// 서울시 API 로 보내지 않고 빈 결과로 돌려준다.
 const REMOTE_DEBOUNCE_MS = 250;
-// 버스 정류장 검색만 더 길게 — 캐시에 없는 키워드마다 서울시 API 를 한 번씩 쓰고, 그 일일 한도를 도착·위치
-// 폴링과 나눠 쓴다(버스 탭이 제출형인 이유 — BusStationList 머리 주석). 타이핑이 잠깐 멈춘 중간 접두어를
-// 덜 보내려고 더 기다리고, 끝 글자가 조합 중인 낱자모("강ㄴ")인 동안은 아예 보내지 않는다.
-const BUS_DEBOUNCE_MS = 450;
-// 음절로 완성되기 전의 낱자모 — IME 가 조합 중에 내놓는 한글 호환 자모(자음 ㄱ~ㅎ·모음 ㅏ~ㅣ).
-const TRAILING_JAMO = /[ㄱ-ㅎㅏ-ㅣ]$/;
 const SECTION_LIMIT = 5;
-
-// 버스 검색어 — 값이 delay 동안 안정되고 끝 글자가 완성된 음절일 때만 갱신한다. 조합 중(끝이 낱자모)에는
-// 예약을 걸지 않아 직전 검색어가 그대로 남는다(타이머 = 외부 시스템 동기화 — lib/useDebounced 와 같은 근거).
-const useSettledBusQuery = (value: string, delayMs: number): string => {
-  const [settled, setSettled] = useState(value);
-  const composing = TRAILING_JAMO.test(value);
-  useEffect(() => {
-    if (composing) return;
-    const t = setTimeout(() => setSettled(value), delayMs);
-    return () => clearTimeout(t);
-  }, [value, delayMs, composing]);
-  return settled;
-};
 
 export interface LifeGoToSection {
   key: string;
@@ -128,8 +112,7 @@ export const LifeGoToBox = ({
   // 원격 검색(역·정류장·주소)은 디바운스된 값으로 — 타이핑 글자마다 세 API 가 나가지 않게. 행정구역은 즉시.
   const debouncedQ = useDebounced(typing ? trimmed : '', REMOTE_DEBOUNCE_MS);
   const subwayQ = useSubwayStationSearch(debouncedQ);
-  // 버스만 따로 — 더 긴 디바운스 + 조합 중 대기(위 BUS_DEBOUNCE_MS 주석).
-  const busQ = useBusStationSearch(useSettledBusQuery(typing ? trimmed : '', BUS_DEBOUNCE_MS));
+  const busQ = useBusStationSearch(debouncedQ);
   const remoteQ = useLifeMapSearch(debouncedQ, 8);
   // 페이지 검색 훅과의 동기화 — 디바운스된 값이 바뀔 때만 알린다(부모 setState 가 곧 외부 시스템).
   useEffect(() => {

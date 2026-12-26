@@ -463,6 +463,143 @@ describe('GET /api/v1/bus/stations/search', () => {
     expect((await svc.searchStations(keyword, false)).source).toBe('cache');
     expect(adapter.getStationsByName).toHaveBeenCalledTimes(1);
   });
+
+  // 이 describe 는 정류소 자료 적재 이력(BusMasterSync)이 없는 상태 — 아래 '서버 정류소 자료 우선' describe 가 만든다.
+  it('정류소 자료 적재 이력이 없으면 BusStation 에 맞는 행이 있어도 서울시 API 로 — 검색으로 흘러든 일부를 믿지 않는다', async () => {
+    await app.prisma.busStation.create({
+      data: { stId: `${ST_PREFIX}${stamp()}`, arsId: '15108', name: '미적재쿼카정류장', lat: 37.55, lng: 126.95 },
+    });
+    const adapter = { getStationsByName: vi.fn().mockResolvedValueOnce([rawStation()]) };
+    const svc = new BusService(app.prisma, { serviceKey: 'svc-key', adapter });
+    const res = await svc.searchStations('미적재쿼카정류장', false);
+    expect(res.source).toBe('api');
+    expect(adapter.getStationsByName).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('이름·번호 검색 — 서버 정류소 자료 우선(2026-12-27)', () => {
+  // 정류소 자료(마스터) 시드 — stId 는 12자리 숫자(실 ID 9자리와 안 겹치고 정류장 한 곳 조회의 경로 형식을 지난다),
+  // 이름은 '쿼카' 토큰(다른 시드와 안 겹친다). 적재 이력(BusMasterSync)이 있어야 마스터로 본다 — afterAll 에서 함께 정리.
+  const MASTER_ST_PREFIX = '9999';
+  let seq = 0;
+  const seedMaster = async (name: string, arsId: string, lat: number, lng: number): Promise<string> => {
+    seq += 1;
+    const stId = `${MASTER_ST_PREFIX}${String(seq).padStart(8, '0')}`;
+    await app.prisma.busStation.create({ data: { stId, arsId, name, lat, lng } });
+    return stId;
+  };
+  const ids = { exact: '', spaced: '', dotted: '', contains: '', virtual: '' };
+  let syncId: number;
+  let loadedAt: Date;
+
+  beforeAll(async () => {
+    const sync = await app.prisma.busMasterSync.create({
+      data: { source: 'busStopLocationXyInfo', count: 0 },
+    });
+    syncId = sync.id;
+    loadedAt = sync.loadedAt;
+    ids.exact = await seedMaster('쿼카역', '98761', 37.6, 127.1);
+    ids.spaced = await seedMaster('쿼카역사거리', '98762', 37.61, 127.1);
+    ids.dotted = await seedMaster('쿼카공원.쿼카역입구', '98770', 37.62, 127.1);
+    ids.contains = await seedMaster('큰쿼카역앞', '98780', 37.601, 127.1);
+    // 서울시 API 검색으로 흘러든 가상정류장(미정차) — 도착정보가 없어 서버 자료 검색에서 뺀다.
+    ids.virtual = await seedMaster('쿼카역(미정차)', '0', 37.6, 127.1);
+  });
+  afterAll(async () => {
+    await app.prisma.busStation.deleteMany({ where: { stId: { startsWith: MASTER_ST_PREFIX } } });
+    await app.prisma.busMasterSync.delete({ where: { id: syncId } });
+  });
+
+  it('서버 자료에서 찾으면 source db — 서울시 API·한도·키를 쓰지 않는다(키 없음·한도 0 이어도)', async () => {
+    const adapter = { getStationsByName: vi.fn() };
+    const svc = new BusService(app.prisma, { serviceKey: '', adapter, dailyLimit: 0 });
+    const res = await svc.searchStations('쿼카역', false);
+    expect(res.source).toBe('db');
+    // 이름 일치 → 앞 일치(짧은 이름, '.'로 나눈 뒤 이름이 그렇게 시작) → 포함. 가상정류장은 없다.
+    expect(res.items.map((i) => i.stId)).toEqual([ids.exact, ids.spaced, ids.dotted, ids.contains]);
+    expect(res.total).toBe(4);
+    expect(res.items[0]).toEqual({ stId: ids.exact, arsId: '98761', name: '쿼카역', lat: 37.6, lng: 127.1 });
+    // fetchedAt = 정류소 자료 적재 시각.
+    expect(res.fetchedAt).toBe(loadedAt.toISOString());
+    expect(adapter.getStationsByName).not.toHaveBeenCalled();
+  });
+
+  it("공백·문장부호 차이를 줄여 비교 — '쿼카역 사거리'·'쿼카역.사거리' 모두 쿼카역사거리가 맨 앞(라우트)", async () => {
+    for (const q of ['쿼카역 사거리', '쿼카역.사거리', '쿼카역사거리']) {
+      const res = await app.inject({ url: searchUrl(q) });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { source: string; items: { stId: string }[] };
+      expect(body.source).toBe('db');
+      expect(body.items.map((i) => i.stId)).toEqual([ids.spaced]);
+    }
+    expect(mocks.getStationsByName).not.toHaveBeenCalled();
+  });
+
+  it("정류소 번호 — 5자리는 그 정류장만, 2~4자리는 앞자리가 같은 것(번호순), 표지판 표기 '98-761' 도", async () => {
+    const svc = new BusService(app.prisma, { serviceKey: '', dailyLimit: 0 });
+    expect((await svc.searchStations('98761', false)).items.map((i) => i.stId)).toEqual([ids.exact]);
+    expect((await svc.searchStations('9876', false)).items.map((i) => i.stId)).toEqual([ids.exact, ids.spaced]);
+    expect((await svc.searchStations('98-761', false)).items.map((i) => i.stId)).toEqual([ids.exact]);
+  });
+
+  it('lat·lng 를 주면 가까운 순 — 이름 일치도 거리순에 섞인다, 하나만 주면 400', async () => {
+    // 기준점 = 쿼카공원.쿼카역입구 자리. 이름 일치(쿼카역, ~2.2km)가 앞 일치·포함보다 멀면 뒤로.
+    const res = await app.inject({ url: `${searchUrl('쿼카역')}&lat=37.62&lng=127.1` });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { items: { stId: string }[] };
+    expect(body.items.map((i) => i.stId)).toEqual([ids.dotted, ids.spaced, ids.contains, ids.exact]);
+
+    expect((await app.inject({ url: `${searchUrl('쿼카역')}&lat=37.62` })).statusCode).toBe(400);
+    expect(mocks.getStationsByName).not.toHaveBeenCalled();
+  });
+
+  it('force=true 라도 서버 자료에서 찾은 검색어는 서울시 API 를 부르지 않는다', async () => {
+    const res = await app.inject({ url: searchUrl('쿼카역', true) });
+    expect((res.json() as { source: string }).source).toBe('db');
+    expect(mocks.getStationsByName).not.toHaveBeenCalled();
+  });
+
+  it('서버 자료에서 0건이면 종전처럼 서울시 API 로 보탠다 — 30일 기억·하루 한도 그대로, 자료에서 찾는 검색어는 한도와 무관', async () => {
+    const adapter = { getStationsByName: vi.fn().mockResolvedValueOnce([rawStation()]) };
+    const svc = new BusService(app.prisma, { serviceKey: 'svc-key', adapter, dailyLimits: { search: 1 } });
+    const keyword = kw();
+    expect((await svc.searchStations(keyword, false)).source).toBe('api');
+    expect(adapter.getStationsByName).toHaveBeenCalledTimes(1);
+    // 키워드 기억(30일) — 업스트림을 다시 부르지 않는다.
+    expect((await svc.searchStations(keyword, false)).source).toBe('cache');
+    // 검색 한도(1)를 다 썼다 — 자료에도 기억에도 없는 검색어는 종전처럼 503(사람 문구).
+    await expect(svc.searchStations(kw(), false)).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining('내일 다시') as string,
+    });
+    // 서버 자료에서 찾는 검색어는 여전히 된다.
+    expect((await svc.searchStations('쿼카역', false)).source).toBe('db');
+    expect(adapter.getStationsByName).toHaveBeenCalledTimes(1);
+  });
+
+  it('조합 중인 낱자모·문장부호뿐인 검색어는 서울시 API 를 부르지 않고 빈 결과', async () => {
+    const adapter = { getStationsByName: vi.fn() };
+    const svc = new BusService(app.prisma, { serviceKey: 'svc-key', adapter });
+    for (const q of ['쿼카ㅇ', '..']) {
+      const res = await svc.searchStations(q, false);
+      expect(res).toMatchObject({ items: [], total: 0, source: 'db' });
+    }
+    expect(adapter.getStationsByName).not.toHaveBeenCalled();
+  });
+
+  it('정류장 한 곳(stId) — 자료에 있으면 그 정류장, 없으면 404, 숫자가 아니면 400(서울시 API 안 부름)', async () => {
+    const res = await app.inject({ url: `/api/v1/bus/stations/by-id/${ids.exact}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ stId: ids.exact, arsId: '98761', name: '쿼카역', lat: 37.6, lng: 127.1 });
+    // 가상정류장도 stId 로는 되살린다(패널이 '도착정보 없음'을 보여 준다).
+    expect((await app.inject({ url: `/api/v1/bus/stations/by-id/${ids.virtual}` })).statusCode).toBe(200);
+
+    const missing = await app.inject({ url: '/api/v1/bus/stations/by-id/999999999999' });
+    expect(missing.statusCode).toBe(404);
+    expect((missing.json() as { message: string }).message).toBe('정류장 정보를 찾을 수 없습니다.');
+    expect((await app.inject({ url: '/api/v1/bus/stations/by-id/abc' })).statusCode).toBe(400);
+    expect(mocks.getStationsByName).not.toHaveBeenCalled();
+  });
 });
 
 describe('GET /api/v1/bus/stations/nearby', () => {

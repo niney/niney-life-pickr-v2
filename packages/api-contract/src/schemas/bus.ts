@@ -1,28 +1,37 @@
 import { z } from 'zod';
 
-// 서울시 버스 정류장 검색 — friendly 가 ws.bus.go.kr(getStationByName) 을
-// 프록시하고 결과를 DB 에 장기 캐싱(TTL 30일)한다. 일 1,000건(개발계정) 한도
-// 보호를 위해 클라이언트는 제출형 검색(Enter/버튼)만 사용한다.
+// 서울시 버스 정류장 이름·번호 검색 — friendly 가 서버 정류소 자료(마스터, load:bus-stations)에서 먼저 찾고
+// (2026-12-27, 서울시 API·한도 안 씀), 거기서 못 찾았거나 자료가 아직 없을 때만 ws.bus.go.kr(getStationByName)
+// 로 보탠다(키워드별 DB 30일 기억·하루 한도). 대부분 서버 자료에서 끝나 클라이언트는 입력하면 바로(디바운스)
+// 찾는다.
 
-export const BusStationSearchQuery = z.object({
-  // NFC 정규화 후 길이 검증 — min(2) 를 먼저 걸면 NFD '가'(코드유닛 2) 가
-  // 통과한 뒤 1글자로 업스트림에 도달한다. 이 스키마가 1차 방어이며 서비스의
-  // normalize 는 라우트 밖 호출자 대비 이중 방어.
-  q: z
-    .string()
-    .trim()
-    .transform((v) => v.normalize('NFC'))
-    .refine((v) => v.length >= 2 && v.length <= 50, {
-      message: '검색어는 2자 이상 50자 이하여야 합니다.',
-    }),
-  // true = 캐시 무시하고 서울시 API 재호출(사용자 강제 재요청 버튼).
-  // 단 서버가 60초 내 재요청은 캐시로 응답한다(한도 남용 가드).
-  // z.coerce.boolean() 은 'false' 문자열도 true 가 되므로 union+transform.
-  force: z
-    .union([z.boolean(), z.enum(['true', 'false'])])
-    .default(false)
-    .transform((v) => (typeof v === 'string' ? v === 'true' : v)),
-});
+export const BusStationSearchQuery = z
+  .object({
+    // NFC 정규화 후 길이 검증 — min(2) 를 먼저 걸면 NFD '가'(코드유닛 2) 가
+    // 통과한 뒤 1글자로 업스트림에 도달한다. 이 스키마가 1차 방어이며 서비스의
+    // normalize 는 라우트 밖 호출자 대비 이중 방어.
+    q: z
+      .string()
+      .trim()
+      .transform((v) => v.normalize('NFC'))
+      .refine((v) => v.length >= 2 && v.length <= 50, {
+        message: '검색어는 2자 이상 50자 이하여야 합니다.',
+      }),
+    // true = 키워드 기억을 무시하고 서울시 API 재호출(사용자 강제 재요청 버튼) — 서울시 API 로 보태는 경우에만
+    // 뜻이 있다(서버 자료에서 찾은 결과에는 영향 없음). 서버가 60초 내 재요청은 기억으로 응답한다(한도 남용 가드).
+    // z.coerce.boolean() 은 'false' 문자열도 true 가 되므로 union+transform.
+    force: z
+      .union([z.boolean(), z.enum(['true', 'false'])])
+      .default(false)
+      .transform((v) => (typeof v === 'string' ? v === 'true' : v)),
+    // '가까운 순' 기준점(2026-12-27, 선택) — 함께 주면 정류소 번호가 똑같은 정류장만 맨 앞이고 나머지는 이 지점에서
+    // 가까운 순으로 늘어선다. WGS84 한국 범위(주변 조회와 같은 계약).
+    lat: z.coerce.number().min(33).max(39).optional(),
+    lng: z.coerce.number().min(124).max(132).optional(),
+  })
+  .refine((v) => (v.lat === undefined) === (v.lng === undefined), {
+    message: 'lat/lng 는 함께 지정하거나 함께 생략해야 합니다.',
+  });
 export type BusStationSearchQueryType = z.infer<typeof BusStationSearchQuery>;
 
 export const BusStationItem = z.object({
@@ -45,13 +54,22 @@ export const BusStationSearchResult = z.object({
   items: z.array(BusStationItem),
   // 절단 전 원본 건수.
   total: z.number().int().min(0),
-  // 서울시 원본을 수집한 시각 (ISO) — '마지막 갱신' 표시용.
+  // 서울시 원본을 수집한 시각 (ISO) — '마지막 갱신' 표시용. source=db 면 정류소 자료 적재 시각.
   fetchedAt: z.string(),
-  // cache = TTL 내 DB 응답 / api = 방금 서울시 호출 / stale = API 실패로
-  // 만료된 캐시라도 반환(가용성 우선).
-  source: z.enum(['cache', 'api', 'stale']),
+  // db = 서버 정류소 자료(마스터)에서 찾음 — 서울시 API·한도를 쓰지 않았고 강제 재조회할 것도 없다(2026-12-27).
+  // 아래 셋은 서울시 API 로 보탠 경우: cache = 키워드 기억(30일) 응답 / api = 방금 서울시 호출 / stale = API 실패로
+  // 만료된 기억이라도 반환(가용성 우선). 예전 클라이언트는 db 를 cache 처럼 다룬다(stale·api 만 따로 본다).
+  source: z.enum(['db', 'cache', 'api', 'stale']),
 });
 export type BusStationSearchResultType = z.infer<typeof BusStationSearchResult>;
+
+// 정류장 고유 ID(stId)로 한 곳(2026-12-27) — 즐겨찾기·공유 링크(/bus?stId=)로 연 정류장을 다른 기기에서도
+// 되살린다. 서버 정류소 자료만 본다(업스트림 0콜). 응답은 BusStationItem, 자료에 없는 stId 는 404.
+export const BusStationByIdParams = z.object({
+  // 즐겨찾기 경로 파라미터(BusFavoriteStationParams)와 같은 형식 — 서울시 9자리 숫자 ID.
+  stId: z.string().regex(/^\d{1,12}$/),
+});
+export type BusStationByIdParamsType = z.infer<typeof BusStationByIdParams>;
 
 // ── 2차: 실시간 도착정보 / 버스 위치 ──────────────────────────────────────
 // 둘 다 캐싱 없는 실시간 프록시(getStationByUid / getBusPosByRouteSt).

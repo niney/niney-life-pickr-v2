@@ -4540,6 +4540,99 @@
         }
       }
     },
+    "/api/v1/bus/stations/by-id/{stId}": {
+      "get": {
+        "summary": "정류장 고유 ID(stId)로 버스 정류장 한 곳 — 서버 정류소 자료",
+        "tags": [
+          "bus"
+        ],
+        "description": "stId 는 서울시 정류소 고유 ID(숫자). 서울시 API 를 부르지 않으며, 서버 자료(정류소 마스터·검색으로 받아 둔 정류장)에 없으면 404.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,12}$"
+            },
+            "in": "path",
+            "name": "stId",
+            "required": true
+          }
+        ],
+        "x-auth": "public",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "arsId": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "lat": {
+                      "type": "number",
+                      "minimum": 33,
+                      "maximum": 39
+                    },
+                    "lng": {
+                      "type": "number",
+                      "minimum": 124,
+                      "maximum": 132
+                    }
+                  },
+                  "required": [
+                    "stId",
+                    "arsId",
+                    "name",
+                    "lat",
+                    "lng"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/bus/stations/nearby": {
       "get": {
         "summary": "좌표 기준 주변 버스 정류장 — 로컬 정류소 마스터, 거리순",
@@ -4720,11 +4813,11 @@
     },
     "/api/v1/bus/stations/search": {
       "get": {
-        "summary": "서울 버스 정류장 이름 검색 — 서울시 버스 API, 키워드별 DB 30일 캐시",
+        "summary": "서울 버스 정류장 이름·번호 검색 — 서버 정류소 자료 우선, 못 찾으면 서울시 버스 API",
         "tags": [
           "bus"
         ],
-        "description": "q 는 2~50자(NFC 정규화). force=true 는 캐시를 무시하고 재조회하지만 60초 내 재요청은 캐시로 응답한다. 결과는 최대 100건(total 은 절단 전 건수).",
+        "description": "q 는 2~50자(NFC 정규화). 서버 정류소 자료(마스터)에서 먼저 찾는다 — 이름은 공백·문장부호·영문 대소문자를 무시하고, 정류소 번호는 5자리면 정확히·2~4자리면 앞자리로. 순서는 번호 일치 → 이름 일치 → 이름이 그렇게 시작 → 이름에 포함 → 번호 앞자리이며, lat·lng 를 함께 주면 번호가 똑같은 정류장만 맨 앞이고 나머지는(서울시 API 로 보탠 결과는 전부) 그 지점에서 가까운 순이다. 여기서 찾으면 source=db(서울시 API·하루 한도를 쓰지 않음). 못 찾았거나 자료가 아직 없으면 서울시 버스 API 로 보탠다 — 키워드별 30일 기억·하루 한도, force=true 는 그 기억을 무시하고 재조회하지만 60초 내 재요청은 기억으로 응답한다. 결과는 최대 100건(total 은 절단 전 건수).",
         "parameters": [
           {
             "schema": {
@@ -4752,6 +4845,26 @@
             },
             "in": "query",
             "name": "force",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 33,
+              "maximum": 39
+            },
+            "in": "query",
+            "name": "lat",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 124,
+              "maximum": 132
+            },
+            "in": "query",
+            "name": "lng",
             "required": false
           }
         ],
@@ -4817,6 +4930,7 @@
                     "source": {
                       "type": "string",
                       "enum": [
+                        "db",
                         "cache",
                         "api",
                         "stale"

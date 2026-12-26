@@ -6,9 +6,9 @@ import { server } from '~/test/msw';
 import { useLifeMapRecentStore } from '~/stores/lifeMapRecentStore';
 import { LifeGoToBox } from './LifeGoToBox';
 
-// 지역 이동 옴니박스의 원격 검색 타이밍 — 버스 정류장 검색은 캐시에 없는 키워드마다 서울시 API(일일 한도)를
-// 쓰므로, 지하철(로컬 DB)·주소 검색보다 오래 기다리고 조합 중인 낱자모("강ㄴ")로는 보내지 않는다.
-// 실제 타이머로 본다(디바운스 250ms / 버스 450ms).
+// 지역 이동 옴니박스의 원격 검색 타이밍 — 버스 정류장 검색도 이제 서버 정류소 자료에서 먼저 찾아(서울시 API 한도 안 씀)
+// 지하철(로컬 DB)·주소 검색과 같은 디바운스로 보낸다(2026-12-27 — 예전엔 버스만 450ms + 조합 중 낱자모 대기).
+// 실제 타이머로 본다(디바운스 250ms).
 
 const FETCHED_AT = '2026-10-05T00:00:00.000Z';
 const seen = { subway: [] as string[], bus: [] as string[] };
@@ -21,7 +21,7 @@ const useHandlers = () =>
     }),
     http.get('/api/v1/bus/stations/search', ({ request }) => {
       seen.bus.push(new URL(request.url).searchParams.get('q') ?? '');
-      return HttpResponse.json({ items: [], total: 0, fetchedAt: FETCHED_AT, source: 'cache' });
+      return HttpResponse.json({ items: [], total: 0, fetchedAt: FETCHED_AT, source: 'db' });
     }),
     http.get('/api/v1/life-map/search', () => HttpResponse.json({ q: '', items: [], enabled: false, fetchedAt: FETCHED_AT })),
   );
@@ -46,29 +46,27 @@ beforeEach(() => {
 });
 
 describe('LifeGoToBox — 버스 정류장 검색 타이밍', () => {
-  it('끝 글자가 조합 중인 낱자모면 버스 검색을 보내지 않고, 음절이 완성된 뒤 한 번 보낸다', async () => {
+  it('버스도 다른 칸과 같은 디바운스 — 타이핑 중의 중간 값은 건너뛰고 멈춘 값으로 한 번', async () => {
     renderBox();
     const input = screen.getByTestId('life-goto-input');
-    fireEvent.change(input, { target: { value: '강ㄴ' } });
-    // 지하철(로컬 DB)은 종전대로 짧은 디바운스 뒤 그 값으로 나간다.
-    await waitFor(() => expect(seen.subway).toEqual(['강ㄴ']));
-    // 버스는 자기 디바운스(450ms)가 지나도 조합 중이라 나가지 않는다.
-    await sleep(600);
-    expect(seen.bus).toEqual([]);
-
     fireEvent.change(input, { target: { value: '강남' } });
-    await waitFor(() => expect(seen.bus).toEqual(['강남']), { timeout: 2000 });
+    fireEvent.change(input, { target: { value: '강남역' } });
+    await waitFor(() => {
+      expect(seen.bus).toEqual(['강남역']);
+      expect(seen.subway).toEqual(['강남역']);
+    });
   });
 
-  it('타이핑이 잠깐 멈춘 중간 접두어는 지하철에는 나가도 버스에는 나가지 않는다(더 긴 디바운스)', async () => {
+  it('잠깐 멈춘 중간 값도 지하철과 똑같이 나간다(버스만 더 기다리지 않는다)', async () => {
     renderBox();
     const input = screen.getByTestId('life-goto-input');
     fireEvent.change(input, { target: { value: '강남' } });
-    // 지하철 디바운스(250ms)는 지났고 버스(450ms)는 아직인 시점에 이어서 친다 — 타이머는 만기 순으로
-    // 돌기 때문에 이 대기(320ms)는 버스 예약(450ms)보다 항상 먼저 끝난다.
+    await waitFor(() => {
+      expect(seen.subway).toEqual(['강남']);
+      expect(seen.bus).toEqual(['강남']);
+    });
+    // 한 번 더 멈출 만큼 기다려도 같은 값은 다시 보내지 않는다.
     await sleep(320);
-    fireEvent.change(input, { target: { value: '강남역' } });
-    await waitFor(() => expect(seen.bus).toEqual(['강남역']), { timeout: 2000 });
-    expect(seen.subway).toEqual(['강남', '강남역']);
+    expect(seen.bus).toEqual(['강남']);
   });
 });

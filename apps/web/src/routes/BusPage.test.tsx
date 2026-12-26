@@ -70,14 +70,25 @@ const arrivalsBody = (arsId: string, routeName: string): BusArrivalsResultType =
   stale: false,
 });
 
-const seen = { search: [] as string[], arrivals: [] as string[] };
+const seen = { search: [] as string[], searchUrls: [] as URL[], arrivals: [] as string[], byId: [] as string[] };
 const useHandlers = () =>
   server.use(
     http.get('/api/v1/settings/map/public', () => HttpResponse.json({ provider: 'vworld', apiKey: 'test-key' })),
     http.get('/api/v1/bus/stations/search', ({ request }) => {
-      seen.search.push(new URL(request.url).searchParams.get('q') ?? '');
+      const url = new URL(request.url);
+      seen.search.push(url.searchParams.get('q') ?? '');
+      seen.searchUrls.push(url);
       const body: BusStationSearchResultType = { items: [S1, S2], total: 2, fetchedAt: FETCHED_AT, source: 'cache' };
       return HttpResponse.json(body);
+    }),
+    // 정류장 한 곳(stId) — 서버 정류소 자료. S1·S2 만 있고 나머지는 404.
+    http.get('/api/v1/bus/stations/by-id/:stId', ({ params }) => {
+      const id = String(params.stId);
+      seen.byId.push(id);
+      const hit = [S1, S2].find((s) => s.stId === id);
+      return hit
+        ? HttpResponse.json(hit)
+        : HttpResponse.json({ statusCode: 404, error: 'Not Found', message: '정류장 정보를 찾을 수 없습니다.' }, { status: 404 });
     }),
     http.get('/api/v1/bus/stations/nearby', () => {
       const body: BusNearbyResultType = {
@@ -135,7 +146,9 @@ beforeEach(() => {
   useSubwayFavoriteStore.setState({ stations: [], lines: [] });
   useTransitFavExpandStore.setState({ expandedKey: null });
   seen.search = [];
+  seen.searchUrls = [];
   seen.arrivals = [];
+  seen.byId = [];
   mapSpy.fitToMarkers.mockClear();
   mapSpy.flyTo.mockClear();
   mapSpy.flyToZoomIn.mockClear();
@@ -205,6 +218,152 @@ describe('BusPage (데스크톱 — matchMedia 없음 = xl 이상)', () => {
     expect(mapSpy.fitToMarkers.mock.calls.length).toBe(fitCalls);
     // 선택 정류장으로는 한 번 이동한다.
     expect(mapSpy.flyTo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BusPage 검색 — 입력하면 바로·서버 문구·주변 빈 결과(2026-12-27)', () => {
+  const searchBox = () => screen.getByRole('searchbox', { name: '정류장 검색' });
+
+  it('입력하면 바로 찾는다 — 입력은 즉시, 요청은 입력이 멈춘 뒤 마지막 값으로 한 번(조합 중 값은 안 보냄)', async () => {
+    renderPage('/bus');
+    expect(await screen.findByTestId('map-canvas')).toBeInTheDocument();
+    fireEvent.change(searchBox(), { target: { value: '시청' } });
+    fireEvent.change(searchBox(), { target: { value: '시청앞' } });
+    expect(searchBox()).toHaveValue('시청앞');
+    // 디바운스 대기 중에도 "검색 결과가 없습니다" 로 바뀌지 않고 로딩 표시가 이어진다.
+    expect(screen.getByText('불러오는 중…')).toBeInTheDocument();
+    expect(screen.queryByText('검색 결과가 없습니다.')).toBeNull();
+    expect(seen.search).toEqual([]);
+
+    const list = await screen.findByTestId('bus-station-list');
+    expect(within(list).getByText('시청앞')).toBeInTheDocument();
+    expect(seen.search).toEqual(['시청앞']);
+  });
+
+  it('검색어 확정(Enter/검색)에만 지하철 크로스를 찾는다 — 타이핑 중엔 지하철 검색 요청이 없다', async () => {
+    const subwayQ: string[] = [];
+    server.use(
+      http.get('/api/v1/subway/stations/search', ({ request }) => {
+        subwayQ.push(new URL(request.url).searchParams.get('q') ?? '');
+        return HttpResponse.json({ items: [], total: 0, fetchedAt: FETCHED_AT, source: 'db' });
+      }),
+    );
+    renderPage('/bus');
+    fireEvent.change(await screen.findByRole('searchbox', { name: '정류장 검색' }), { target: { value: '시청' } });
+    await screen.findByTestId('bus-station-list');
+    expect(subwayQ).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    await waitFor(() => expect(subwayQ).toEqual(['시청']));
+  });
+
+  it('주변 모드에서 이름을 치기 시작하면 그 기준점을 가까운 순 기준(lat·lng)으로 넘긴다', async () => {
+    renderPage('/bus?near=37.5665,126.978');
+    await screen.findByTestId('bus-station-list');
+    fireEvent.change(searchBox(), { target: { value: '시청' } });
+    await waitFor(() => expect(seen.search).toEqual(['시청']));
+    const url = seen.searchUrls.at(-1)!;
+    expect(url.searchParams.get('lat')).toBe('37.5665');
+    expect(url.searchParams.get('lng')).toBe('126.978');
+    // 이름 검색으로 넘어갔다 — 주변 라벨이 없다.
+    expect(screen.queryByText('내 주변')).toBeNull();
+  });
+
+  it('서버 자료에서 찾은 결과(db)는 갱신 시각·강제 새로고침이 없고, 서울시 API 로 보탠 결과(cache)엔 있다', async () => {
+    renderPage(`/bus?q=${encodeURIComponent('시청')}`);
+    await screen.findByTestId('bus-station-list');
+    expect(screen.getByRole('button', { name: '강제 새로고침' })).toBeInTheDocument();
+    expect(screen.getByText(/갱신/)).toBeInTheDocument();
+
+    server.use(
+      http.get('/api/v1/bus/stations/search', () =>
+        HttpResponse.json({ items: [S1], total: 1, fetchedAt: FETCHED_AT, source: 'db' } satisfies BusStationSearchResultType),
+      ),
+    );
+    fireEvent.change(searchBox(), { target: { value: '시청앞' } });
+    await waitFor(() => expect(screen.getByText(/총 1개/)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '강제 새로고침' })).toBeNull();
+    expect(screen.queryByText(/갱신/)).toBeNull();
+  });
+
+  it("한도 소진(503) — 서버 문구('내일 다시')와 '내 주변으로 찾기'를 보이고, 재시도는 강제 재조회가 아니다", async () => {
+    const QUOTA = '서울시 버스 API 일일 호출 한도를 소진해 요청을 처리할 수 없습니다. 내일 다시 시도해주세요.';
+    server.use(
+      http.get('/api/v1/bus/stations/search', ({ request }) => {
+        seen.searchUrls.push(new URL(request.url));
+        return HttpResponse.json({ statusCode: 503, error: 'Service Unavailable', message: QUOTA }, { status: 503 });
+      }),
+    );
+    renderPage(`/bus?q=${encodeURIComponent('없는정류장')}`);
+    expect(await screen.findByText('정류장을 불러오지 못했습니다.')).toBeInTheDocument();
+    expect(screen.getByText(QUOTA)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /내 주변으로 찾기/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '재시도' }));
+    await waitFor(() => expect(seen.searchUrls).toHaveLength(2));
+    expect(seen.searchUrls.every((u) => u.searchParams.get('force') === null)).toBe(true);
+  });
+
+  it("주변이 비면 '서울 버스만 지원해요'와 '1km 로 넓히기' — 누르면 반경 1000 으로 다시 찾고, 그래도 없으면 단추가 없다", async () => {
+    const radii: (string | null)[] = [];
+    server.use(
+      http.get('/api/v1/bus/stations/nearby', ({ request }) => {
+        radii.push(new URL(request.url).searchParams.get('radius'));
+        return HttpResponse.json({ items: [], total: 0, fetchedAt: FETCHED_AT, source: 'db' } satisfies BusNearbyResultType);
+      }),
+    );
+    renderPage('/bus?near=37.2636,127.0286');
+    expect(await screen.findByText('반경 500m 안에 버스 정류장이 없어요.')).toBeInTheDocument();
+    expect(screen.getByText(/서울 버스만 지원해요/)).toBeInTheDocument();
+    expect(radii).toEqual([null]);
+
+    fireEvent.click(screen.getByRole('button', { name: '1km 로 넓히기' }));
+    expect(await screen.findByText('반경 1km 안에 버스 정류장이 없어요.')).toBeInTheDocument();
+    expect(radii).toEqual([null, '1000']);
+    expect(screen.queryByRole('button', { name: /넓히기/ })).toBeNull();
+  });
+
+  it("도착정보 한도 소진(503) — '장애·복구되면 자동으로'가 아니라 서버 문구를 보인다", async () => {
+    const QUOTA = '서울시 버스 API 일일 호출 한도를 소진해 요청을 처리할 수 없습니다. 내일 다시 시도해주세요.';
+    server.use(
+      http.get('/api/v1/bus/stations/:arsId/arrivals', () =>
+        HttpResponse.json({ statusCode: 503, error: 'Service Unavailable', message: QUOTA }, { status: 503 }),
+      ),
+    );
+    renderPage(`/bus?q=${encodeURIComponent('시청')}&stId=${S1.stId}`);
+    expect(await screen.findByText('도착정보를 불러오지 못했습니다.')).toBeInTheDocument();
+    expect(screen.getByText(QUOTA)).toBeInTheDocument();
+    expect(screen.queryByText(/복구되면 자동으로/)).toBeNull();
+  });
+});
+
+describe('BusPage 선택 정류장 되살리기 — 결과·즐겨찾기에 없는 stId(2026-12-27)', () => {
+  it('다른 기기에서 연 /bus?stId= — 서버 정류소 자료로 정류장을 찾아 도착 패널을 띄운다', async () => {
+    renderPage(`/bus?stId=${S1.stId}`);
+    const list = await screen.findByTestId('bus-arrival-list');
+    expect(within(list).getByText('141')).toBeInTheDocument();
+    expect(screen.getByText('시청앞')).toBeInTheDocument();
+    expect(seen.byId).toEqual([S1.stId]);
+    expect(seen.arrivals).toEqual([S1.arsId]);
+  });
+
+  it('즐겨찾기로 연 정류장의 별을 꺼도 패널이 그대로 — 다시 조회하지 않는다', async () => {
+    useBusFavoriteStore.setState({ stations: [S1], routes: [] });
+    renderPage(`/bus?stId=${S1.stId}`);
+    expect(await screen.findByTestId('bus-arrival-list')).toBeInTheDocument();
+    const star = screen.getByRole('button', { name: '시청앞 즐겨찾기' });
+    expect(star).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(star);
+    await waitFor(() => expect(screen.getByRole('button', { name: '시청앞 즐겨찾기' })).toHaveAttribute('aria-pressed', 'false'));
+    expect(screen.getByTestId('bus-arrival-list')).toBeInTheDocument();
+    expect(seen.byId).toEqual([]);
+  });
+
+  it('서버 자료에도 없는 stId — 기다리게 두지 않고 찾지 못했다고 알린다, ← 목록 으로 돌아간다', async () => {
+    renderPage('/bus?stId=999999999');
+    expect(await screen.findByText(/이 정류장 정보를 찾지 못했어요/)).toBeInTheDocument();
+    expect(seen.arrivals).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /목록/ }));
+    expect(await screen.findByText(/2자 이상 입력해 검색하세요/)).toBeInTheDocument();
   });
 });
 
@@ -355,5 +514,13 @@ describe('BusPage (모바일 시트)', () => {
     expect(await screen.findByRole('heading', { name: '즐겨찾기' })).toBeInTheDocument();
     // 펼침 상태는 스토어에 남아 있어 그대로 복원 — 이제 보이는 곳에서 미리보기를 받는다.
     await waitFor(() => expect(seen.arrivals).toContain(S2.arsId));
+  });
+
+  it("다른 기기에서 연 /bus?stId= — 상세 시트가 '불러오는 중…'에 멈추지 않고 도착 패널을 띄운다", async () => {
+    renderPage(`/bus?stId=${S1.stId}`);
+    const detail = await screen.findByTestId('bus-detail-sheet');
+    expect(await within(detail).findByTestId('bus-arrival-list')).toBeInTheDocument();
+    expect(within(detail).queryByText('정류장 정보를 불러오는 중…')).toBeNull();
+    expect(seen.byId).toEqual([S1.stId]);
   });
 });

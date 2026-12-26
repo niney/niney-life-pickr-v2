@@ -19,6 +19,7 @@ import {
   useBusNearbyStations,
   useBusPositions,
   useBusRouteDetail,
+  useBusStation,
   useBusStationArrivals,
   useBusStationSearch,
   useBusStationsRefresh,
@@ -27,12 +28,14 @@ import {
 } from '@repo/shared';
 import { usePublicLayout } from '~/components/PublicLayout';
 import { BusArrivalPanel } from '~/components/bus/BusArrivalPanel';
+import { busErrorText } from '~/components/bus/busErrorText';
 import { busRouteShortName } from '~/components/bus/busRouteLabel';
 import {
   BusStationList,
   BusStationListBody,
   BusStationSearchBar,
 } from '~/components/bus/BusStationList';
+import { BusStationPending, type BusStationPendingState } from '~/components/bus/BusStationPending';
 import { BusStationsMap } from '~/components/bus/BusStationsMap';
 import type { MapMarker } from '~/components/restaurant/MapCanvas';
 import { BottomSheet } from '~/components/sheet/BottomSheet';
@@ -44,9 +47,18 @@ import {
   type TransitFavTarget,
 } from '~/components/transit/TransitFavoritesSection';
 import { SubwayCrossSection } from '~/components/transit/CrossSearchSection';
+import { useDebounced } from '~/lib/useDebounced';
 import { useIsDesktopXl } from '~/lib/useMediaQuery';
 import { cn } from '~/lib/utils';
 
+// 라이브 검색 쿼리 디바운스(2026-12-27) — 정류장 검색이 서버 정류소 자료에서 먼저 끝나(서울시 API 한도 안 씀) 지하철
+// 탭처럼 입력하면 바로 찾는다. 일상지도 지역 이동 상자와 같은 250ms — 조합 단계마다 요청·지도 fit 이 나가지 않게
+// 입력(qInput)은 즉시, 쿼리 값만 늦춘다.
+const SEARCH_DEBOUNCE_MS = 250;
+
+// 주변 정류장 반경(m) — 서버 기본 500·상한 1000(BusNearbyQuery). 500m 안이 비면 한 번 1km 로 넓힐 수 있다.
+const NEAR_RADIUS_M = 500;
+const NEAR_WIDE_RADIUS_M = 1000;
 
 // 빈 결과의 안정 참조 — 매 렌더 새 `[]` 를 만들면 지도 items·vehicles 가 identity 만으로 바뀐 것처럼
 // 보여, 페이지가 리렌더될 때마다(도착 30초·위치 15초 폴링) 마커를 전부 다시 만들고 fitToMarkers 가
@@ -71,14 +83,23 @@ const SUBWAY_OVERLAY_TRANSFER_URL = buildSubwayStationMarkerDataUrl({
 
 // 서울시 버스 정류장 검색 + 지도 + 실시간 도착정보. 검색어(q)·선택 정류장(stId)·
 // 선택 노선(routeId)·주변 좌표(near)를 URL 에 동기화 — 새로고침/공유 시 같은 화면
-// 복원. 검색은 제출형(Enter/버튼)만, 실시간 폴링은 선택 시에만 — 서울시 API 일
-// 한도 보호 정책이 클라이언트 UX 까지 관통한다.
+// 복원. 검색은 입력하면 바로(디바운스 — 서버 정류소 자료라 한도 안 씀, 2026-12-27), 실시간 폴링은 선택 시에만 —
+// 서울시 API 일 한도 보호 정책이 클라이언트 UX 까지 관통한다.
 export const BusPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const q = searchParams.get('q') ?? '';
   const stId = searchParams.get('stId');
   const routeId = searchParams.get('routeId');
+
+  // 검색 입력의 진실은 로컬 state — URL q 는 쓰기 전용 미러다(지하철 탭과 같은 이유: URL 을 input value 에 직결하면
+  // 라우터 리렌더가 한글 IME 조합을 리셋한다). 초기값만 URL 에서 복원해 딥링크/새로고침을 살린다.
+  const [qInput, setQInput] = useState(() => searchParams.get('q') ?? '');
+  // 확정 검색어(Enter/검색 버튼) — 상대 도메인(지하철) 크로스 조회의 기준. 라이브 검색과 별개 채널이며, 마운트 시
+  // URL q 가 있으면(딥링크·크로스 섹션 '모두 보기') 제출된 것으로 본다. URL 에는 넣지 않는다.
+  const [submittedQ, setSubmittedQ] = useState(() => {
+    const urlQ = searchParams.get('q') ?? '';
+    return urlQ.trim().length >= 2 ? urlQ : '';
+  });
 
   // 주변 모드 — near 파라미터가 유효 좌표일 때. 키워드(q)와 배타이며, URL 이
   // 유일 진실이라 새로고침/딥링크 시 Geolocation 재요청 없이 좌표로 복원된다.
@@ -93,12 +114,24 @@ export const BusPage = () => {
   // 검색어/주변 모드로 진입(딥링크)했으면 목록 시트를 half 로 시작해 결과가 바로 보이게.
   // (React Compiler 메모 검증 때문에 useState 선언들보다 앞에 둔다 — 뒤에 두면 setter 들을 반응값으로 본다.)
   const { listSnap, setListSnap, detailSnap, setDetailSnap, listHidden } = useMapSheets(stId !== null, {
-    initialListSnap: q.trim().length >= 2 || nearMode ? 'half' : 'peek',
+    initialListSnap: qInput.trim().length >= 2 || nearMode ? 'half' : 'peek',
   });
 
   // Geolocation 실패 안내(권한 거부/타임아웃/미지원/비보안) — 좌표를 못 얻으면
   // URL 을 바꾸지 않으므로 이 로컬 상태로만 리스트 영역에 노출한다.
   const [geoError, setGeoError] = useState<string | null>(null);
+
+  // 이름 검색의 '가까운 순' 기준점 — 주변 모드에서 이름을 치기 시작하면 그 기준점(내 위치·재검색 지점)을 넘긴다
+  // (서버가 결과를 그 지점에서 가까운 순으로 늘어세운다). 입력을 비우거나 새 주변 조회를 하면 해제.
+  const [searchNear, setSearchNear] = useState<{ lat: number; lng: number } | null>(null);
+
+  // 주변 조회 반경(m) — 기본 500, 빈 결과에서 '1km 로 넓히기'를 누르면 1000. 새 지점을 명시하면(📍·재검색·검색어)
+  // 기본으로 돌린다. 지도 자동 재조회는 넓힌 반경을 그대로 쓴다.
+  const [nearRadius, setNearRadius] = useState(NEAR_RADIUS_M);
+
+  // 한 번 그린 선택 정류장 — 그 정류장을 품던 출처(즐겨찾기 등)가 사라져도(별 끄기) 패널이 같은 정류장을 계속 그리게
+  // 기억한다(2026-12-27). 정류소는 사실상 정적이라 같은 stId 면 그대로 쓴다.
+  const [pinnedStation, setPinnedStation] = useState<BusStationItemType | null>(null);
 
   // 지도 자동 재조회 좌표 — 줌이 가까운 상태에서 패닝이 끝나면 지도가 알아서
   // 넘겨준다. URL(near)은 명시 액션의 몫이라 건드리지 않는다 — history 오염
@@ -171,7 +204,9 @@ export const BusPage = () => {
     [setSearchParams],
   );
 
-  const search = useBusStationSearch(q);
+  // 라이브 검색 — 입력(qInput)은 즉시, 실제 쿼리는 디바운스한 값으로(조합 단계마다 요청·지도 fit 이 나가지 않게).
+  const searchQ = useDebounced(qInput, SEARCH_DEBOUNCE_MS);
+  const search = useBusStationSearch(searchQ, searchNear);
   const refresh = useBusStationsRefresh();
   // 즐겨찾기 — 게스트/로그인 하이브리드. 로그인 직후 게스트 저장분을 서버로
   // 1회 병합하는 부수효과도 이 훅이 담당(BusPage 에서 단 한 번만 호출).
@@ -186,25 +221,34 @@ export const BusPage = () => {
     subwayFavorites.lines.length > 0;
 
   // 소비 게이트 — 유효 검색어(2~50자, 훅 enabled 와 동일 조건)가 아닐 때는
-  // 캐시에 남은 이전 응답을 마커·배너로 흘리지 않는다.
-  const trimmedQ = q.trim();
-  const hasQ = trimmedQ.length >= 2 && trimmedQ.length <= 50;
+  // 캐시에 남은 이전 응답을 마커·배너로 흘리지 않는다. 입력을 2자 밑으로 지운 순간에는 디바운스가 따라오기
+  // 전이라도 바로 비운다(입력값도 함께 본다).
+  const liveQ = qInput.trim();
+  const trimmedQ = searchQ.trim();
+  const hasQ = trimmedQ.length >= 2 && trimmedQ.length <= 50 && liveQ.length >= 2;
   const items = hasQ ? (search.data?.items ?? EMPTY_STATIONS) : EMPTY_STATIONS;
   const total = hasQ ? (search.data?.total ?? 0) : 0;
   const fetchedAt = hasQ ? (search.data?.fetchedAt ?? null) : null;
+  // 응답 출처 — db(서버 정류소 자료)면 갱신 시각·강제 새로고침을 숨긴다.
+  const searchSource = hasQ ? (search.data?.source ?? null) : null;
   // 서울시 API 실패로 만료 캐시를 반환한 응답 — 메타 행 경고 배지용.
-  const stale = hasQ && search.data?.source === 'stale';
+  const stale = searchSource === 'stale';
 
   // 재검색(새 키 + placeholder 표시) 중에도 진행 표시 — placeholder 를 띄운
-  // 페치는 isLoading 이 false 라 별도로 본다.
+  // 페치는 isLoading 이 false 라 별도로 본다. 디바운스 대기 중(입력이 아직 쿼리에 반영되기 전)도 '검색 중' —
+  // 그 사이 목록이 "검색 결과가 없습니다" 로 잠깐 바뀌지 않는다.
   const searching =
-    search.isLoading || (search.isFetching && search.isPlaceholderData);
+    (liveQ.length >= 2 && liveQ !== trimmedQ) ||
+    search.isLoading ||
+    (search.isFetching && search.isPlaceholderData);
 
   // 주변 정류장 — near(또는 자동 재조회) 좌표가 있을 때만 호출(훅 enabled 가드).
-  // 좌표는 URL 에서 복원 → Geolocation 재요청 없이 딥링크 동작.
+  // 좌표는 URL 에서 복원 → Geolocation 재요청 없이 딥링크 동작. 기본 반경이면 radius 를 넘기지 않는다(다른 화면의
+  // 주변 조회와 같은 캐시 키).
   const nearby = useBusNearbyStations(
     effectiveNear?.lat ?? null,
     effectiveNear?.lng ?? null,
+    nearRadius === NEAR_RADIUS_M ? undefined : nearRadius,
   );
   const nearItems = nearMode ? (nearby.data?.items ?? EMPTY_NEAR_STATIONS) : EMPTY_NEAR_STATIONS;
   const nearSearching =
@@ -258,19 +302,27 @@ export const BusPage = () => {
     !activePlaceholder &&
     !mapItems.some((it) => it.stId === stId);
 
-  // 새 검색 제출 — q 교체 + 이전 선택(stId/routeId) 해제를 한 번의 history
-  // 교체로. setParam 2회 호출은 함수형 updater 가 같은 렌더의 searchParams 를
-  // 두 번 읽어 첫 변경이 유실될 수 있다.
-  const handleSubmitQ = useCallback(
+  // 라이브 검색 입력 — 로컬 state 를 먼저 갱신(IME 안전한 input 진실)하고, URL q 는 그 뒤에 replace 로 미러링한다.
+  // q 교체 + 이전 선택(stId/routeId) 해제를 한 번의 history 교체로(setParam 2회 호출은 함수형 updater 가 같은 렌더의
+  // searchParams 를 두 번 읽어 첫 변경이 유실될 수 있다). 검색어는 주변 모드와 배타라 near 를 지운다 — 그 기준점은
+  // 이름을 치기 시작한 순간 '가까운 순' 기준(searchNear)으로 넘긴다.
+  const handleChangeQ = useCallback(
     (next: string) => {
-      // 키워드 제출 → 주변 모드 해제(near/geoError/자동 좌표 제거). q 와 near 는 배타.
+      setQInput(next);
+      if (next.trim() === '') {
+        // 검색 모드 이탈 — 확정 검색어(크로스 섹션)·기준점도 비운다.
+        setSubmittedQ('');
+        setSearchNear(null);
+      } else if (effectiveNear) {
+        setSearchNear(effectiveNear);
+      }
       setGeoError(null);
       setAutoNear(null);
+      setNearRadius(NEAR_RADIUS_M);
       setSearchParams(
         (prev) => {
           const sp = new URLSearchParams(prev);
-          const v = next.trim();
-          if (v) sp.set('q', v);
+          if (next) sp.set('q', next);
           else sp.delete('q');
           sp.delete('near');
           sp.delete('stId');
@@ -279,10 +331,14 @@ export const BusPage = () => {
         },
         { replace: true },
       );
-      setListSnap((s) => (s === 'peek' ? 'half' : s));
+      if (next.trim()) setListSnap((s) => (s === 'peek' ? 'half' : s));
     },
-    [setSearchParams, setListSnap],
+    [effectiveNear, setSearchParams, setListSnap],
   );
+
+  // Enter/검색 버튼 — 지금 검색어를 확정해 지하철 크로스 조회를 띄운다(라이브 정류장 검색과는 별개 채널, 2자 미만이면
+  // 크로스 게이트가 거른다 — 지하철 탭의 버스 크로스와 대칭).
+  const handleSubmitQ = useCallback(() => setSubmittedQ(qInput), [qInput]);
 
   // '주변 정류장' 버튼 — Geolocation 으로 좌표를 얻어 near 모드로. 성공 시 q 를
   // 지워(배타) URL 을 near 로 교체, 실패 시 리스트 영역에 안내만 남긴다.
@@ -300,6 +356,12 @@ export const BusPage = () => {
       (pos) => {
         const lat = roundCoord(pos.coords.latitude);
         const lng = roundCoord(pos.coords.longitude);
+        // 검색 입력도 비운다(near↔q 배타 — 입력이 남으면 다음 타이핑 없이도 검색 잔상이 될 수 있다). 새 지점이라
+        // 반경도 기본으로.
+        setQInput('');
+        setSubmittedQ('');
+        setSearchNear(null);
+        setNearRadius(NEAR_RADIUS_M);
         setSearchParams(
           (prev) => {
             const sp = new URLSearchParams(prev);
@@ -334,6 +396,7 @@ export const BusPage = () => {
     (center: { lat: number; lng: number }) => {
       setGeoError(null);
       setAutoNear(null);
+      setNearRadius(NEAR_RADIUS_M);
       setSearchParams(
         (prev) => {
           const sp = new URLSearchParams(prev);
@@ -360,6 +423,7 @@ export const BusPage = () => {
   const handleClearNear = useCallback(() => {
     setGeoError(null);
     setAutoNear(null);
+    setNearRadius(NEAR_RADIUS_M);
     setSearchParams(
       (prev) => {
         const sp = new URLSearchParams(prev);
@@ -482,17 +546,14 @@ export const BusPage = () => {
 
   const { mutate: refreshMutate, isPending: refreshPending } = refresh;
   const { refetch: nearbyRefetch } = nearby;
+  const { refetch: searchRefetch } = search;
+  // 강제 새로고침 — 메타 행 단추(서울시 API 로 보탠 결과에만 보인다). 주변 모드에는 이 단추가 없다.
   const handleForceRefresh = useCallback(() => {
-    // 주변 모드에는 강제 새로고침 개념이 없다 — 에러 재시도(onRetry)로만 들어오며
-    // 60초 격자 캐시 소스를 다시 조회한다.
-    if (nearMode) {
-      void nearbyRefetch();
-      return;
-    }
-    const t = q.trim();
+    if (nearMode) return;
+    const t = searchQ.trim();
     // isPending 가드 — 연타로 서울시 API 를 중복 호출하지 않는다.
     if (t.length < 2 || t.length > 50 || refreshPending) return;
-    refreshMutate(q, {
+    refreshMutate({ q: t, near: searchNear }, {
       // source!=='api' = 서버 60초 스로틀로 실제 재호출이 생략된 응답.
       // 웹 전용 피드백이라 shared 훅이 아닌 여기서 처리.
       onSuccess: (data) => {
@@ -502,7 +563,18 @@ export const BusPage = () => {
         toast.error('새로고침에 실패했어요. 잠시 후 다시 시도해 주세요.');
       },
     });
-  }, [nearMode, nearbyRefetch, q, refreshMutate, refreshPending]);
+  }, [nearMode, searchQ, searchNear, refreshMutate, refreshPending]);
+
+  // 실패 화면 '재시도' — 같은 조회를 다시 부른다. 예전엔 검색 재시도가 강제 재조회(force)라 한도 소진이면 같은 503 만
+  // 다시 받았다 — 이제 보통 조회라 서버 자료로 찾을 수 있으면 그것으로, 쿨다운이 풀렸으면 서울시 API 로 다시 받는다.
+  const handleRetry = useCallback(() => {
+    if (nearMode) void nearbyRefetch();
+    else void searchRefetch();
+  }, [nearMode, nearbyRefetch, searchRefetch]);
+
+  // 주변 빈 결과의 '1km 로 넓히기' — 이미 넓혔으면 단추 없음.
+  const widenRadius = nearRadius < NEAR_WIDE_RADIUS_M ? NEAR_WIDE_RADIUS_M : null;
+  const handleWidenNear = useCallback(() => setNearRadius(NEAR_WIDE_RADIUS_M), []);
 
   // 노선 보기(추적 중) — 선택 노선의 형상 + 경유 정류소 + 기본정보. 형상이
   // 정적이라 24h 캐시·폴링 없음. routeId 선택 시에만 조회.
@@ -527,12 +599,12 @@ export const BusPage = () => {
     [routeDetail.data],
   );
 
-  // 선택 정류장 실체 — 현재 결과에 있으면 그것으로 도착정보 뷰로 전환한다.
+  // 선택 정류장 실체(이 화면이 가진 것) — 현재 결과에 있으면 그것으로 도착정보 뷰로 전환한다.
   // 활성 결과(검색/주변)에 없더라도 즐겨찾기 스냅샷(정류장 또는 노선), 나아가
   // 노선 보기 경유 정류소 스냅샷에 있으면 그 값으로 복원 — 즐겨찾기/노선 점으로
   // 진입한 stId 는 검색 목록에 없기 때문. 활성 결과가 항상 먼저 이기므로 기존
-  // 검색/딥링크 동작은 바뀌지 않는다. 다 없으면 null(죽은 stId → selectedMissing).
-  const selectedStation = useMemo<BusStationItemType | null>(() => {
+  // 검색/딥링크 동작은 바뀌지 않는다. 다 없으면 null — 아래에서 기억해 둔 것·서버 자료로 되살린다.
+  const localStation = useMemo<BusStationItemType | null>(() => {
     if (stId === null) return null;
     const fromActive = mapItems.find((it) => it.stId === stId);
     if (fromActive) return fromActive;
@@ -563,6 +635,32 @@ export const BusPage = () => {
     }
     return null;
   }, [stId, mapItems, favorites.stations, favorites.routes, routeDetail.data]);
+
+  // 이 화면에 없는 stId(다른 기기에서 연 /bus?stId=·즐겨찾기 별을 끈 정류장) — 한 번 그린 정류장이면 그것을(pinned),
+  // 처음 보는 것이면 서버 정류소 자료에서 찾는다(2026-12-27). 검색·주변 결과나 노선을 받는 중이면 거기서 나올 수
+  // 있어 기다린다(같은 정류장을 두 번 받지 않게).
+  const pinnedForStId = pinnedStation !== null && pinnedStation.stId === stId ? pinnedStation : null;
+  const resolvingLocally =
+    ((nearMode || hasQ) && activeLoading) || (routeId !== null && routeDetail.isLoading);
+  const lookup = useBusStation(
+    stId !== null && localStation === null && pinnedForStId === null && !resolvingLocally ? stId : null,
+  );
+  const lookupStation = lookup.data !== undefined && lookup.data.stId === stId ? lookup.data : null;
+  const selectedStation = localStation ?? pinnedForStId ?? lookupStation;
+  // 그린 정류장을 기억(렌더 중 상태 맞추기 — 같은 참조면 다시 넣지 않아 한 번으로 끝난다).
+  if (selectedStation !== null && selectedStation !== pinnedStation) setPinnedStation(selectedStation);
+  // 정류장을 아직 못 그린 까닭 — 데스크톱 좌패널·모바일 상세 시트 자리 안내. 서버 자료에도 없는 stId(404)는
+  // '찾지 못함', 조회 실패는 '다시 시도', 나머지는 기다리는 중.
+  const selectedPending: BusStationPendingState | null =
+    stId === null || selectedStation !== null
+      ? null
+      : lookup.isError
+        ? lookup.error instanceof ApiError && lookup.error.statusCode === 404
+          ? 'notFound'
+          : 'error'
+        : 'loading';
+  const { refetch: lookupRefetch } = lookup;
+  const handleLookupRetry = useCallback(() => void lookupRefetch(), [lookupRefetch]);
 
   // 지도용 마커 목록 — 선택 정류장이 활성 결과에 없으면(즐겨찾기 진입) 덧대어
   // 마커 표시·센터링(BusStationsMap 의 fit/flyTo)이 동작하게 한다. 활성 결과에
@@ -617,10 +715,7 @@ export const BusPage = () => {
       isPlaceholder={arrivals.isPlaceholderData}
       isError={arrivals.isError}
       stale={arrivals.data?.stale ?? false}
-      isUpstreamError={
-        arrivals.error instanceof ApiError &&
-        (arrivals.error.statusCode === 502 || arrivals.error.statusCode === 503)
-      }
+      errorDetail={arrivals.isError ? busErrorText(arrivals.error, 'arrivals') : null}
       selectedRouteId={routeId}
       onToggleRoute={handleToggleRoute}
       onBack={handleBack}
@@ -669,30 +764,45 @@ export const BusPage = () => {
     />
   ) : undefined;
 
-  // 검색 모드 결과 하단 크로스 섹션(15차) — 제출된 q 로 지하철역을 자동 크로스
-  // 조회(로컬 DB, 쿼터 0). 주변/초기/선택 화면엔 미표시(검색 모드에서만 넘긴다).
-  const crossSearchSection = !nearMode && hasQ ? <SubwayCrossSection q={q} /> : undefined;
+  // 검색 모드 결과 하단 크로스 섹션(15차) — **확정 검색어(submittedQ — Enter/검색 버튼)** 로 지하철역을 자동 크로스
+  // 조회(로컬 DB, 쿼터 0). 지하철 탭의 버스 크로스와 같은 제출 게이트 — 라이브 타이핑엔 뜨지 않는다. 이 섹션 머리엔
+  // 검색어가 안 보여서, 확정한 뒤 입력을 고치면 다음 확정까지 숨긴다(다른 검색어의 역이 섞여 보이지 않게). 주변/초기/
+  // 선택 화면엔 미표시(검색 모드에서만 넘긴다).
+  const crossSearchSection =
+    !nearMode && hasQ && submittedQ.trim().length >= 2 && submittedQ.trim() === liveQ ? (
+      <SubwayCrossSection q={submittedQ} />
+    ) : undefined;
+
+  // 실패 화면의 까닭 한 줄 — 검색은 서버가 보낸 '내일 다시'·'N초 뒤' 문구 등, 주변 조회는 제목만.
+  const listErrorMessage = !nearMode && search.isError ? busErrorText(search.error, 'search') : null;
 
   const listProps = {
-    q,
+    q: qInput,
     nearMode,
+    nearRadius,
     geoError,
     items: activeItems,
     total: activeTotal,
     fetchedAt: activeFetchedAt,
+    source: nearMode ? null : searchSource,
     isLoading: activeLoading,
     isError: activeError,
+    errorMessage: listErrorMessage,
     selectedStId: stId,
     selectedMissing,
     // 주변 모드는 강제 새로고침 개념이 없어 refreshing 은 키워드 모드에서만.
     refreshing: refreshPending,
     // 주변 응답에는 stale 소스가 없다.
     stale: nearMode ? false : stale,
-    onSubmitQ: handleSubmitQ,
+    onChangeQ: handleChangeQ,
+    onSubmit: handleSubmitQ,
     onSelect: handleSelect,
+    onRetry: handleRetry,
     onForceRefresh: handleForceRefresh,
     onNearby: handleNearby,
     onClearNear: handleClearNear,
+    widenRadius,
+    onWidenNear: handleWidenNear,
     isStationFavorite: favorites.isStationFavorite,
     onToggleStationFavorite: favorites.toggleStation,
     favoritesContent: favoritesSection,
@@ -708,14 +818,17 @@ export const BusPage = () => {
           <TransitTabs active="bus" />
           {!(stId !== null) && (
             <BusStationSearchBar
-              q={q}
+              q={qInput}
               nearMode={nearMode}
+              nearRadius={nearRadius}
               total={activeTotal}
               fetchedAt={activeFetchedAt}
+              source={nearMode ? null : searchSource}
               refreshing={refreshPending}
               truncated={(nearMode || hasQ) && activeItems.length < activeTotal}
               stale={nearMode ? false : stale}
-              onSubmitQ={handleSubmitQ}
+              onChangeQ={handleChangeQ}
+              onSubmit={handleSubmitQ}
               onForceRefresh={handleForceRefresh}
               onNearby={handleNearby}
               onClearNear={handleClearNear}
@@ -723,7 +836,7 @@ export const BusPage = () => {
           )}
         </div>
       ),
-    [isDesktop, stId, q, nearMode, activeTotal, activeFetchedAt, refreshPending, activeItems.length, hasQ, stale, handleSubmitQ, handleForceRefresh, handleNearby, handleClearNear],
+    [isDesktop, stId, qInput, nearMode, nearRadius, activeTotal, activeFetchedAt, searchSource, refreshPending, activeItems.length, hasQ, stale, handleChangeQ, handleSubmitQ, handleForceRefresh, handleNearby, handleClearNear],
   );
   useLayoutEffect(() => {
     setSubBar(subBarContent);
@@ -741,10 +854,16 @@ export const BusPage = () => {
           모바일은 상단바 subBar 안에 같은 탭이 있다. */}
       {isDesktop && <TransitTabs active="bus" />}
       <div className={cn('min-h-0 flex-1', isDesktop && 'flex')}>
-        {/* 데스크톱 (xl+) — 좌 검색 패널(400px). 정류장 선택 시 도착정보 뷰로 전환 — '← 목록'으로 복귀. */}
+        {/* 데스크톱 (xl+) — 좌 검색 패널(400px). 정류장 선택 시 도착정보 뷰로 전환 — '← 목록'으로 복귀. 고른 정류장을
+            아직 못 그렸으면(되살리는 중·찾지 못함) 목록 대신 그 안내 — 예전엔 패널이 사라지고 목록이 나왔다. */}
         {isDesktop && (
           <aside className="flex w-[400px] shrink-0 flex-col border-r">
-            {arrivalPanel ?? <BusStationList {...listProps} />}
+            {arrivalPanel ??
+              (selectedPending !== null ? (
+                <BusStationPending state={selectedPending} onBack={handleBack} onRetry={handleLookupRetry} />
+              ) : (
+                <BusStationList {...listProps} />
+              ))}
           </aside>
         )}
         {/* 지도 — 한 벌. 데스크톱은 패널 오른쪽 칸, 모바일은 헤더 아래 fixed 배경(시트가 그 위에). 두 분기에서
@@ -804,17 +923,22 @@ export const BusPage = () => {
             >
               <div className="p-3 pb-8" data-testid="bus-list-sheet">
                 <BusStationListBody
-                  q={q}
+                  q={qInput}
                   nearMode={nearMode}
+                  nearRadius={nearRadius}
                   geoError={geoError}
                   items={activeItems}
                   isLoading={activeLoading}
                   isError={activeError}
+                  errorMessage={listErrorMessage}
                   selectedStId={stId}
                   selectedMissing={selectedMissing}
                   refreshing={refreshPending}
                   onSelect={handleSelect}
-                  onRetry={handleForceRefresh}
+                  onRetry={handleRetry}
+                  onNearby={handleNearby}
+                  widenRadius={widenRadius}
+                  onWidenNear={handleWidenNear}
                   isStationFavorite={favorites.isStationFavorite}
                   onToggleStationFavorite={favorites.toggleStation}
                   favoritesContent={favoritesSection}
@@ -833,14 +957,11 @@ export const BusPage = () => {
               >
                 <div className="pb-8" data-testid="bus-detail-sheet">
                   {arrivalPanel ?? (
-                    <div className="flex flex-col items-start gap-2 px-4 py-6 text-sm text-muted-foreground">
-                      {selectedMissing
-                        ? '선택한 정류장이 현재 결과에 없습니다. 다시 검색하거나 목록으로 돌아가세요.'
-                        : '정류장 정보를 불러오는 중…'}
-                      <button type="button" onClick={handleBack} className="text-xs underline underline-offset-2">
-                        ← 목록
-                      </button>
-                    </div>
+                    <BusStationPending
+                      state={selectedPending ?? 'loading'}
+                      onBack={handleBack}
+                      onRetry={handleLookupRetry}
+                    />
                   )}
                 </div>
               </BottomSheet>

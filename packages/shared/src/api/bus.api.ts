@@ -4,22 +4,34 @@ import {
   type BusNearbyResultType,
   type BusPositionsResultType,
   type BusRouteDetailResultType,
+  type BusStationItemType,
   type BusStationSearchResultType,
 } from '@repo/api-contract';
 import { apiFetch } from './client.js';
 
 // 서울시 버스 정류장 검색/실시간 조회 — friendly 프록시 호출. 공개 라우트(토큰 불필요).
 export const busApi = {
-  // force: 캐시 무시하고 서울시 API 재호출(강제 새로고침 버튼). true 일 때만
-  // 쿼리에 부착 — 기본 검색 URL 을 깨끗하게 유지.
-  searchStations: (q: string, opts: { force?: boolean } = {}) => {
+  // 이름·번호 검색 — 서버 정류소 자료 우선, 못 찾으면 서울시 API 로 보탠다(2026-12-27).
+  // force: 키워드 기억을 무시하고 서울시 API 재호출(강제 새로고침 버튼). true 일 때만 쿼리에 부착 — 기본 검색 URL 을
+  // 깨끗하게 유지. near: '가까운 순' 기준점(선택) — 줄 때만 lat·lng 를 붙인다.
+  searchStations: (
+    q: string,
+    opts: { force?: boolean; near?: { lat: number; lng: number } | null } = {},
+  ) => {
     const params = new URLSearchParams();
     params.set('q', q);
     if (opts.force) params.set('force', 'true');
+    if (opts.near) {
+      params.set('lat', String(opts.near.lat));
+      params.set('lng', String(opts.near.lng));
+    }
     return apiFetch<BusStationSearchResultType>(
       `${Routes.Bus.stationSearch}?${params.toString()}`,
     );
   },
+  // 정류장 고유 ID(stId)로 한 곳 — 즐겨찾기·공유 링크로 연 정류장 되살리기. 서버 자료에 없으면 404(ApiError).
+  stationById: (stId: string) =>
+    apiFetch<BusStationItemType>(Routes.Bus.stationById(encodeURIComponent(stId))),
   // 좌표 기반 주변 정류장 — 반경(m)은 서버 기본 500·상한 1000. 서버가 셀
   // 단위 DB 30일 캐시를 들고 있어 지도 자동 조회도 업스트림을 거의 안 때린다.
   nearbyStations: (lat: number, lng: number, opts: { radius?: number } = {}) => {

@@ -24,8 +24,9 @@ export interface BusArrivalPanelProps {
   isError: boolean;
   // 서버가 업스트림 장애로 last-known(≤10분)을 대신 서빙 중 — 경고 배너 표시.
   stale: boolean;
-  // 에러가 서울시 API 쪽(502/503)인지 — 에러 문구에 원인 안내를 덧붙인다.
-  isUpstreamError: boolean;
+  // 실패의 까닭 한 줄 — 상위가 busErrorText 로 만든다(503 이면 서버가 보낸 '내일 다시'·'N초 뒤' 문구, 502 면
+  // 장애 안내). 없으면(네트워크 등) 제목만. 한도 소진을 '장애·복구되면 자동으로'라고 하지 않게(2026-12-27).
+  errorDetail?: string | null;
   selectedRouteId: string | null;
   onToggleRoute(busRouteId: string): void;
   onBack(): void;
@@ -62,7 +63,7 @@ export const BusArrivalPanel = ({
   isPlaceholder,
   isError,
   stale,
-  isUpstreamError,
+  errorDetail = null,
   selectedRouteId,
   onToggleRoute,
   onBack,
@@ -108,10 +109,11 @@ export const BusArrivalPanel = ({
             {isFetching && <Loader2 className="size-3 animate-spin" />}
           </div>
         )}
-        {/* 서버가 업스트림 장애로 최근 성공본을 대신 서빙 중 — 정보 나이를 명시. */}
+        {/* 서버가 최근 성공본을 대신 서빙 중 — 정보 나이를 명시. 까닭은 장애일 수도 하루 한도 소진일 수도 있어(응답엔
+            까닭이 없다) '장애'라고 단정하지 않는다(2026-12-27). */}
         {!virtual && stale && fetchedAt && (
           <div className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-600 dark:text-amber-400">
-            서울시 버스 API 장애 — {formatRelativeSec(fetchedAt)} 정보를 표시하고 있습니다.
+            서울시 버스 API 에서 새 정보를 받지 못해 {formatRelativeSec(fetchedAt)} 정보를 표시하고 있습니다.
           </div>
         )}
       </div>
@@ -126,7 +128,7 @@ export const BusArrivalPanel = ({
           isLoading={isLoading}
           isPlaceholder={isPlaceholder}
           isError={isError}
-          isUpstreamError={isUpstreamError}
+          errorDetail={errorDetail}
           selectedRouteId={selectedRouteId}
           onToggleRoute={onToggleRoute}
           onRetry={onRetry}
@@ -146,7 +148,7 @@ const PanelBody = ({
   isLoading,
   isPlaceholder,
   isError,
-  isUpstreamError,
+  errorDetail,
   selectedRouteId,
   onToggleRoute,
   onRetry,
@@ -160,7 +162,7 @@ const PanelBody = ({
   isLoading: boolean;
   isPlaceholder: boolean;
   isError: boolean;
-  isUpstreamError: boolean;
+  errorDetail: string | null;
   selectedRouteId: string | null;
   onToggleRoute(busRouteId: string): void;
   onRetry(): void;
@@ -181,13 +183,9 @@ const PanelBody = ({
   }
   if (isError) {
     return (
-      <div className="flex h-32 flex-col items-center justify-center gap-2 text-sm text-destructive">
+      <div className="flex min-h-32 flex-col items-center justify-center gap-2 px-2 py-4 text-center text-sm text-destructive">
         도착정보를 불러오지 못했습니다.
-        {isUpstreamError && (
-          <span className="text-xs text-muted-foreground">
-            서울시 버스 API 장애입니다. 복구되면 자동으로 다시 표시됩니다.
-          </span>
-        )}
+        {errorDetail && <span className="text-xs text-muted-foreground">{errorDetail}</span>}
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           재시도
         </Button>

@@ -519,9 +519,12 @@ export const SettlementDraft = {
 } as const;
 
 // 서울시 버스 — 전부 비로그인 공개 (맛집 공개 지도와 동일 정책).
-// 검색은 DB 30일 캐시, 도착/위치는 무캐싱 실시간 프록시(폴링은 화면 활성 시만).
+// 검색은 서버 정류소 자료 우선(못 찾으면 서울시 API·DB 30일 캐시), 도착/위치는 무캐싱 실시간 프록시(폴링은 화면 활성 시만).
 export const Bus = {
+  // 이름·번호 검색 — 서버 정류소 자료 우선, 못 찾으면 서울시 API(키워드 30일 기억·하루 한도)로 보탠다.
   stationSearch: `${API_PREFIX}/bus/stations/search`,
+  // 정류장 고유 ID(stId)로 한 곳 — 즐겨찾기·공유 링크로 연 정류장 되살리기(서버 자료만, 없으면 404).
+  stationById: (stId: string) => `${API_PREFIX}/bus/stations/by-id/${stId}`,
   // 좌표 기반 주변 정류장 — lat/lng(WGS84) + radius(m, 기본 500·상한 1000).
   stationsNearby: `${API_PREFIX}/bus/stations/nearby`,
   // 정류소 실시간 도착정보 — 노선별 busRouteId/staOrd/도착메시지.

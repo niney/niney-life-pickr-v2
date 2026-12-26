@@ -10,6 +10,8 @@ import {
   BusPositionsResult,
   BusRouteDetailParams,
   BusRouteDetailResult,
+  BusStationByIdParams,
+  BusStationItem,
   BusStationSearchQuery,
   BusStationSearchResult,
   ErrorResponseSchema,
@@ -30,15 +32,19 @@ const busRoutes: FastifyPluginAsync = async (app) => {
   const service = new BusService(app.prisma, { serviceKey: env.DATA_GO_KR_API_KEY });
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
-  // 공개 라우트 — 맛집 공개 지도와 동일 정책(비로그인 허용). onRequest 없음. 제출형 검색이라 분당 60 이면
-  // 넉넉하다(전역 1000/분만이던 것 — 검색어 순회로 쿼터를 태우던 경로, E-1. 버킷은 서비스가 따로 둔다).
+  // 공개 라우트 — 맛집 공개 지도와 동일 정책(비로그인 허용). onRequest 없음. 입력하면 바로 찾는 검색(디바운스 뒤
+  // 1콜)이라도 사람 한 명이 분당 60 을 넘기기 어렵다(2026-12-27 — 대부분 서버 정류소 자료에서 끝난다). 서울시 API 로
+  // 보태는 길의 검색어 순회도 이 한도와 서비스의 검색 버킷이 막는다(E-1).
   typed.get(Routes.Bus.stationSearch, {
     config: { rateLimit: RATE.transitRealtime },
     schema: {
       tags: ['bus'],
-      summary: '서울 버스 정류장 이름 검색 — 서울시 버스 API, 키워드별 DB 30일 캐시',
+      summary: '서울 버스 정류장 이름·번호 검색 — 서버 정류소 자료 우선, 못 찾으면 서울시 버스 API',
       description:
-        'q 는 2~50자(NFC 정규화). force=true 는 캐시를 무시하고 재조회하지만 60초 내 재요청은 캐시로 응답한다. 결과는 최대 100건(total 은 절단 전 건수).',
+        'q 는 2~50자(NFC 정규화). 서버 정류소 자료(마스터)에서 먼저 찾는다 — 이름은 공백·문장부호·영문 대소문자를 무시하고, 정류소 번호는 5자리면 정확히·2~4자리면 앞자리로. ' +
+        '순서는 번호 일치 → 이름 일치 → 이름이 그렇게 시작 → 이름에 포함 → 번호 앞자리이며, lat·lng 를 함께 주면 번호가 똑같은 정류장만 맨 앞이고 나머지는(서울시 API 로 보탠 결과는 전부) 그 지점에서 가까운 순이다. ' +
+        '여기서 찾으면 source=db(서울시 API·하루 한도를 쓰지 않음). 못 찾았거나 자료가 아직 없으면 서울시 버스 API 로 보탠다 — 키워드별 30일 기억·하루 한도, ' +
+        'force=true 는 그 기억을 무시하고 재조회하지만 60초 내 재요청은 기억으로 응답한다. 결과는 최대 100건(total 은 절단 전 건수).',
       querystring: BusStationSearchQuery,
       response: {
         200: BusStationSearchResult,
@@ -47,10 +53,40 @@ const busRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     handler: async (req, reply) => {
+      const { q, force, lat, lng } = req.query;
       try {
-        return await service.searchStations(req.query.q, req.query.force);
+        return await service.searchStations(
+          q,
+          force,
+          lat !== undefined && lng !== undefined ? { lat, lng } : null,
+        );
       } catch (e) {
         const sent = replyUpstreamError(req, reply, e, [502, 503], '버스 정류장 검색 실패');
+        if (sent) return sent;
+        throw e;
+      }
+    },
+  });
+
+  // 정류장 고유 ID(stId)로 한 곳(2026-12-27) — 즐겨찾기·공유 링크(/bus?stId=)로 연 정류장을 다른 기기에서도
+  // 되살린다. 서버 정류소 자료만 보는 로컬 조회라(업스트림 0콜) 주변 조회처럼 별도 한도를 두지 않는다.
+  typed.get(Routes.Bus.stationById(':stId'), {
+    schema: {
+      tags: ['bus'],
+      summary: '정류장 고유 ID(stId)로 버스 정류장 한 곳 — 서버 정류소 자료',
+      description:
+        'stId 는 서울시 정류소 고유 ID(숫자). 서울시 API 를 부르지 않으며, 서버 자료(정류소 마스터·검색으로 받아 둔 정류장)에 없으면 404.',
+      params: BusStationByIdParams,
+      response: {
+        200: BusStationItem,
+        404: ErrorResponseSchema,
+      },
+    },
+    handler: async (req, reply) => {
+      try {
+        return await service.getStation(req.params.stId);
+      } catch (e) {
+        const sent = replyUpstreamError(req, reply, e, [404], '버스 정류장 조회 실패');
         if (sent) return sent;
         throw e;
       }

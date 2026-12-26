@@ -1071,7 +1071,8 @@ export default function TransitScreen() {
     if (t.length < 2 || t.length > 50 || busRefreshPending) return;
     busRefreshMutate(bus.q, {
       onSuccess: (data) => {
-        if (data.source !== 'api') Alert.alert('알림', '잠시 후 다시 시도해 주세요.');
+        // 'db' — 서버 정류소 자료에서 찾은 것(2026-12-27~)이라 새로 받을 것이 없다. 스로틀(cache·stale)만 안내.
+        if (data.source !== 'api' && data.source !== 'db') Alert.alert('알림', '잠시 후 다시 시도해 주세요.');
       },
       onError: () => {
         Alert.alert('알림', '새로고침에 실패했어요. 잠시 후 다시 시도해 주세요.');
