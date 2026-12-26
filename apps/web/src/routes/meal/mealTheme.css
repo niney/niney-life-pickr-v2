@@ -460,6 +460,12 @@ html.dark:has(.meal-app) {
   }
   .meal-option + .meal-option { border-top: 1px solid var(--border); }
   .meal-option:hover, .meal-option[aria-selected='true'] { background: var(--muted); }
+  /* 음식 이름 자동완성(넓은 화면, 2026-12-26) — 내 기록·음식 목록 두 묶음, 줄마다 보조 문구와 열량. 높이를 정해 두고 넘치면 스크롤 */
+  .meal-suggest { max-height: 19rem; overflow-y: auto; overscroll-behavior: contain; }
+  .meal-suggest-title { padding: 0.45rem 0.75rem 0.3rem; font-size: 0.75rem; font-weight: 800; color: var(--muted-foreground); background: var(--muted); }
+  .meal-option-main { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 0.5rem; }
+  .meal-option-sub { min-width: 0; flex-shrink: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; color: var(--muted-foreground); }
+  .meal-option-kcal { flex-shrink: 0; font-size: 0.8125rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .meal-note {
     display: flex;
     flex-wrap: wrap;

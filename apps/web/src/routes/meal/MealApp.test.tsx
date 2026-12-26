@@ -717,6 +717,19 @@ describe('MealHomePage — 식단 홈', () => {
   // 2026-12-26 — 웹 홈은 오늘 '안 먹음'을 무시했다(앱은 반영).
   describe("오늘 칸의 '안 먹음'", () => {
     const todayTiles = () => screen.getByRole('region', { name: '오늘 먹은 것' });
+    // 오늘 그 시각 — '안 먹음'은 그 끼니의 평소 시각이 지난 칸에만 있어 시계를 정해 둔다(날짜는 오늘 그대로).
+    const todayAt = (h: number, m = 0) => {
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      return d;
+    };
+    // 기본은 밤 9시 — 아침·점심·저녁의 평소 시각(일반값)이 모두 지났다.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: todayAt(21) });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
     const withTodaySkips = (initial: { date: string; slot: string }[]) => {
       let skips = [...initial];
       const calls: string[] = [];
@@ -765,6 +778,48 @@ describe('MealHomePage — 식단 홈', () => {
       expect(await within(tiles).findByRole('button', { name: '저녁 안 먹음' })).toBeInTheDocument();
       fireEvent.click(within(tiles).getByText('아침', { selector: '.meal-slot-label' }).closest('button')!);
       await waitFor(() => expect(handoff()).toMatchObject({ ask: { slot: 'breakfast' } }));
+    });
+
+    // 2026-12-26 — 아침 9시에도 저녁 칸에 '안 먹음'이 있었다(앞으로 먹을 끼니를 안 먹었다고 표시할 수 있었다).
+    it("아직 오지 않은 끼니에는 '안 먹음'을 두지 않는다 — 평소 시각(내 것, 없으면 일반값)이 되면 보이고, 표시한 칸의 취소는 시각과 상관없다", async () => {
+      // 아침 9시, 오늘 적은 기록 없음 — 아침(08:00)은 지났고 점심(12:30)은 아직이다. 저녁은 미리 표시해 뒀다.
+      vi.setSystemTime(todayAt(9));
+      withTodaySkips([{ date: today, slot: 'dinner' }]);
+      server.use(http.get(ENTRIES_URL, () => HttpResponse.json({ items: [], nextCursor: null })));
+      const morning = renderHome();
+      const tiles = todayTiles();
+      expect(await within(tiles).findByRole('button', { name: '아침 안 먹음' })).toBeInTheDocument();
+      expect(within(tiles).queryByRole('button', { name: '점심 안 먹음' })).not.toBeInTheDocument();
+      // 아직 오지 않은 점심 칸도 기록하기는 그대로다.
+      expect(within(tiles).getByText('점심', { selector: '.meal-slot-label' }).closest('button')).toHaveTextContent('기록하기');
+      expect(within(tiles).getByRole('button', { name: '저녁 안 먹음 취소' })).toBeInTheDocument();
+      morning.unmount();
+
+      // 저녁 7시 정각 — 일반값(19:00)과 같으면 지난 것이다.
+      vi.setSystemTime(todayAt(19));
+      withTodaySkips([]);
+      const evening = renderHome();
+      expect(await within(todayTiles()).findByRole('button', { name: '저녁 안 먹음' })).toBeInTheDocument();
+      evening.unmount();
+
+      // 내 평소 저녁이 19:30 이면 7시 정각은 아직이다 — 평소 시각을 받기 전에는 일반값으로 먼저 띄우지도 않는다.
+      let releasePresets: () => void = () => undefined;
+      const presetsGate = new Promise<void>((resolve) => {
+        releasePresets = resolve;
+      });
+      server.use(
+        http.get(PRESETS_URL, async () => {
+          await presetsGate;
+          return HttpResponse.json({ presets: [{ slot: 'dinner', time: '19:30', fromRecords: true, sampleCount: 9 }] });
+        }),
+      );
+      renderHome();
+      // 다른 조회(추천)는 왔는데 평소 시각은 아직 — 지난 아침 칸에도 '안 먹음'을 띄우지 않는다.
+      await screen.findByRole('heading', { name: '저녁 추천' });
+      expect(within(todayTiles()).queryByRole('button', { name: '아침 안 먹음' })).not.toBeInTheDocument();
+      releasePresets();
+      expect(await within(todayTiles()).findByRole('button', { name: '아침 안 먹음' })).toBeInTheDocument();
+      expect(within(todayTiles()).queryByRole('button', { name: '저녁 안 먹음' })).not.toBeInTheDocument();
     });
   });
 

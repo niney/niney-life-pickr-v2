@@ -15,8 +15,10 @@ import {
   MEAL_SKIP_MARK_ERROR,
   isMealSkippableSlot,
   mealDietVerdictLabel,
+  mealSlotTimeReached,
   mealTodayEnergy,
   mealTodayTiles,
+  mealUsualTimes,
   useFrequentMealItems,
   useMealCalendar,
   useMealDaySkipActions,
@@ -29,6 +31,7 @@ import {
   useMealStatsNutrients,
   useMealTimePresets,
   type MealTodayTile,
+  type MealUsualTimes,
 } from '@repo/shared';
 import {
   MEAL_SLOT_LABEL,
@@ -46,6 +49,7 @@ import { MealMissedDaysLink, MealSkipNudge } from './MealSkip';
 // 다섯 축 — 2026-11-27, 그 전엔 최근 14일 영양소 줄), 최근 7일, 한 줄 결론, 자주 먹은 음식. 새 API 없이 기존 조회를 함께 부른다.
 // 오늘 칸에서는 영양소를 판정하지 않는다 — 하루 중간엔 무엇이든 '부족'으로 보여서, 식단의 구성은 라벨이 맡는다.
 // 2026-12-26: 오늘 칸이 오늘의 '안 먹음'을 보인다(앱처럼) — 표시한 칸은 '안 먹음 · 취소', 빈 아침·점심·저녁 칸은 '안 먹음'으로 표시.
+// 표시는 그 끼니의 평소 시각이 지난 칸에만 둔다(아침 9시에 저녁을 '안 먹음'으로 묻지 않게). 이미 표시한 칸의 취소는 시각과 상관없다.
 
 const DAY_MS = 86_400_000;
 // 영양정보 라벨·한 줄 결론의 기간 — 통계의 기본 기간(1달)과 같아 같은 조회를 나눠 쓴다.
@@ -79,7 +83,7 @@ export const MealHomePage = () => {
   // 오늘 기록·'안 먹음'·평소 시각은 새 기록의 기본 끼니·시각도 정한다 — 입력 화면과 같은 조회라 열자마자 뜬다.
   const entries = useMealEntries({ from: today, to: today, limit: 30 });
   const todaySkips = useMealSkips(today, today);
-  useMealTimePresets();
+  const presets = useMealTimePresets();
   const nutrition = useMealNutrition(14);
   const ctx = useMealRecommendationContext();
   const calStart = useMealCalendar(weekStart.slice(0, 7));
@@ -129,6 +133,8 @@ export const MealHomePage = () => {
           date={today}
           entries={dayEntries}
           skipped={skipped}
+          // 평소 시각을 받기 전엔 null — 일반값으로 '안 먹음'을 그렸다가 내 평소 시각이 오면 사라지지 않게 기다린다(못 받으면 일반값).
+          usual={presets.isPending ? null : (mealUsualTimes(presets.data) ?? {})}
           requirement={requirement}
           onStart={(slot) => startEntry({ slot })}
         />
@@ -232,11 +238,14 @@ const SlotTile = ({
   siblings,
   onStart,
   skips,
+  due,
 }: {
   tile: MealTodayTile;
   siblings: string[];
   onStart: (slot: MealSlotType) => void;
   skips: SlotSkipActions;
+  /** 그 끼니의 평소 시각이 지났다 — 빈 칸에 '안 먹음'을 둔다. */
+  due: boolean;
 }) => {
   const { slot, entry, foods, kcal, skipped } = tile;
   const label = MEAL_SLOT_LABEL[slot];
@@ -259,7 +268,8 @@ const SlotTile = ({
     );
   }
   if (!entry) {
-    // 칸 전체가 '기록하기'. '안 먹음'은 칸 아래 모서리에 겹쳐 둔다(단추 안에 단추를 둘 수 없다) — 간식 칸은 표시하지 않는다.
+    // 칸 전체가 '기록하기'. '안 먹음'은 칸 아래 모서리에 겹쳐 둔다(단추 안에 단추를 둘 수 없다) — 간식 칸과 아직 오지 않은 끼니는
+    // 표시하지 않는다(앞으로 먹을 끼니다).
     return (
       <div className="meal-slot-cell">
         <button type="button" onClick={() => onStart(slot)} className="meal-slot meal-slot-empty">
@@ -269,7 +279,7 @@ const SlotTile = ({
             기록하기
           </span>
         </button>
-        {isMealSkippableSlot(slot) ? (
+        {due && isMealSkippableSlot(slot) ? (
           <button
             type="button"
             className="meal-slot-skip"
@@ -302,6 +312,7 @@ const Today = ({
   date,
   entries,
   skipped,
+  usual,
   requirement,
   onStart,
 }: {
@@ -310,12 +321,15 @@ const Today = ({
   entries: MealEntryType[];
   /** 오늘 '안 먹음'으로 표시한 끼니. */
   skipped: readonly MealSkipSlotType[];
+  /** 끼니별 평소 시각 — 받는 중이면 null(빈 칸에 '안 먹음'을 아직 두지 않는다). */
+  usual: MealUsualTimes | null;
   requirement: number | null;
   onStart: (slot: MealSlotType) => void;
 }) => {
   // 표시·취소는 기록 목록·어제 묻기와 같은 훅(@repo/shared useMealDaySkipActions) — 바뀌면 오늘 '안 먹음' 조회를 다시 받는다.
   const skipActions = useMealDaySkipActions(date);
   const tiles = mealTodayTiles(entries, skipped);
+  const now = new Date();
   const { kcal, percent: pct } = mealTodayEnergy(entries, requirement);
   const meals = tiles.filter((t) => t.entry !== null).length;
   // 상세 패널의 ↑↓ — 칸 순서(아침 → 간식)대로 각 칸의 첫 기록.
@@ -330,7 +344,14 @@ const Today = ({
       </div>
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         {tiles.map((tile) => (
-          <SlotTile key={tile.slot} tile={tile} siblings={siblings} onStart={onStart} skips={skipActions} />
+          <SlotTile
+            key={tile.slot}
+            tile={tile}
+            siblings={siblings}
+            onStart={onStart}
+            skips={skipActions}
+            due={usual !== null && mealSlotTimeReached(tile.slot, now, usual)}
+          />
         ))}
       </div>
       {skipActions.markFailed ? <p className="mt-2 text-sm meal-over">{MEAL_SKIP_MARK_ERROR}</p> : null}

@@ -460,6 +460,242 @@ describe('MealEntryFormPage', () => {
     ]);
   });
 
+  // 2026-12-26 — 넓은 화면(768px~)은 음식 찾기 시트를 열지 않아 시트에만 있던 최근 끼니 통째로·내 기록 찾기·후보 열량이 없었다.
+  // 시트와 같은 조회·규칙(@repo/shared useMealFoodSearch·useMealRecentMeals·addMealEntryToDraft)으로 입력 화면에 둔다.
+  describe('넓은 화면 — 시트에만 있던 것', () => {
+    // 내 기록 — 직접 지은 이름(음식 목록 연결 없음, 지난번 많이)과 지난번 1.5인분으로 적은 김치볶음밥.
+    const mine = [
+      quickItem({
+        name: '엄마표 김치찌개',
+        foodId: null,
+        dishType: null,
+        mainIngredient: null,
+        cuisine: null,
+        isMain: true,
+        portion: 'large',
+        portionSource: 'vision_ordinal',
+        count: 3,
+        from: 'history',
+        kcal: 520,
+      }),
+      quickItem({
+        name: '김치볶음밥',
+        foodId: 'f-kbb',
+        dishType: 'stir_fry',
+        isMain: true,
+        servings: 1.5,
+        portionSource: 'user_serving',
+        count: 2,
+        from: 'history',
+        kcal: 1050,
+      }),
+    ];
+    const catalogFood = (over: Record<string, unknown>) => ({
+      id: 'f-x',
+      name: '',
+      repName: null,
+      dishType: null,
+      mainIngredient: null,
+      cuisine: 'korean',
+      popularity: 5,
+      servingKcal: null,
+      myCount: 0,
+      ...over,
+    });
+    const catalog = [
+      catalogFood({ id: 'f-kbb', name: '김치볶음밥', dishType: 'stir_fry', servingKcal: 700, myCount: 2 }),
+      catalogFood({ id: 'f-kimchi', name: '배추김치', dishType: 'kimchi', mainIngredient: 'vegetable', servingKcal: 18 }),
+      // 1인분 열량을 모르는 음식 — 비워 둔다.
+      catalogFood({ id: 'f1', name: '김치찌개', dishType: 'stew', mainIngredient: 'pork' }),
+    ];
+
+    it('이름 자동완성 — 내 기록(한 글자부터, 직접 지은 이름도)과 음식 목록(두 글자부터)을 묶어 열량과 함께, 내 기록을 고르면 지난번 양·인분이 따라온다', async () => {
+      const asked = { mine: [] as string[], catalog: [] as string[] };
+      let body: { items: Array<Record<string, unknown>> } | null = null;
+      server.use(
+        http.get(FREQUENT_URL, ({ request }) => {
+          const q = new URL(request.url).searchParams.get('q');
+          if (!q) return HttpResponse.json({ items: [] });
+          asked.mine.push(q);
+          return HttpResponse.json({ items: mine.filter((m) => m.name.includes(q)) });
+        }),
+        http.get(FOOD_SEARCH_URL, ({ request }) => {
+          const q = new URL(request.url).searchParams.get('q') ?? '';
+          asked.catalog.push(q);
+          return HttpResponse.json({ items: catalog.filter((f) => f.name.includes(q)) });
+        }),
+        http.post(ENTRIES_URL, async ({ request }) => {
+          body = (await request.json()) as { items: Array<Record<string, unknown>> };
+          return HttpResponse.json(savedEntry({ id: 'new-3', source: 'manual', photos: [] }), { status: 201 });
+        }),
+      );
+      renderAt('/meal/new');
+      const name = await screen.findByLabelText('음식 이름');
+      fireEvent.focus(name);
+
+      // 한 글자 — 내 기록만(음식 목록은 두 글자부터). 직접 지은 이름도 뜨고, 줄마다 지난번 양과 그 양의 열량.
+      fireEvent.change(name, { target: { value: '김' } });
+      const mineGroup = await screen.findByRole('group', { name: '내 기록' });
+      const [homemade, friedRice] = within(mineGroup).getAllByRole('option');
+      expect(homemade).toHaveTextContent('엄마표 김치찌개');
+      expect(homemade).toHaveTextContent('3번 · 지난번 많이');
+      expect(homemade).toHaveTextContent('520kcal');
+      expect(friedRice).toHaveTextContent('지난번 1.5인분');
+      expect(friedRice).toHaveTextContent('1,050kcal');
+      expect(asked.mine).toEqual(['김']);
+      expect(asked.catalog).toEqual([]);
+      expect(screen.queryByRole('group', { name: '음식 목록' })).not.toBeInTheDocument();
+
+      // 두 글자 — 음식 목록도(1인분 열량, 모르면 비운다). 내 기록의 김치볶음밥은 음식 목록에서 다시 보이지 않는다.
+      fireEvent.change(name, { target: { value: '김치' } });
+      const catalogGroup = await screen.findByRole('group', { name: '음식 목록' });
+      expect(asked.catalog).toEqual(['김치']);
+      const [cabbage, stew] = within(catalogGroup).getAllByRole('option');
+      expect(within(catalogGroup).getAllByRole('option')).toHaveLength(2);
+      expect(cabbage).toHaveTextContent('배추김치');
+      expect(cabbage).toHaveTextContent('김치·절임·젓갈 · 반찬으로');
+      expect(cabbage).toHaveTextContent('18kcal');
+      expect(stew).toHaveTextContent('김치찌개');
+      expect(stew).not.toHaveTextContent('kcal');
+      expect(screen.getAllByRole('option', { name: /김치볶음밥/ })).toHaveLength(1);
+
+      // 내 기록의 직접 지은 이름 — 연결 없이 그 이름으로, 지난번 양(많이)까지.
+      fireEvent.click(within(screen.getByRole('group', { name: '내 기록' })).getByRole('option', { name: /엄마표 김치찌개/ }));
+      expect(name).toHaveValue('엄마표 김치찌개');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '많이' })).toHaveAttribute('aria-pressed', 'true');
+
+      // 두 번째 줄 — 내 기록의 김치볶음밥은 지난번 1.5인분이 인분 칸에도 따라온다.
+      fireEvent.click(screen.getByRole('button', { name: /음식 추가/ }));
+      const second = screen.getAllByLabelText('음식 이름')[1]!;
+      fireEvent.focus(second);
+      fireEvent.change(second, { target: { value: '김치' } });
+      fireEvent.click(
+        within(await screen.findByRole('group', { name: '내 기록' })).getByRole('option', { name: /김치볶음밥/ }),
+      );
+      expect(second).toHaveValue('김치볶음밥');
+      expect(screen.getAllByLabelText('인분 수 직접 입력')[1]).toHaveValue('1.5');
+
+      // 세 번째 줄 — 화살표는 내 기록 다음 음식 목록으로 이어진다. 배추김치는 반찬으로(보인 열량과 같은 기준).
+      fireEvent.click(screen.getByRole('button', { name: /음식 추가/ }));
+      const third = screen.getAllByLabelText('음식 이름')[2]!;
+      fireEvent.focus(third);
+      fireEvent.change(third, { target: { value: '김치' } });
+      await screen.findByRole('group', { name: '음식 목록' });
+      for (let i = 0; i < 3; i += 1) fireEvent.keyDown(third, { key: 'ArrowDown' });
+      const activeId = third.getAttribute('aria-activedescendant');
+      expect(activeId ? document.getElementById(activeId) : null).toHaveTextContent('배추김치');
+      fireEvent.keyDown(third, { key: 'Enter' });
+      expect(third).toHaveValue('배추김치');
+
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+      await waitFor(() => expect(body).not.toBeNull());
+      expect(body!.items).toEqual([
+        expect.objectContaining({ name: '엄마표 김치찌개', foodId: null, portion: 'large', isMain: true, source: 'manual' }),
+        expect.objectContaining({
+          name: '김치볶음밥',
+          foodId: 'f-kbb',
+          servings: 1.5,
+          portionSource: 'user_serving',
+          isMain: true,
+          source: 'catalog',
+        }),
+        expect.objectContaining({
+          name: '배추김치',
+          foodId: 'f-kimchi',
+          portion: null,
+          isMain: false,
+          source: 'catalog',
+          catalogMatchedBy: 'food_id',
+        }),
+      ]);
+    });
+
+    it('빠른 추가 칩에 넣으면 붙을 열량 — 모르면 비운다', async () => {
+      server.use(
+        http.get(FREQUENT_URL, () =>
+          HttpResponse.json({
+            items: [
+              quickItem({ name: '제육볶음', foodId: 'f-jeyuk', dishType: 'stir_fry', isMain: true, count: 3, from: 'history', kcal: 610 }),
+              quickItem({ kcal: null }),
+            ],
+          }),
+        ),
+      );
+      renderAt('/meal/new');
+      expect(await screen.findByRole('button', { name: /^제육볶음/ })).toHaveTextContent('610kcal');
+      expect(screen.getByRole('button', { name: '공기밥' })).not.toHaveTextContent('kcal');
+    });
+
+    it('최근 끼니 통째로 — 음식 줄 위에서 눌러 그 끼니 음식을 한 번에(그때의 양 그대로) 넣고, 이미 있는 음식은 다시 넣지 않는다', async () => {
+      const food = (name: string, kcal: number | null, over: Record<string, unknown> = {}) => ({
+        ...savedEntry().items[0]!,
+        id: `i-${name}`,
+        name,
+        foodId: null,
+        dishType: null,
+        mainIngredient: null,
+        cuisine: null,
+        portion: null,
+        portionSource: null,
+        confidence: null,
+        recognitionDishId: null,
+        selectedCandidateRank: null,
+        catalogMatchedBy: 'none',
+        catalogMatchScore: null,
+        source: 'manual',
+        kcal,
+        ...over,
+      });
+      const meal = (id: string, eatenDate: string, slot: string, items: unknown[]) =>
+        savedEntry({ id, eatenDate, eatenAt: `${eatenDate}T03:00:00.000Z`, slot, photos: [], items });
+      const recent = [
+        meal('r1', '2026-12-25', 'dinner', [
+          food('김치찌개', 450),
+          food('계란말이', 150, { isMain: false, portion: 'small', portionSource: 'vision_ordinal' }),
+        ]),
+        // 같은 차림은 가장 최근 한 번만.
+        meal('r2', '2026-12-24', 'lunch', [food('계란 말이', 140), food('김치찌개', 450)]),
+        meal('r3', '2026-12-23', 'breakfast', [food('토스트', null)]),
+        meal('r4', '2026-12-22', 'breakfast', [food('누룽지', 200)]),
+        meal('r5', '2026-12-21', 'lunch', [food('라면', 500)]),
+      ];
+      server.use(
+        // 오늘 적은 기록(기본 끼니 재료)은 없고, 최근 기록에만 끼니가 있다.
+        http.get(ENTRIES_URL, ({ request }) =>
+          HttpResponse.json({
+            items: new URL(request.url).searchParams.has('from') ? [] : recent,
+            nextCursor: null,
+          }),
+        ),
+      );
+      renderAt('/meal/new');
+      const list = await screen.findByRole('list', { name: '최근 끼니 통째로' });
+      // 음식 줄 위에 — 늘 있어 셋만(시트는 다섯).
+      expect(
+        list.compareDocumentPosition(screen.getByLabelText('음식 이름')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      const rows = within(list).getAllByRole('button');
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toHaveTextContent('김치찌개, 계란말이');
+      expect(rows[0]).toHaveTextContent('저녁 · 2개');
+      expect(rows[0]).toHaveTextContent('600kcal');
+      expect(rows[1]).toHaveTextContent('토스트');
+      expect(rows[1]).not.toHaveTextContent('kcal');
+      expect(within(list).queryByText(/라면/)).not.toBeInTheDocument();
+
+      fireEvent.click(rows[0]!);
+      // 빈 첫 줄부터 채우고, 그때의 양·반찬 그대로.
+      expect(foodNames()).toEqual(['김치찌개', '계란말이']);
+      expect(useMealDraftStore.getState().items[1]).toMatchObject({ isMain: false, portion: 'small' });
+      // 다시 눌러도 이미 있는 음식은 넣지 않는다(빼지도 않는다). 다른 끼니는 이어서 더한다.
+      fireEvent.click(rows[0]!);
+      expect(foodNames()).toEqual(['김치찌개', '계란말이']);
+      fireEvent.click(rows[1]!);
+      expect(foodNames()).toEqual(['김치찌개', '계란말이', '토스트']);
+    });
+  });
+
   it('평소 시각 칩은 시각과 끼니를 함께 정하고 날짜는 두고, 음식 추가로 줄을 늘린다', async () => {
     renderAt('/meal/new');
     fireEvent.change(await screen.findByLabelText('먹은 날짜'), { target: { value: '2026-09-21' } });
@@ -730,13 +966,17 @@ describe('MealEntryFormPage', () => {
     });
   });
 
-  // 2026-12-26 — '취소'가 묻지 않고 초안을 지웠다. 같은 화면의 닫기(✕·Esc)와 같게 한다.
-  it('수정 — 취소는 닫기와 같다: 고친 것이 없으면 묻지 않고 상세로, 고쳤으면 버릴지 묻는다', async () => {
+  // 2026-12-26 — 저장 옆 '취소'가 묻지 않고 초안을 지웠다. 같은 화면의 닫기(✕·Esc)와 같게 하고 이름도 '닫기'로 바꿨다.
+  it('수정 — 저장 옆 닫기는 ✕·Esc 와 같다: 고친 것이 없으면 묻지 않고 상세로, 고쳤으면 버릴지 묻는다', async () => {
     server.use(
       http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(savedEntry({ photos: [] }))),
     );
     const first = renderAt('/meal/e1/edit');
-    fireEvent.click(await screen.findByRole('button', { name: '취소' }));
+    const close = await screen.findByRole('button', { name: '닫기' });
+    // 저장 줄에 '취소'는 없다 — 쓰던 것이 지워질 것처럼 읽혔다.
+    expect(close.nextElementSibling).toHaveTextContent('저장');
+    expect(screen.queryByRole('button', { name: '취소' })).not.toBeInTheDocument();
+    fireEvent.click(close);
     expect(await screen.findByText('상세 화면 e1')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     first.unmount();
@@ -745,11 +985,11 @@ describe('MealEntryFormPage', () => {
 
     renderAt('/meal/e1/edit');
     fireEvent.change(await screen.findByLabelText('메모'), { target: { value: '팀 점심 · 고치는 중' } });
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     const ask = screen.getByRole('alertdialog', { name: '고친 내용 버리기' });
     fireEvent.click(within(ask).getByRole('button', { name: '계속 고치기' }));
     expect(screen.getByLabelText('메모')).toHaveValue('팀 점심 · 고치는 중');
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     fireEvent.click(
       within(screen.getByRole('alertdialog', { name: '고친 내용 버리기' })).getByRole('button', { name: '버리고 닫기' }),
     );
@@ -757,10 +997,10 @@ describe('MealEntryFormPage', () => {
     expect(useMealDraftStore.getState().entryId).toBeNull();
   });
 
-  it('새 기록 — 취소는 쓰던 것을 남겨 두고 닫는다(다시 열면 그대로 이어 쓴다)', async () => {
+  it('새 기록 — 저장 옆 닫기는 쓰던 것을 남겨 두고 닫는다(다시 열면 그대로 이어 쓴다)', async () => {
     const first = renderAt('/meal/new');
     fireEvent.change(await screen.findByLabelText('메모'), { target: { value: '쓰던 메모' } });
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     expect(await screen.findByText('목록 화면')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(useMealDraftStore.getState().memo).toBe('쓰던 메모');
@@ -1055,7 +1295,7 @@ describe('MealEntryFormPage', () => {
     expect(body).toMatchObject({ source: 'photo', photoTokens: ['tok-1'], recognition: null });
   });
 
-  it('올리는 동안은 저장을 막고, 수정 중 그사이 취소하면 버릴지 묻고 버리면 방금 올린 사진을 지운다', async () => {
+  it('올리는 동안은 저장을 막고, 수정 중 그사이 닫으면 버릴지 묻고 버리면 방금 올린 사진을 지운다', async () => {
     let releaseUpload: (() => void) | null = null;
     const deleted: string[] = [];
     server.use(
@@ -1070,7 +1310,7 @@ describe('MealEntryFormPage', () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    // 수정 중 — 올리는 동안 닫으면(취소) 고치는 중이라 버릴지 묻는다(2026-12-26 전엔 취소가 묻지 않고 버렸다).
+    // 수정 중 — 올리는 동안 닫으면 고치는 중이라 버릴지 묻는다(2026-12-26 전엔 저장 옆 '취소'가 묻지 않고 버렸다).
     server.use(http.get(`${ENTRIES_URL}/e1`, () => HttpResponse.json(savedEntry({ photos: [] }))));
     renderAt('/meal/e1/edit');
     const save = await screen.findByRole('button', { name: '저장' });
@@ -1081,7 +1321,7 @@ describe('MealEntryFormPage', () => {
     expect(save).toBeDisabled();
     await waitFor(() => expect(releaseUpload).not.toBeNull());
 
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     fireEvent.click(
       within(screen.getByRole('alertdialog', { name: '고친 내용 버리기' })).getByRole('button', { name: '버리고 닫기' }),
     );
@@ -1091,7 +1331,7 @@ describe('MealEntryFormPage', () => {
     expect(useMealDraftStore.getState().photos).toEqual([]);
   });
 
-  it('새 기록 — 올리는 동안 닫아도(취소) 쓰던 기록이라 올린 사진은 그 기록에 남는다', async () => {
+  it('새 기록 — 올리는 동안 닫아도 쓰던 기록이라 올린 사진은 그 기록에 남는다', async () => {
     photoHandlers();
     let releaseUpload: (() => void) | null = null;
     const deleted: string[] = [];
@@ -1111,7 +1351,7 @@ describe('MealEntryFormPage', () => {
     await screen.findByLabelText('음식 이름');
     fireEvent.change(fileInput(), { target: { files: [photoFile()] } });
     await waitFor(() => expect(releaseUpload).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     expect(await screen.findByText('목록 화면')).toBeInTheDocument();
     releaseUpload!();
     await waitFor(() => expect(useMealDraftStore.getState().photos.map((p) => p.token)).toEqual(['tok-late']));

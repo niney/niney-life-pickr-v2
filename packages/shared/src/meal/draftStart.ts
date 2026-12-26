@@ -55,6 +55,15 @@ export const mealEatenAtFor = (slot: MealSlotType, now: Date, date?: string, usu
   return at;
 };
 
+/**
+ * 오늘 그 끼니의 평소 시각이 되었는가(같은 분이면 된 것) — 아직 오지 않은 끼니(아침 9시의 저녁)에 '안 먹음'을 묻지 않는다(웹 홈 오늘
+ * 칸). 평소 시각은 내 것(usual), 없으면 일반값. 시각을 읽지 못하면 막지 않는다.
+ */
+export const mealSlotTimeReached = (slot: MealSlotType, now: Date, usual?: MealUsualTimes): boolean => {
+  const at = parseTimeOfDay(usual?.[slot] ?? MEAL_SLOT_DEFAULT_TIME[slot]);
+  return at === null || at <= now.getHours() * 60 + now.getMinutes();
+};
+
 const MAIN_SLOTS = ['breakfast', 'lunch', 'dinner'] as const satisfies readonly MealSlotType[];
 // 평소 시각에서 이만큼 지났어도 그 끼니를 적는 것으로 본다 — 오후 3시의 늦은 점심, 밤 10시의 늦은 저녁(19시 기준 3시간).
 const LATE_MEAL_MIN = 180;

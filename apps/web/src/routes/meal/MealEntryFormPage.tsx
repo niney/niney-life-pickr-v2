@@ -54,6 +54,7 @@ import { MealItemInputRow } from './MealItemInputRow';
 import { MealPhotoSection } from './MealPhotoSection';
 import { MealPlaceMenus } from './MealPlaceMenus';
 import { MealPlaceSection } from './MealPlaceSection';
+import { MealRecentMeals } from './MealRecentMeals';
 import { MealSurface } from './MealSurface';
 import { useMealDraftReady } from './useMealDraftReady';
 import { useMealNearbyPlaces } from './useMealNearbyPlaces';
@@ -72,9 +73,12 @@ import { MEAL_PATH } from './mealPaths';
 // 끝날 때까지(useMealDraftReady) 화면을 열지 않는다.
 //
 // 2026-11-08 리뉴얼: 데스크톱은 모달 패널(약 880px — 왼쪽 사진·음식, 오른쪽 언제·어떻게, 아래 저장 줄), 좁은 화면은
-// 자체 상단바 + 아래 고정 저장 줄. 닫기(✕·Esc·바깥·←)와 '취소'는 새 기록이면 쓰던 것을 남겨 두고(다음에 이어 쓴다), 수정이면
-// 고친 내용이 있을 때 버릴지 묻는다(다시 '수정'을 누르면 서버 기록으로 새로 채워 고친 것이 사라진다). 2026-12-26 전에는 '취소'만
-// 묻지 않고 초안을 지웠다.
+// 자체 상단바 + 아래 고정 저장 줄. 닫기(✕·Esc·바깥·←·저장 옆 '닫기')는 새 기록이면 쓰던 것을 남겨 두고(다음에 이어 쓴다), 수정이면
+// 고친 내용이 있을 때 버릴지 묻는다(다시 '수정'을 누르면 서버 기록으로 새로 채워 고친 것이 사라진다). 저장 옆 단추는 2026-12-26 전에
+// '취소'라 묻지 않고 초안을 지웠다 — 같은 닫기가 된 뒤 이름도 '닫기'로(쓰던 것이 지워질 것처럼 읽히지 않게).
+//
+// 넓은 화면(768px~)은 음식 찾기 시트를 열지 않아 시트에만 있던 것을 입력 화면에 둔다(2026-12-26) — 최근 끼니 통째로(MealRecentMeals),
+// 이름 자동완성의 내 기록(지난번 양까지)·후보 열량(MealItemInputRow), 빠른 추가 칩의 열량. 조회·넣는 규칙은 시트와 같은 @repo/shared.
 
 // 'HH:MM' — eatenAt(ISO)은 UTC 지만 입력·표시는 로컬.
 const timeValue = (iso: string): string => {
@@ -83,6 +87,8 @@ const timeValue = (iso: string): string => {
 };
 
 const NEW_FALLBACK = { to: MEAL_PATH.home, label: '식단 홈' };
+
+const fmtKcal = (n: number): string => Math.round(n).toLocaleString('ko-KR');
 
 // 화면이 정해 둔 시각(새로 열 때·끼니를 바꿀 때·평소 시각 칩) — draft 의 시:분이 아직 이것이면 사람이 손대지 않은 것이라, 끼니를
 // 바꿀 때 그 끼니의 평소 시각으로 함께 옮긴다. 시각 칸·'지금'·사진의 촬영 시각은 사람이 정한 것이라 옮기지 않는다. 수정은 저장된
@@ -372,7 +378,7 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
   const leave = useMealLeave(fallbackPath);
   const Heading = frame.type === 'panel' ? 'h3' : 'h2';
 
-  // 닫기(✕·Esc·바깥·←·취소) — 고치던 기록에 저장 안 한 내용이 있으면 묻는다. 사진을 올리거나 인식하는 중도 고치는 중이다(닫은 뒤에
+  // 닫기(✕·Esc·바깥·←·저장 옆 닫기) — 고치던 기록에 저장 안 한 내용이 있으면 묻는다. 사진을 올리거나 인식하는 중도 고치는 중이다(닫은 뒤에
   // 끝나면 저장 안 한 사진이 그 draft 에 붙는다 — 버리면 방금 올린 사진을 지운다). 새 기록은 남겨 두고 닫는다(올리던 사진도 그 기록에).
   const requestClose = () => {
     if (
@@ -487,14 +493,14 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
               {error}
             </p>
           ) : null}
-          {/* 닫기(✕·Esc)와 같다 — 새 기록은 남겨 두고, 고친 수정은 버릴지 묻는다(예전엔 묻지 않고 초안을 지웠다). */}
+          {/* ✕·Esc 와 같은 닫기 — 새 기록은 남겨 두고, 고친 수정은 버릴지 묻는다. 이름도 '닫기'(예전 '취소'는 묻지 않고 초안을 지웠다). */}
           <button
             type="button"
             className="meal-btn-line ml-auto"
             disabled={saving}
             onClick={requestClose}
           >
-            취소
+            닫기
           </button>
           <button type="button" className="meal-btn" onClick={save} disabled={!canSave}>
             {saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
@@ -530,11 +536,13 @@ const MealEntryForm = ({ entryId, notice }: { entryId: string | null; notice?: R
             <p className="-mt-2 mb-3 text-xs text-muted-foreground">
               {compact
                 ? '음식 찾기에서 내 기록·음식 목록으로 고르거나, 친 이름 그대로 넣을 수 있어요.'
-                : '이름을 치면 음식 목록에서 골라 분류·영양을 붙일 수 있어요. 목록에 없으면 그대로 적어도 돼요.'}
+                : '이름을 치면 내 기록(지난번 양까지)·음식 목록에서 골라 분류·영양을 붙일 수 있어요. 목록에 없으면 그대로 적어도 돼요.'}
             </p>
             <div className="space-y-2.5">
               <MealPlaceMenus />
-              <QuickAddChips slot={slot} />
+              <QuickAddChips slot={slot} showKcal={!compact} />
+              {/* 휴대폰은 음식 찾기 시트에 있다. */}
+              {compact ? null : <MealRecentMeals />}
               {items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">음식을 추가해 주세요.</p>
               ) : (
@@ -762,7 +770,9 @@ const MealHowSection = ({ heading: Heading }: { heading: SectionHeading }) => {
 
 // 빠른 추가 — 자주 먹는 음식(고른 끼니 우선)과 기본 목록. 누르면 넣고, 이미 있으면 뺀다.
 // 반찬은 반찬으로 들어간다(주식으로 넣으면 통상 1인분으로 커져 멸치볶음이 690kcal 가 된다).
-const QuickAddChips = ({ slot }: { slot: MealSlotType }) => {
+// 넓은 화면은 넣으면 붙을 열량도 — 시트의 '자주 먹은 음식'과 같은 값(서버가 준 kcal — 내 기록은 지난번 그 양, 기본 목록은 반찬
+// 1인분)이고 모르면 비운다. 휴대폰 칩은 그대로(시트가 열량을 보인다).
+const QuickAddChips = ({ slot, showKcal }: { slot: MealSlotType; showKcal: boolean }) => {
   const frequent = useFrequentMealItems(slot);
   const items = useMealDraftStore((s) => s.items);
   const toggleQuickItem = useMealDraftStore((s) => s.toggleQuickItem);
@@ -783,6 +793,7 @@ const QuickAddChips = ({ slot }: { slot: MealSlotType }) => {
             className="meal-opt"
           >
             {quick.name}
+            {showKcal && quick.kcal != null ? <span className="meal-opt-kcal">{fmtKcal(quick.kcal)}kcal</span> : null}
           </button>
         ))}
       </div>

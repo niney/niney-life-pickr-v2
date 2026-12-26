@@ -1,30 +1,47 @@
 import { useId, useState } from 'react';
 import { Search, X } from 'lucide-react';
+import type { FrequentMealItemType } from '@repo/api-contract';
 import {
+  mealCatalogSub,
+  mealItemReplacePatch,
   mealMenuFoodPatch,
+  mealQuickFromCatalog,
+  mealQuickSub,
   placeMenuSwapOptions,
-  useFoodSearch,
   useMealDraftStore,
+  useMealFoodSearch,
   useMealPlaceMenus,
   type MealDraftItem,
 } from '@repo/shared';
 import { FOOD_DISH_TYPE_LABEL, MEAL_PORTIONS, MEAL_PORTION_LABEL, formatMenuPrice } from '@repo/utils';
-import { useDebounced } from '~/lib/useDebounced';
 
-// 식단 항목 한 줄(웹) — 이름(카탈로그 자동완성) + 사진 인식의 다른 후보 + 주식/반찬 + 양 + 인분 + 삭제.
-// 앱 MealItemRow 와 같은 규칙이다: 카탈로그 항목을 고르면 foodId·분류를 함께 채워 통계가 바로
+// 식단 항목 한 줄(웹) — 이름(자동완성) + 사진 인식의 다른 후보 + 주식/반찬 + 양 + 인분 + 삭제.
+// 앱 MealItemRow 와 같은 규칙이다: 목록의 음식을 고르면 foodId·분류를 함께 채워 통계가 바로
 // 분류를 얻고, 이름을 손으로 고치면 그 매칭을 푼다. 목록에 없는 이름도 그대로 저장된다.
 // "지난번대로"(사진 복제)는 앱에서만 한다.
 //
 // 휴대폰(onOpenSearch 를 주면)은 이름 입력칸 대신 '음식 찾기' 시트를 여는 단추를 두고(자동완성은 키보드에 가린다),
 // 양 단추를 크게, 인분 직접 입력은 뺀다(있으면 표시만).
+//
+// 넓은 화면 자동완성(2026-12-26 전엔 음식 목록만 찾아 직접 지은 이름이 뜨지 않았고, 골라도 지난번 양이 따라오지 않았다) — 시트와
+// 같은 찾기(@repo/shared useMealFoodSearch): 내 기록(한 글자부터 — 지난번 양과 그 양의 열량)과 음식 목록(두 글자부터 — 1인분
+// 열량), 내 기록에 있는 음식은 음식 목록에서 뺀다. 고르면 시트에서 줄을 바꿀 때와 같은 값이 들어간다(mealItemReplacePatch —
+// 내 기록은 지난번 양·인분·주식/반찬까지, 음식 목록은 김치·나물을 반찬으로·1인분으로 — 보인 열량이 저장될 열량이다).
 
-// 자동완성 검색어 — 입력칸은 바로 바뀌고 요청만 타이핑이 잠잠해진 뒤에 보낸다(키 입력마다 요청하면 "김치찌개"
-// 하나에 여섯 번 나갔다). 끝에 붙은 낱자모는 한글 조합 중간 상태("김ㅊ")라 뗀다 — 카탈로그 이름에는 낱자모가
-// 없어 맞는 게 없고, 떼면 직전 완성 글자("김")의 결과가 그대로 남는다. 조합 이벤트(isComposing)로 거르지 않는
-// 이유: 한글은 마지막 글자가 계속 조합 중이라 다 치고 멈춰도 검색이 나가지 않는다.
-const SEARCH_DEBOUNCE_MS = 200;
-const TRAILING_JAMO = /[ㄱ-ㆎ]+$/;
+// 자동완성에 보일 줄 — 내 기록 4 + 음식 목록 6. 더 좁히려면 더 친다(시트는 화면 전체라 모두 보인다).
+const MINE_SHOWN = 4;
+const CATALOG_SHOWN = 6;
+
+const fmt = (n: number): string => Math.round(n).toLocaleString('ko-KR');
+
+interface Suggestion {
+  /** 고르면 넣을 값 — 빠른 추가 칩·시트와 같은 모양. */
+  quick: FrequentMealItemType;
+  /** "3번 · 반찬 · 지난번 많이" / "찌개 · 내 기록 3번" */
+  sub: string;
+  /** 넣으면 붙을 열량 — 모르면 null(지어내지 않는다). */
+  kcal: number | null;
+}
 
 export const MealItemInputRow = ({
   item,
@@ -45,12 +62,20 @@ export const MealItemInputRow = ({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [servingsText, setServingsText] = useState(item.servings == null ? '' : String(item.servings));
-  const searchTerm = useDebounced(item.name, SEARCH_DEBOUNCE_MS).replace(TRAILING_JAMO, '').trim();
-  // 자동완성은 입력칸이 열린 상태이고 2자 이상일 때만 부른다(요청 절약). 입력을 지우면 디바운스를 기다리지 않고
-  // 바로 닫히게 지금 입력 길이도 함께 본다.
-  const searchable = searchTerm.length >= 2 && item.name.trim().length >= 2;
-  const search = useFoodSearch(searchTerm, { limit: 6, enabled: !compact && open && searchable });
-  const suggestions = open && searchable ? (search.data?.items ?? []) : [];
+  // 자동완성은 넓은 화면에서 입력칸이 열려 있을 때만 묻는다(요청은 타이핑이 잠잠해진 뒤, 입력을 지우면 바로 닫힌다 — 훅).
+  const searchOn = !compact && open;
+  // 내 기록은 고른 끼니에 먹은 것을 앞에 둔다 — 찾는 줄만 끼니를 구독한다(끼니를 바꿔도 다른 줄은 다시 그리지 않게).
+  const slot = useMealDraftStore((s) => (searchOn ? s.slot : null));
+  const found = useMealFoodSearch(item.name, slot, searchOn);
+  const mineShown = found.mineItems.slice(0, MINE_SHOWN);
+  const suggestions: Suggestion[] = [
+    ...mineShown.map((m) => ({ quick: m, sub: mealQuickSub(m), kcal: m.kcal ?? null })),
+    ...found.catalogItems.slice(0, CATALOG_SHOWN).map((f) => ({
+      quick: mealQuickFromCatalog(f),
+      sub: mealCatalogSub(f),
+      kcal: f.servingKcal ?? null,
+    })),
+  ];
   const lowConfidence = item.confidence !== null && item.confidence < 0.4;
   // 식당 메뉴의 고르는 묶음에서 온 줄이면 고르지 않은 선택지 — 메뉴 목록과 같은 조회(캐시)를 본다.
   const placeId = useMealDraftStore((s) => s.placeId);
@@ -59,20 +84,50 @@ export const MealItemInputRow = ({
   // 인식이 준 대안 — 첫 후보가 지금 이름과 같으면 다시 보여 주지 않는다(앱과 같이 둘까지).
   const altCandidates = item.candidates.filter((c) => c.name !== item.name).slice(0, 2);
 
-  const pick = (food: (typeof suggestions)[number]) => {
-    onChange({
-      name: food.name,
-      foodId: food.id,
-      dishType: food.dishType,
-      mainIngredient: food.mainIngredient,
-      cuisine: food.cuisine,
-      source: 'catalog',
-      catalogMatchedBy: 'food_id',
-      catalogMatchScore: 1,
-    });
+  const pick = (quick: FrequentMealItemType) => {
+    onChange(mealItemReplacePatch(quick));
+    // 인분 칸은 따로 친 글자를 들고 있다 — 지난번 인분이 따라왔으면 그 값으로, 아니면 비운다.
+    setServingsText(quick.servings == null ? '' : String(quick.servings));
     setOpen(false);
     setActive(-1);
   };
+
+  // 화살표로 옮긴 줄이 목록 칸 밖이면 보이는 자리로 — 목록은 높이가 정해진 스크롤 칸이다.
+  const moveTo = (next: number) => {
+    setActive(next);
+    document.getElementById(`${listId}-${next}`)?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  // 묶음(내 기록·음식 목록) — 제목은 묶음 밖에 두고 묶음이 그 제목으로 이름을 얻는다. 줄 번호는 화살표가 쓰는 하나의 차례다.
+  const group = (title: string, from: number, to: number) =>
+    to > from ? (
+      <div role="presentation">
+        <div id={`${listId}-g${from}`} role="presentation" className="meal-suggest-title">
+          {title}
+        </div>
+        <div role="group" aria-labelledby={`${listId}-g${from}`}>
+          {suggestions.slice(from, to).map((s, offset) => {
+            const i = from + offset;
+            return (
+              <div
+                key={`${i}-${s.quick.name}`}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                onClick={() => pick(s.quick)}
+                className="meal-option"
+              >
+                <span className="meal-option-main">
+                  <span className="min-w-0 truncate">{s.quick.name}</span>
+                  {s.sub ? <span className="meal-option-sub">{s.sub}</span> : null}
+                </span>
+                {s.kcal !== null ? <span className="meal-option-kcal">{fmt(s.kcal)}kcal</span> : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
 
   return (
     <div className="meal-item space-y-2">
@@ -119,16 +174,17 @@ export const MealItemInputRow = ({
               setOpen(false);
               return;
             }
-            if (suggestions.length === 0) return;
+            // 한글 조합 중의 엔터·화살표는 조합을 끝내는 키다(시트·식당 찾기와 같이).
+            if (suggestions.length === 0 || event.nativeEvent.isComposing) return;
             if (event.key === 'ArrowDown') {
               event.preventDefault();
-              setActive((i) => (i + 1) % suggestions.length);
+              moveTo((active + 1) % suggestions.length);
             } else if (event.key === 'ArrowUp') {
               event.preventDefault();
-              setActive((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+              moveTo(active <= 0 ? suggestions.length - 1 : active - 1);
             } else if (event.key === 'Enter' && suggestions[active]) {
               event.preventDefault();
-              pick(suggestions[active]);
+              pick(suggestions[active].quick);
             }
           }}
           autoFocus={autoFocus}
@@ -152,32 +208,17 @@ export const MealItemInputRow = ({
           <X className="size-4" />
         </button>
         {suggestions.length > 0 ? (
-          <ul
+          <div
             id={listId}
             role="listbox"
-            aria-label="음식 목록"
-            className="meal-listbox absolute left-0 right-10 top-full z-20 mt-1"
+            aria-label="음식 후보"
+            // 입력칸 blur 가 먼저 목록을 닫아 클릭이 사라지지 않게 포커스를 옮기지 않는다(묶음 제목·스크롤 막대를 눌러도).
+            onMouseDown={(event) => event.preventDefault()}
+            className="meal-listbox meal-suggest absolute left-0 right-10 top-full z-20 mt-1"
           >
-            {suggestions.map((food, i) => (
-              <li
-                key={food.id}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={i === active}
-                // 입력칸 blur 가 먼저 목록을 닫아 클릭이 사라지지 않게 포커스를 옮기지 않는다.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(food)}
-                className="meal-option"
-              >
-                <span className="truncate">{food.name}</span>
-                {food.dishType ? (
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {FOOD_DISH_TYPE_LABEL[food.dishType]}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+            {group('내 기록', 0, mineShown.length)}
+            {group('음식 목록', mineShown.length, suggestions.length)}
+          </div>
         ) : null}
       </div>
 

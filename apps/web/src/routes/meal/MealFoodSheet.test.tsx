@@ -227,6 +227,8 @@ describe('음식 찾기 시트 — 휴대폰', () => {
 
   it('빈 줄은 이름 입력칸 대신 음식 찾기 — 자주 먹은 음식은 빈 줄을 채우고, 최근 끼니는 통째로 넣는다', async () => {
     renderNew();
+    // 휴대폰 입력 화면은 그대로다 — 빠른 추가 칩에 열량을 붙이지 않는다(넓은 화면만, 휴대폰은 시트가 보인다).
+    expect(await screen.findByRole('button', { name: '제육볶음' })).not.toHaveTextContent('kcal');
     fireEvent.click(await screen.findByRole('button', { name: '음식 찾기' }));
     expect(screen.queryByLabelText('음식 이름')).not.toBeInTheDocument();
 
@@ -243,6 +245,8 @@ describe('음식 찾기 시트 — 휴대폰', () => {
     fireEvent.click(within(panel).getByRole('button', { name: '3개 · 완료' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '김치찌개 바꾸기' })).toBeInTheDocument();
+    // 최근 끼니 통째로는 시트에만 — 넓은 화면처럼 음식 줄 위에 두지 않는다(받아 둔 최근 기록이 있어도).
+    expect(screen.queryByRole('list', { name: '최근 끼니 통째로' })).not.toBeInTheDocument();
   });
 
   it('치면 그대로 넣기·내 기록(한 글자부터)·음식 목록(두 글자부터, 1인분 열량) — 김치는 반찬으로, 엔터는 친 이름 그대로', async () => {

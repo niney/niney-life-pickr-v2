@@ -18,6 +18,7 @@ import {
   mealLeftoverText,
   mealPlaceOpening,
   mealQuickOpening,
+  mealSlotTimeReached,
   mealUsualTimes,
   prepareMealEntry,
   startMealEntryDraft,
@@ -252,6 +253,23 @@ describe('새 기록의 기본 끼니·시각', () => {
     const late = mealUsualTimes({ presets: [{ slot: 'dinner', time: '21:40', fromRecords: true, sampleCount: 5 }] });
     expect(mealDefaultSlot(at(23, 30), { filled: [], usual: late })).toBe('dinner');
     expect(mealEatenAtFor('dinner', at(15), undefined, usual)).toEqual(at(18, 20));
+  });
+
+  // 2026-12-26 — 웹 홈 오늘 칸의 '안 먹음'이 아직 오지 않은 끼니(아침 9시의 저녁)에도 떴다.
+  it("mealSlotTimeReached — 그 끼니의 평소 시각이 되어야(같은 분 포함) 지난 끼니다. 내 평소 시각이 없으면 일반값", () => {
+    // 일반값 — 아침 08:00, 점심 12:30, 저녁 19:00.
+    expect(mealSlotTimeReached('breakfast', at(9))).toBe(true);
+    expect(mealSlotTimeReached('dinner', at(9))).toBe(false);
+    expect(mealSlotTimeReached('lunch', at(12, 29))).toBe(false);
+    expect(mealSlotTimeReached('lunch', at(12, 30))).toBe(true);
+    expect(mealSlotTimeReached('dinner', at(19))).toBe(true);
+    // 내 평소 시각 — 저녁 18:20 이면 18:30 은 지났고, 아침 07:40 이면 07:30 은 아직.
+    expect(mealSlotTimeReached('dinner', at(18, 30), usual)).toBe(true);
+    expect(mealSlotTimeReached('breakfast', at(7, 30), usual)).toBe(false);
+    // 받은 평소 시각에 그 끼니가 없으면 일반값으로.
+    expect(mealSlotTimeReached('dinner', at(18, 30), { lunch: '11:30' })).toBe(false);
+    // 시각을 읽지 못하면 막지 않는다.
+    expect(mealSlotTimeReached('dinner', at(9), { dinner: '저녁' })).toBe(true);
   });
 
   it('지난날에 더할 끼니는 그날 아직 빈 아침·점심·저녁 가운데 첫째', () => {

@@ -10,11 +10,12 @@ import {
   MEAL_SLOT_LABEL,
   mealDateLabel,
 } from '@repo/utils';
-import { mealItemNameKey, type MealDraftItem } from '../stores/mealDraftStore.js';
+import { mealItemNameKey, useMealDraftStore, type MealDraftItem } from '../stores/mealDraftStore.js';
 
 // 음식 찾기 시트(웹 휴대폰·앱 공통, 2026-11-08) — 넣을 항목 만들기, 검색어 다듬기, 내 기록과 음식 목록의 겹침
 // 정리, 줄의 보조 문구. 화면(시트 모양·키보드)은 플랫폼마다 따로, 넣고 빼는 규칙은 여기 하나로 둔다.
 // 넣는 값은 빠른 추가 칩과 같은 규칙(mealDraftStore.toggleQuickItem)이라 후보를 모두 FrequentMealItem 모양으로 맞춘다.
+// 2026-12-26: 웹 넓은 화면 입력(시트를 열지 않는다)의 이름 자동완성·최근 끼니 통째로도 같은 규칙을 쓴다.
 
 export type MealFoodSheetMode =
   | {
@@ -173,6 +174,27 @@ export interface MealRecentMealOption {
   /** 아는 열량만 더한 값 — 하나도 모르면 null. */
   kcal: number | null;
 }
+
+// 이름이 있는 줄 수 — 빈 줄을 채워 넣으면 줄 수는 그대로라 이름 있는 줄로 넣은 개수를 센다.
+const namedCount = (items: readonly MealDraftItem[]): number =>
+  items.filter((it) => it.name.trim().length > 0).length;
+
+/**
+ * 최근 끼니 통째로 넣기 — 그 끼니 음식을 모두 draft 에 넣는다(그때의 양·주식/반찬 그대로, 빈 줄이 있으면 그 자리부터). 이미 있는
+ * 이름은 건너뛰고 한 끼 안의 같은 이름도 한 번만 — 두 번 토글하면 넣었다가 도로 뺀다. 한 끼 최대 개수에 닿으면 나머지는 들어가지
+ * 않는다. 넣은 개수를 돌려준다.
+ */
+export const addMealEntryToDraft = (entry: MealEntryType): number => {
+  const before = useMealDraftStore.getState().items;
+  const seen = new Set(before.filter((it) => it.name.trim()).map((it) => mealItemNameKey(it.name)));
+  for (const it of entry.items) {
+    const key = mealItemNameKey(it.name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    useMealDraftStore.getState().toggleQuickItem(mealQuickFromEntryItem(it));
+  }
+  return namedCount(useMealDraftStore.getState().items) - namedCount(before);
+};
 
 /** 최근 끼니 통째로 — 같은 차림(음식 이름 모음)은 가장 최근 한 번만, 음식 없는 기록은 건너뛴다. */
 export const pickRecentMeals = (

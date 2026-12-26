@@ -18,13 +18,14 @@ import {
 import {
   MEAL_FOOD_CATALOG_MIN_CHARS,
   MEAL_FOOD_SEARCH_DEBOUNCE_MS,
+  addMealEntryToDraft,
   mealFoodSearchTerm,
   mealItemReplacePatch,
-  mealQuickFromEntryItem,
   mealQuickFromTyped,
   pickRecentMeals,
   splitMealFoodResults,
   type MealFoodSheetMode,
+  type MealRecentMealOption,
 } from '../meal/foodSearch.js';
 import { MEAL_PLACE_MENUS_BEFORE_SEARCH, placeMenuMatches } from '../meal/placeMenu.js';
 import { useFoodSearch } from './useFood.js';
@@ -37,6 +38,9 @@ import { useFrequentMealItems, useMealEntries, useMealPlaceMenus } from './useMe
 //
 // 기록에 등록 식당이 정해져 있으면 그 집 메뉴가 맨 위 묶음으로 온다(menus) — 치기 전엔 15개까지, 치는 중엔 그 말이 든
 // 메뉴만. 메뉴를 넣고 빼는 규칙(pickMenu)도 여기 둔다: 화면 파일에 두면 웹·앱이 따로 놀고, 앱에는 테스트가 없다.
+//
+// 2026-12-26: 이름 찾기(useMealFoodSearch)와 최근 끼니(useMealRecentMeals)를 따로 꺼냈다 — 웹 넓은 화면 입력은 시트를 열지 않고
+// 입력칸 자동완성·음식 줄 위 묶음으로 같은 조회를 쓴다(좁은 화면과 같은 규칙).
 
 // 값이 delay 동안 안정된 뒤에야 바뀐다 — 타이머(외부 시스템)와 맞추는 일이라 effect.
 const useDebouncedValue = <T>(value: T, delayMs: number): T => {
@@ -46,6 +50,53 @@ const useDebouncedValue = <T>(value: T, delayMs: number): T => {
     return () => clearTimeout(timer);
   }, [value, delayMs]);
   return debounced;
+};
+
+/** 최근 끼니 통째로의 재료 — 최근 기록 몇 건. */
+const RECENT_ENTRIES_LIMIT = 12;
+
+/**
+ * 음식 이름으로 찾기 — 내 기록(한 글자부터 — 직접 지은 이름도, 지난번 양과 그 양의 열량)과 음식 목록(두 글자부터 — 1인분 열량).
+ * 내 기록에 있는 음식은 음식 목록에서 뺀다(splitMealFoodResults). 요청은 타이핑이 잠잠해진 뒤에, 끝의 낱자모는 떼고 묻는다.
+ * enabled 를 끄면 묻지 않고 결과도 비운다(웹 넓은 화면 — 입력칸이 닫혀 있을 때). slot — 내 기록은 이 끼니에 먹은 것을 앞에.
+ */
+export const useMealFoodSearch = (q: string, slot: MealSlotType | null, enabled = true) => {
+  const term = mealFoodSearchTerm(useDebouncedValue(q, MEAL_FOOD_SEARCH_DEBOUNCE_MS));
+  const typed = q.trim();
+  const searching = enabled && typed.length > 0 && term.length > 0;
+  const catalogEnabled = searching && term.length >= MEAL_FOOD_CATALOG_MIN_CHARS;
+  const mine = useFrequentMealItems(slot, searching, searching ? term : undefined);
+  const catalog = useFoodSearch(term, { limit: 12, enabled: catalogEnabled });
+  const mineItems = searching ? (mine.data?.items ?? []) : [];
+  // 두 글자 밑으로 줄면 지난 목록(keepPreviousData)이 남는다 — 보이지 않는 목록으로 '그대로 넣기'를 감추지 않게.
+  const catalogFound = catalogEnabled ? (catalog.data?.items ?? []) : [];
+  const split = splitMealFoodResults(mineItems, catalogFound, typed);
+  return {
+    typed,
+    term,
+    searching,
+    mineItems,
+    /** 음식 목록 — 내 기록과 겹치는 것은 뺐다. */
+    catalogItems: split.catalog,
+    /** 음식 목록을 찾는 중인가(두 글자부터). */
+    catalogEnabled,
+    catalogFetching: catalog.isFetching,
+    /** 음식 목록이 찾은 게 모두 내 기록에 이미 있다. */
+    catalogCoveredByMine: catalogFound.length > 0 && split.catalog.length === 0,
+    /** 친 이름과 같은 줄이 내 기록·음식 목록에 있다. */
+    exactKnown: split.exactKnown,
+    /** 친 이름과 같은 줄을 넣을 항목으로(내 기록 먼저 — 지난번 양이 따라온다). */
+    exact: split.exact,
+  };
+};
+
+/**
+ * 최근 끼니 통째로의 후보 — 최근 기록에서 같은 차림은 가장 최근 한 번만(pickRecentMeals). 넣기는 addMealEntryToDraft.
+ * enabled 를 꺼도 받아 둔 것이 있으면 그대로 돌려준다(시트 — 치는 동안은 다시 묻지 않는다).
+ */
+export const useMealRecentMeals = (enabled = true): MealRecentMealOption[] => {
+  const recent = useMealEntries({ limit: RECENT_ENTRIES_LIMIT }, enabled);
+  return pickRecentMeals(recent.data?.items ?? [], toLocalDateKey(new Date()));
 };
 
 /** 'already' — 이미 넣은 이름(엔터로 넣기), 'full' — 한 끼 최대 개수에 닿아 넣지 못했다. */
@@ -92,15 +143,12 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
     setQuery(next);
     if (next.trim()) setOnlyMenu(null);
   };
-  const term = mealFoodSearchTerm(useDebouncedValue(q, MEAL_FOOD_SEARCH_DEBOUNCE_MS));
-  const typed = q.trim();
-  const searching = typed.length > 0 && term.length > 0;
-  const catalogEnabled = searching && term.length >= MEAL_FOOD_CATALOG_MIN_CHARS;
+  // 내 기록·음식 목록 찾기 — 웹 넓은 화면의 입력칸 자동완성과 같은 조회·정리.
+  const found = useMealFoodSearch(q, slot);
+  const { term, typed, searching, exact } = found;
 
   const frequent = useFrequentMealItems(slot);
-  const mine = useFrequentMealItems(slot, searching, searching ? term : undefined);
-  const catalog = useFoodSearch(term, { limit: 12, enabled: catalogEnabled });
-  const recent = useMealEntries({ limit: 12 }, mode.kind === 'add' && !searching);
+  const recentMeals = useMealRecentMeals(mode.kind === 'add' && !searching);
   const placeMenus = useMealPlaceMenus(placeId);
 
   const chosen = new Set(
@@ -109,15 +157,6 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
   const isIn = (name: string): boolean => chosen.has(mealItemNameKey(name));
   // 스토어(toggleQuickItem)와 같은 기준 — 줄 수가 한도면 더 넣지 않는다.
   const full = items.length >= MEAL_MAX_ITEMS_PER_ENTRY;
-
-  const mineItems = searching ? (mine.data?.items ?? []) : [];
-  // 두 글자 밑으로 줄면 지난 목록(keepPreviousData)이 남는다 — 보이지 않는 목록으로 '그대로 넣기'를 감추지 않게.
-  const catalogFound = catalogEnabled ? (catalog.data?.items ?? []) : [];
-  const {
-    catalog: catalogItems,
-    exactKnown: exactInLists,
-    exact,
-  } = splitMealFoodResults(mineItems, catalogFound, typed);
 
   // 식당 메뉴 — 치는 중엔 그 말이 든 메뉴만, 치기 전엔 앞의 15개(allMenus 로 열면 전부).
   const allMenus = placeMenus.data?.menus ?? [];
@@ -221,17 +260,9 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
   };
 
   // 최근 끼니 통째로 — 그 끼니 음식을 모두 넣는다. 이미 있는 이름은 건너뛴다(한 끼 안의 같은 이름도 한 번만 —
-  // 두 번 토글하면 넣었다가 도로 뺀다).
+  // 두 번 토글하면 넣었다가 도로 뺀다). 넣는 규칙은 웹 넓은 화면의 최근 끼니와 같은 addMealEntryToDraft.
   const addMeal = (entry: MealEntryType): number => {
-    const before = namedItemCount();
-    const seen = new Set(chosen);
-    for (const it of entry.items) {
-      const key = mealItemNameKey(it.name);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      toggleQuickItem(mealQuickFromEntryItem(it));
-    }
-    const delta = namedItemCount() - before;
+    const delta = addMealEntryToDraft(entry);
     setAdded((n) => n + delta);
     return delta;
   };
@@ -254,19 +285,16 @@ export const useMealFoodSheet = (mode: MealFoodSheetMode, slot: MealSlotType) =>
     /** 한 끼 최대 개수에 닿았다. */
     full,
     frequentItems: frequent.data?.items ?? [],
-    mineItems,
-    catalogItems,
+    mineItems: found.mineItems,
+    catalogItems: found.catalogItems,
     /** 음식 목록을 찾는 중인가(두 글자부터). */
-    catalogEnabled,
-    catalogFetching: catalog.isFetching,
+    catalogEnabled: found.catalogEnabled,
+    catalogFetching: found.catalogFetching,
     /** 음식 목록이 찾은 게 모두 내 기록에 이미 있다 — '찾지 못했어요' 대신 음식 목록 묶음을 감춘다. */
-    catalogCoveredByMine: catalogFound.length > 0 && catalogItems.length === 0,
+    catalogCoveredByMine: found.catalogCoveredByMine,
     /** 친 이름과 같은 줄이 그 집 메뉴·내 기록·음식 목록에 있다 — '그대로 넣기'를 감춘다. */
-    exactKnown: exactInLists || exactMenu !== undefined,
-    recentMeals:
-      mode.kind === 'add'
-        ? pickRecentMeals(recent.data?.items ?? [], toLocalDateKey(new Date()))
-        : [],
+    exactKnown: found.exactKnown || exactMenu !== undefined,
+    recentMeals: mode.kind === 'add' ? recentMeals : [],
     /** 맨 위 식당 메뉴 묶음. */
     menus,
     /** 메뉴 하나만 보이는 채로 열었다(openMenu) — 화면은 다른 묶음을 그리지 않는다. */

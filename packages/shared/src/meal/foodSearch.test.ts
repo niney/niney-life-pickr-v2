@@ -1,6 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import type { FoodSearchItemType, FrequentMealItemType, MealEntryType } from '@repo/api-contract';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  MEAL_MAX_ITEMS_PER_ENTRY,
+  type FoodSearchItemType,
+  type FrequentMealItemType,
+  type MealEntryType,
+} from '@repo/api-contract';
+import {
+  emptyMealItem,
+  setMealDraftLocalFileAdapter,
+  useMealDraftStore,
+} from '../stores/mealDraftStore.js';
+import {
+  addMealEntryToDraft,
   mealCatalogSub,
   mealFoodSearchTerm,
   mealItemReplacePatch,
@@ -283,5 +294,47 @@ describe('pickRecentMeals', () => {
       today,
     );
     expect(unknown?.kcal).toBeNull();
+  });
+});
+
+// 시트와 웹 넓은 화면의 '최근 끼니 통째로'가 같이 쓰는 넣기.
+describe('addMealEntryToDraft', () => {
+  const store = () => useMealDraftStore.getState();
+  beforeEach(() => {
+    setMealDraftLocalFileAdapter(null);
+    store().clear();
+    store().start({ eatenAt: '2026-11-08T03:00:00.000Z', eatenDate: '2026-11-08', slot: 'lunch' });
+  });
+
+  it('그때의 양·주식/반찬 그대로 빈 줄부터 채우고, 이미 있는 이름(띄어쓰기 무시)과 한 끼 안의 같은 이름은 한 번만 넣는다', () => {
+    store().addItem(emptyMealItem());
+    store().addItem({ ...emptyMealItem(), name: '계란 말이' });
+    const added = addMealEntryToDraft(
+      entry('e1', '2026-11-07', 'dinner', [
+        entryItem('공기밥', 300),
+        entryItem('공기밥', 300),
+        entryItem('계란말이', 150),
+        entryItem('된장찌개', 200),
+      ]),
+    );
+    expect(added).toBe(2);
+    expect(store().items.map((it) => it.name)).toEqual(['공기밥', '계란 말이', '된장찌개']);
+    // 지난 끼니의 양(많이)·반찬 그대로.
+    expect(store().items[0]).toMatchObject({ portion: 'large', isMain: false, source: 'manual' });
+    // 다시 넣어도 빠지지 않는다(토글이 아니다).
+    expect(addMealEntryToDraft(entry('e1', '2026-11-07', 'dinner', [entryItem('공기밥', 300)]))).toBe(0);
+    expect(store().items.map((it) => it.name)).toEqual(['공기밥', '계란 말이', '된장찌개']);
+  });
+
+  it('한 끼 최대 개수에 닿으면 나머지는 넣지 않고, 넣은 만큼만 센다', () => {
+    for (let i = 0; i < MEAL_MAX_ITEMS_PER_ENTRY - 1; i += 1) {
+      store().addItem({ ...emptyMealItem(), name: `음식${i}` });
+    }
+    const added = addMealEntryToDraft(
+      entry('e1', '2026-11-07', 'dinner', [entryItem('김치찌개', 450), entryItem('계란말이', 150)]),
+    );
+    expect(added).toBe(1);
+    expect(store().items).toHaveLength(MEAL_MAX_ITEMS_PER_ENTRY);
+    expect(store().items.at(-1)?.name).toBe('김치찌개');
   });
 });

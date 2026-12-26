@@ -216,10 +216,16 @@ describe('식단 패널 — 데스크톱', () => {
     expect(where()).toBe('/meal/e1/edit');
 
     fireEvent.change(within(form).getByLabelText('메모'), { target: { value: '고치는 중' } });
-    fireEvent.click(within(form).getByRole('button', { name: '닫기' }));
-    const ask = screen.getByRole('alertdialog', { name: '고친 내용 버리기' });
-    fireEvent.click(within(ask).getByRole('button', { name: '계속 고치기' }));
-    expect(screen.getByRole('dialog', { name: '식단 수정' })).toBeInTheDocument();
+    // 닫기는 둘 — 머리줄 ✕(Esc)와 저장 옆 단추. 둘 다 같은 닫기라 고친 내용이 있으면 묻는다.
+    const [closeX, closeFoot] = within(form).getAllByRole('button', { name: '닫기' });
+    expect(closeX).toHaveAttribute('aria-keyshortcuts', 'Escape');
+    expect(closeFoot!.closest('.meal-panel-foot')).not.toBeNull();
+    for (const close of [closeX!, closeFoot!]) {
+      fireEvent.click(close);
+      const ask = screen.getByRole('alertdialog', { name: '고친 내용 버리기' });
+      fireEvent.click(within(ask).getByRole('button', { name: '계속 고치기' }));
+      expect(screen.getByRole('dialog', { name: '식단 수정' })).toBeInTheDocument();
+    }
 
     // Esc 도 같은 확인을 거친다(확인 창이 떠 있으면 Esc 는 확인 창 몫).
     fireEvent.keyDown(window, { key: 'Escape' });
