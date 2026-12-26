@@ -29,10 +29,12 @@ import { LRUCache } from 'lru-cache';
 import { intOrNull, numOrNull } from '../../lib/narrow.js';
 import {
   DailyQuota,
+  UPSTREAM_REQUEST_BUDGET_MS,
   UpstreamCooldown,
   preferLastKnown,
   retryAfterSec,
   seoulDateKey,
+  settleWithin,
 } from '../../lib/upstream-guard.js';
 import {
   AirKoreaApiAuthError,
@@ -79,6 +81,10 @@ export const AIR_STATIONS_STALE_MAX_MS = 7 * 24 * 60 * 60_000;
 const MIN_TTL_MS = 30_000;
 // 로컬 검색 응답 상한.
 export const AIR_STATION_SEARCH_MAX = 30;
+// 사용자가 기다리지 않는 받기(받아둔 값이 있을 때 뒤에서 하는 새로 받기·기동 미리 받기)의 시간 예산 — 보통 예산(8초,
+// UPSTREAM_REQUEST_BUDGET_MS)보다 길게. 2026-12-26 배포 재시작 뒤 '전국'(673개소)이 2~14초로 들쭉날쭉해 8초 예산에 연달아
+// 걸렸고, 재시작이 받아둔 값까지 비운 터라 약 6분 동안 내 주변은 측정값 없이·시도별은 503 이었다.
+export const AIR_BACKGROUND_BUDGET_MS = 30_000;
 // 측정소 시계열 캐시 상한 — 엔트리는 서빙 형태(시간 24점 또는 일평균 ≤92점, ≈18KB 이하)라 300개 ≈5MB.
 // 키 수가 사용자 입력(측정소 650곳 × 기간 3)에 묶여 있어 LRU 로 막는다(E-3).
 export const AIR_HISTORY_CACHE_MAX = 300;
@@ -132,6 +138,19 @@ export interface AirQualityServiceDeps {
   dailyLimits?: Partial<Record<AirQuotaBucket, number>>;
   // 테스트 주입용 — 받아둔 값이 있을 때 새로 받기를 기다리는 상한(기본 UPSTREAM_STALE_WAIT_MS).
   staleWaitMs?: number;
+  // 테스트 주입용 — 사용자가 기다리지 않는 받기의 예산(기본 AIR_BACKGROUND_BUDGET_MS).
+  backgroundBudgetMs?: number;
+  // 테스트 주입용 — 받아둔 값 없이 예산이 긴 받기(기동 미리 받기)에 합류한 요청이 기다리는 상한(기본 UPSTREAM_REQUEST_BUDGET_MS).
+  joinWaitMs?: number;
+}
+
+// 기동 미리 받기 결과(키마다) — 부른 쪽(plugins/air-quality)이 기록한다.
+export interface AirWarmUpResult {
+  key: string;
+  ok: boolean;
+  ms: number;
+  count?: number;
+  error?: string;
 }
 
 interface CacheEntry {
@@ -148,6 +167,11 @@ interface Cached<T> {
 interface Loaded<T> {
   data: T;
   ttlMs: number;
+}
+// 진행 중인 받기 — long 은 사용자가 기다리지 않는 받기(예산 AIR_BACKGROUND_BUDGET_MS).
+interface Inflight {
+  task: Promise<Cached<unknown>>;
+  long: boolean;
 }
 // 측정소 시계열 캐시 엔트리 — 응답에 필요한 모양만(원본 행 전체를 들고 있지 않는다).
 interface StationHistoryData {
@@ -462,7 +486,7 @@ export class AirQualityService {
   private readonly common = new LRUCache<string, CacheEntry>({ max: 64 });
   // 측정소 시계열 — 서빙 형태만, 개수 상한(E-3).
   private readonly history = new LRUCache<string, CacheEntry>({ max: AIR_HISTORY_CACHE_MAX });
-  private readonly inflight = new Map<string, Promise<Cached<unknown>>>();
+  private readonly inflight = new Map<string, Inflight>();
   private readonly quota: DailyQuota<AirQuotaBucket>;
   private readonly cooldown = new UpstreamCooldown();
   // 측정소 이름 집합 — 목록·전국 배열(캐시 엔트리) 단위 메모. 재조회로 배열이 바뀌면 새로 만든다.
@@ -498,22 +522,28 @@ export class AirQualityService {
   }
 
   // 버킷에서 calls 만큼 확보(초과 시 소비 없이 503 throw — 캐시 레이어가 stale 폴백)하고, 어댑터의 재시도도
-  // 같은 버킷에 세는 요청 옵션을 돌려준다.
-  private take(bucket: AirQuotaBucket, now: Date, calls = 1): AirKoreaApiRequestOptions {
+  // 같은 버킷에 세는 요청 옵션을 돌려준다. budgetMs — 사용자가 기다리지 않는 받기면 긴 예산(cached 가 정한다).
+  private take(bucket: AirQuotaBucket, now: Date, budgetMs: number | undefined, calls = 1): AirKoreaApiRequestOptions {
     const opts = this.requireKey();
     this.quota.consume(bucket, now, calls);
-    return { ...opts, onRetry: () => this.quota.record(bucket, now) };
+    return {
+      ...opts,
+      onRetry: () => this.quota.record(bucket, now),
+      ...(budgetMs !== undefined ? { budgetMs } : {}),
+    };
   }
 
   // 키 1개 — TTL 내 히트는 fetchedAt 보존, 미스는 in-flight 합류(같은 키 동시 요청 업스트림 1회). 업스트림
   // 실패·쿼터 소진·쿨다운 중에는 staleMaxMs 내 last-known 을 stale 로, 없으면 에러(쿨다운은 503). 새로 받기가
-  // 늦으면 last-known 을 먼저 준다(preferLastKnown — 새로 받기는 뒤에서 끝나 캐시를 채운다).
+  // 늦으면 last-known 을 먼저 준다(preferLastKnown — 새로 받기는 뒤에서 끝나 캐시를 채운다). 그래서 last-known 이
+  // 있는 새로 받기와 기동 미리 받기(warm)는 사용자가 기다리지 않아 예산을 길게 준다(load 의 budgetMs).
   private cached<T>(
     cache: LRUCache<string, CacheEntry>,
     key: string,
     upstream: AirUpstream,
     staleMaxMs: number,
-    load: (now: Date) => Promise<Loaded<T>>,
+    load: (now: Date, budgetMs: number | undefined) => Promise<Loaded<T>>,
+    warm = false,
   ): Promise<Cached<T>> {
     const now = this.now();
     const nowMs = now.getTime();
@@ -522,9 +552,8 @@ export class AirQualityService {
       return Promise.resolve({ data: hit.data as T, fetchedAt: hit.fetchedAt, stale: false });
     }
     const lastKnown = hit && nowMs - hit.fetchedAt.getTime() <= hit.staleMaxMs ? (hit as CacheEntry & { data: T }) : null;
-    const waitMs = this.deps.staleWaitMs;
-    const existing = this.inflight.get(key) as Promise<Cached<T>> | undefined;
-    if (existing) return preferLastKnown(existing, lastKnown, nowMs, waitMs);
+    const existing = this.inflight.get(key);
+    if (existing) return warm ? (existing.task as Promise<Cached<T>>) : this.join(existing, lastKnown, nowMs);
     sweepStale(cache, nowMs);
 
     // 실패 쿨다운 — 업스트림·쿼터 없이 last-known 이나 503(E-V2).
@@ -542,11 +571,28 @@ export class AirQualityService {
       );
     }
 
-    const task = this.loadInto(cache, key, upstream, now, staleMaxMs, load).finally(() => {
+    const long = warm || lastKnown !== null;
+    const budgetMs = long ? (this.deps.backgroundBudgetMs ?? AIR_BACKGROUND_BUDGET_MS) : undefined;
+    const task = this.loadInto(cache, key, upstream, now, staleMaxMs, (at) => load(at, budgetMs)).finally(() => {
       this.inflight.delete(key);
     });
-    this.inflight.set(key, task as Promise<Cached<unknown>>);
-    return preferLastKnown(task, lastKnown, nowMs, waitMs);
+    const entry: Inflight = { task: task as Promise<Cached<unknown>>, long };
+    this.inflight.set(key, entry);
+    return warm ? task : this.join(entry, lastKnown, nowMs);
+  }
+
+  // 진행 중인 받기에 합류 — last-known 이 있으면 preferLastKnown(1.5초 뒤 그 값). 없으면 받기를 기다리되, 예산이 긴 받기
+  // (기동 미리 받기)면 보통 예산까지만 — 그 뒤엔 503 으로 답하고 받기는 뒤에서 끝나 캐시를 채운다. 예전처럼 8초 예산이었어도
+  // 이 요청은 그쯤 실패했을 것이라 사용자가 겪는 대기는 늘지 않는다.
+  private join<T>(entry: Inflight, lastKnown: (CacheEntry & { data: T }) | null, nowMs: number): Promise<Cached<T>> {
+    const task = entry.task as Promise<Cached<T>>;
+    if (lastKnown) return preferLastKnown(task, lastKnown, nowMs, this.deps.staleWaitMs);
+    if (!entry.long) return task;
+    return settleWithin(task, this.deps.joinWaitMs ?? UPSTREAM_REQUEST_BUDGET_MS, () =>
+      Promise.reject(
+        new AirQualityServiceError('에어코리아 응답이 늦어 대기정보를 아직 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 503),
+      ),
+    );
   }
 
   private async loadInto<T>(
@@ -578,13 +624,20 @@ export class AirQualityService {
   }
 
   // '전국' 실시간 1콜(673개소) — 시도별·내 주변·나쁨 목록·측정소 화이트리스트가 함께 쓰는 단일 캐시.
-  private loadSidoAll(): Promise<Cached<AirMeasureItemType[]>> {
+  private loadSidoAll(warm = false): Promise<Cached<AirMeasureItemType[]>> {
     const fetchAll = this.deps.adapter?.getSidoRealtime ?? getSidoRealtime;
-    return this.cached(this.common, 'sido:전국', 'arpltn', AIR_MEASURE_STALE_MAX_MS, async (now) => {
-      const { rows } = await fetchAll('전국', this.take('realtime', now));
-      const items = rows.map(toMeasureItem);
-      return { data: items, ttlMs: measureTtlMs(now, latestMeasuredAt(items)) };
-    });
+    return this.cached(
+      this.common,
+      'sido:전국',
+      'arpltn',
+      AIR_MEASURE_STALE_MAX_MS,
+      async (now, budgetMs) => {
+        const { rows } = await fetchAll('전국', this.take('realtime', now, budgetMs));
+        const items = rows.map(toMeasureItem);
+        return { data: items, ttlMs: measureTtlMs(now, latestMeasuredAt(items)) };
+      },
+      warm,
+    );
   }
 
   // ── 시도별 실시간 측정정보 ───────────────────────────────────────────────
@@ -649,9 +702,9 @@ export class AirQualityService {
       key,
       'arpltn',
       AIR_MEASURE_STALE_MAX_MS,
-      async (now) => {
+      async (now, budgetMs) => {
         // 3MONTH 는 3페이지(≈2,200행) — 페이지 수만큼 쿼터 소비.
-        const opts = this.take('history', now, term === '3MONTH' ? 3 : 1);
+        const opts = this.take('history', now, budgetMs, term === '3MONTH' ? 3 : 1);
         const { rows, totalCount } = await fetchStation(name, dataTerm, opts);
         const items = rows
           .map(toMeasureItem)
@@ -711,8 +764,8 @@ export class AirQualityService {
       key,
       'arpltn',
       AIR_FORECAST_STALE_MAX_MS,
-      async (at) => {
-        const rows = await fetchForecast(target, this.take('forecast', at));
+      async (at, budgetMs) => {
+        const rows = await fetchForecast(target, this.take('forecast', at, budgetMs));
         if (rows.length > 0 || date !== undefined) {
           const items = toForecastItems(rows);
           const ttlMs =
@@ -720,7 +773,7 @@ export class AirQualityService {
           return { data: { date: target, items }, ttlMs };
         }
         const yesterday = seoulDateKey(new Date(at.getTime() - DAY_MS));
-        const prev = toForecastItems(await fetchForecast(yesterday, this.take('forecast', at)));
+        const prev = toForecastItems(await fetchForecast(yesterday, this.take('forecast', at, budgetMs)));
         return {
           data: { date: yesterday, items: prev },
           ttlMs: forecastTtlMs(at, prev[0]?.announcedAt ?? null),
@@ -733,15 +786,45 @@ export class AirQualityService {
   // ── 측정소 정보(측정소정보 API) ─────────────────────────────────────────
   // 전량 24시간 캐시 — 지도 마커·검색·내 주변·나쁨 목록 주소·시계열 화이트리스트의 단일 원천. 활용신청
   // 전이면 503(AirKoreaApiAuthError 30) — 라우트가 그대로 내려 FE 가 신청 안내를 띄운다.
-  private loadStations(): Promise<Cached<AirStationInfoItemType[]>> {
+  private loadStations(warm = false): Promise<Cached<AirStationInfoItemType[]>> {
     const fetchList = this.deps.adapter?.getStationList ?? getStationList;
-    return this.cached(this.common, 'stations', 'msrstn', AIR_STATIONS_STALE_MAX_MS, async (now) => {
-      const { rows } = await fetchList(this.take('stations', now));
-      return {
-        data: rows.filter((r) => !!r.stationName).map(toStationInfoItem),
-        ttlMs: AIR_STATIONS_TTL_MS,
-      };
-    });
+    return this.cached(
+      this.common,
+      'stations',
+      'msrstn',
+      AIR_STATIONS_STALE_MAX_MS,
+      async (now, budgetMs) => {
+        const { rows } = await fetchList(this.take('stations', now, budgetMs));
+        return {
+          data: rows.filter((r) => !!r.stationName).map(toStationInfoItem),
+          ttlMs: AIR_STATIONS_TTL_MS,
+        };
+      },
+      warm,
+    );
+  }
+
+  /**
+   * 기동 미리 받기 — 내 주변·시도별·나쁨 목록이 함께 쓰는 공용 자료('전국' 측정값·측정소 목록)를 긴 예산으로 받아 둔다.
+   * 재시작은 메모리 캐시(받아둔 값까지)를 비우는데, 에어코리아가 느린 때는 8초 예산의 첫 요청들이 연달아 실패해 몇 분 동안
+   * 측정값이 비었다(2026-12-26 배포). 그 사이 들어온 요청은 이 받기에 합류해 보통 예산까지만 기다린다(join). 키가 없으면
+   * 하지 않는다. 실패해도 던지지 않고 결과로 돌려준다 — 기록은 부른 쪽(plugins/air-quality)이 한다.
+   */
+  async warmUp(): Promise<AirWarmUpResult[]> {
+    if (!this.deps.serviceKey) return [];
+    const run = async (key: string, load: () => Promise<Cached<unknown[]>>): Promise<AirWarmUpResult> => {
+      const started = Date.now();
+      try {
+        const { data } = await load();
+        return { key, ok: true, ms: Date.now() - started, count: data.length };
+      } catch (e) {
+        return { key, ok: false, ms: Date.now() - started, error: e instanceof Error ? e.message : String(e) };
+      }
+    };
+    return Promise.all([
+      run('sido:전국', () => this.loadSidoAll(true)),
+      run('stations', () => this.loadStations(true)),
+    ]);
   }
 
   async getStations(): Promise<AirStationsResultType> {
@@ -833,15 +916,15 @@ export class AirQualityService {
       key,
       'arpltn',
       AIR_FORECAST_STALE_MAX_MS,
-      async (at) => {
-        const rows = await fetchWeekly(target, this.take('weekly', at));
+      async (at, budgetMs) => {
+        const rows = await fetchWeekly(target, this.take('weekly', at, budgetMs));
         if (rows.length > 0 || date !== undefined) {
           const ttlMs =
             target < today ? PAST_DATE_TTL_MS : weeklyTtlMs(at, rows.length > 0 && target === today);
           return { data: rows[0] ?? null, ttlMs };
         }
         const yesterday = seoulDateKey(new Date(at.getTime() - DAY_MS));
-        const prev = await fetchWeekly(yesterday, this.take('weekly', at));
+        const prev = await fetchWeekly(yesterday, this.take('weekly', at, budgetMs));
         return { data: prev[0] ?? null, ttlMs: weeklyTtlMs(at, false) };
       },
     );

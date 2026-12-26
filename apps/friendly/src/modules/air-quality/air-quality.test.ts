@@ -586,6 +586,73 @@ describe('AirQualityService — 캐시·stale·쿼터·폴백', () => {
     expect(r.items).toHaveLength(3);
   });
 
+  it('받아둔 값이 있는 새로 받기만 긴 예산을 넘긴다 — 사용자가 끝까지 기다리는 첫 받기는 보통 예산(2026-12-26)', async () => {
+    const adapter = { getSidoRealtime: vi.fn(async (_sido: string, _opts: AirKoreaApiRequestOptions) => sidoAll()) };
+    let nowMs = T0.getTime();
+    const svc = new AirQualityService({ serviceKey: 'k', adapter, now: () => new Date(nowMs), backgroundBudgetMs: 12_345 });
+    await svc.getSidoRealtime('서울');
+    expect(adapter.getSidoRealtime.mock.calls[0]![1]).not.toHaveProperty('budgetMs');
+    nowMs += 21 * 60_000; // 만료 — 받아둔 값이 있다
+    await svc.getSidoRealtime('서울');
+    expect(adapter.getSidoRealtime.mock.calls[1]![1]).toMatchObject({ budgetMs: 12_345 });
+  });
+
+  it('기동 미리 받기 — 긴 예산으로 받고, 그 사이 요청은 합류해 보통 예산까지만 기다린다(업스트림은 한 번)', async () => {
+    let release: (() => void) | undefined;
+    const adapter = {
+      getSidoRealtime: vi.fn(
+        (_sido: string, _opts: AirKoreaApiRequestOptions) =>
+          new Promise<ReturnType<typeof sidoAll>>((resolve) => {
+            release = () => resolve(sidoAll());
+          }),
+      ),
+      getStationList: vi.fn(async (_opts: AirKoreaApiRequestOptions) => stationList()),
+    };
+    const svc = new AirQualityService({ serviceKey: 'k', adapter, now: () => T0, backgroundBudgetMs: 30_000, joinWaitMs: 20 });
+    const warming = svc.warmUp();
+    // '전국'이 아직 오는 중 — 시도별은 합류해 20ms 뒤 503, 내 주변은 측정값 없이 목록만(예전 8초 예산 실패와 같은 모양).
+    await expect(svc.getSidoRealtime('서울')).rejects.toMatchObject({ statusCode: 503 });
+    const nearby = await svc.getNearbyStations(37.57, 127.0, 10_000, 5);
+    expect(nearby.items.length).toBeGreaterThan(0);
+    expect(nearby.items.every((s) => s.measure === null)).toBe(true);
+    expect(adapter.getSidoRealtime).toHaveBeenCalledTimes(1);
+    expect(adapter.getSidoRealtime.mock.calls[0]![1]).toMatchObject({ budgetMs: 30_000 });
+    expect(adapter.getStationList.mock.calls[0]![0]).toMatchObject({ budgetMs: 30_000 });
+
+    release!();
+    const results = await warming;
+    expect(results).toEqual([
+      expect.objectContaining({ key: 'sido:전국', ok: true, count: sidoAll().rows.length }),
+      expect.objectContaining({ key: 'stations', ok: true }),
+    ]);
+    // 미리 받은 값으로 답한다 — 추가 호출 없음.
+    expect((await svc.getSidoRealtime('서울')).items).toHaveLength(3);
+    expect((await svc.getNearbyStations(37.57, 127.0, 10_000, 5)).items.some((s) => s.measure !== null)).toBe(true);
+    expect(adapter.getSidoRealtime).toHaveBeenCalledTimes(1);
+    expect(adapter.getStationList).toHaveBeenCalledTimes(1);
+  });
+
+  it('기동 미리 받기 — 키가 없으면 하지 않고, 실패는 던지지 않고 결과로 돌려준다', async () => {
+    const none = { getSidoRealtime: vi.fn(), getStationList: vi.fn() };
+    expect(await new AirQualityService({ serviceKey: '', adapter: none }).warmUp()).toEqual([]);
+    expect(none.getSidoRealtime).not.toHaveBeenCalled();
+    expect(none.getStationList).not.toHaveBeenCalled();
+
+    const down = new AirQualityService({
+      serviceKey: 'k',
+      now: () => T0,
+      adapter: {
+        getSidoRealtime: vi.fn(async () => {
+          throw new AirKoreaApiError('down', { statusCode: 502, code: '05' });
+        }),
+        getStationList: vi.fn(async () => stationList()),
+      },
+    });
+    const results = await down.warmUp();
+    expect(results[0]).toMatchObject({ key: 'sido:전국', ok: false, error: 'down' });
+    expect(results[1]).toMatchObject({ key: 'stations', ok: true, count: 5 });
+  });
+
   it('업스트림 실패 시 stale 상한 내 last-known 을 stale:true 로, 쿨다운 중엔 업스트림 0콜, 상한 초과면 throw', async () => {
     const adapter = {
       getSidoRealtime: vi

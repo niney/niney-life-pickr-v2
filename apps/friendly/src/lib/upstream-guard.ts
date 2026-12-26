@@ -28,9 +28,9 @@ export const UPSTREAM_MIN_RETRY_WINDOW_MS = 2_000;
 // 없으면(재시작 직후) 예산까지 기다린다.
 export const UPSTREAM_STALE_WAIT_MS = 1_500;
 
-// task 가 waitMs 안에 끝나면 그 결과, 아니면 late() 의 값. task 는 뒤에서 끝나게 두고, 거기서 난 거부는 잡아 둔다
-// (처리되지 않은 거부로 남지 않게 — 실패 처리는 task 안에서 한다).
-export const settleWithin = <T>(task: Promise<T>, waitMs: number, late: () => T): Promise<T> => {
+// task 가 waitMs 안에 끝나면 그 결과, 아니면 late() 의 값(거부한 Promise 를 주면 그 거부). task 는 뒤에서 끝나게 두고,
+// 거기서 난 거부는 잡아 둔다(처리되지 않은 거부로 남지 않게 — 실패 처리는 task 안에서 한다).
+export const settleWithin = <T>(task: Promise<T>, waitMs: number, late: () => T | PromiseLike<T>): Promise<T> => {
   task.catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const fallback = new Promise<T>((resolve) => {
