@@ -25,6 +25,8 @@ interface Props {
   period: SeaPeriod;
   today: string;
   distM: number | null;
+  // 거리 기준 이름 — 현재 위치면 '내 위치', 저장한 내 위치면 '내 위치(종로구)'(2026-12-27).
+  distFrom?: string;
   onPick: (date: string, period: SeaPeriod) => void;
   onBack: () => void;
 }
@@ -54,7 +56,7 @@ const LevelDot = ({
   />
 );
 
-export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, distM, onPick, onBack }: Props) => {
+export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, distM, distFrom = '내 위치', onPick, onBack }: Props) => {
   const hasPeriod = seaActivityHasPeriod(activity);
   const slot = seaSlotFor(spot, activity, date, period);
   const tideQ = useSeaTide({ lat: spot.lat, lng: spot.lng }, date);
@@ -64,7 +66,11 @@ export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, dist
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">{spot.name}</h2>
-          {distM !== null && <p className="text-xs text-muted-foreground">내 위치에서 {formatSeaDistance(distM)}</p>}
+          {distM !== null && (
+            <p className="text-xs text-muted-foreground" data-testid="sea-detail-distance">
+              {distFrom}에서 {formatSeaDistance(distM)}
+            </p>
+          )}
         </div>
         <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" /> 목록

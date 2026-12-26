@@ -16,8 +16,10 @@ const SORT_OPTIONS: { value: HikingSort; label: string }[] = [
   { value: 'height', label: '높은순' },
 ];
 
-// 가까운순 기준 — me 내 위치 · seoul 서울 시청(위치를 아직 못 받음) · seoul-denied 서울 시청(위치 권한 꺼짐).
-export type HikingNearBasis = 'me' | 'seoul' | 'seoul-denied';
+// 가까운순 기준(2026-12-27) — me 현재 위치(GPS) · saved 저장한 내 위치(날씨·대기·주차와 공유 — 현재 위치를 아직 못
+// 받았거나 못 받음) · seoul 서울 시청(둘 다 없음). 위치 권한이 꺼져 있는지는 따로(locationDenied) — 기준이 무엇이든
+// 다시 시도 단추는 남긴다(전엔 거부면 단추를 숨겨 다시 물을 길이 없었다).
+export type HikingNearBasis = 'me' | 'saved' | 'seoul';
 
 interface HeaderProps {
   q: string;
@@ -26,6 +28,9 @@ interface HeaderProps {
   count: number;
   locating: boolean;
   nearBasis: HikingNearBasis;
+  // nearBasis 가 saved 일 때 보일 이름 — '내 위치(종로구)', 이름이 없으면 '저장한 내 위치'.
+  savedName: string | null;
+  locationDenied: boolean;
   onUseMyLocation: () => void;
   onChangeQ: (q: string) => void;
   onChangeGroup: (g: HikingRegionGroup | null) => void;
@@ -72,6 +77,8 @@ export const HikingListHeader = ({
   count,
   locating,
   nearBasis,
+  savedName,
+  locationDenied,
   onUseMyLocation,
   onChangeQ,
   onChangeGroup,
@@ -85,6 +92,8 @@ export const HikingListHeader = ({
   // 다시 그리기가 미완성 글자를 덮어 "ㅅ사산" 이 된다). 조합이 끝나면 한 번에 반영.
   const composingRef = useRef(false);
   const [draft, setDraft] = useState(q);
+  // 권한이 꺼진 채 '다시 시도'를 누르면 브라우저는 다시 묻지 않고 그대로 거부라, 푸는 법을 한 줄 보인다.
+  const [deniedHelp, setDeniedHelp] = useState(false);
 
   if (recommend) {
     return (
@@ -95,6 +104,11 @@ export const HikingListHeader = ({
       </div>
     );
   }
+
+  // 가까운순 거리 기준 — 현재 위치면 따로 적지 않는다(찾는 중에도). 저장한 내 위치·서울 시청이면 무엇 기준인지 적고,
+  // 권한이 꺼져 있으면 그것도 덧붙인다.
+  const showBasis = sort === 'near' && !locating && nearBasis !== 'me';
+  const basisText = `${nearBasis === 'saved' ? (savedName ?? '저장한 내 위치') : '서울 시청'} 기준${locationDenied ? '(위치 권한 꺼짐)' : ''}`;
 
   return (
     <div className="space-y-2.5 p-3">
@@ -167,14 +181,21 @@ export const HikingListHeader = ({
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 tabular-nums">{count.toLocaleString('ko-KR')}개 산</span>
-          {sort === 'near' && !locating && nearBasis !== 'me' && (
+          {showBasis && (
             <span className="flex min-w-0 items-center gap-1" data-testid="hiking-near-basis">
-              <span className="truncate">· 서울 시청 기준{nearBasis === 'seoul-denied' ? '(위치 권한 꺼짐)' : ''}</span>
-              {nearBasis === 'seoul' && (
-                <button type="button" onClick={onUseMyLocation} className="inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">
-                  <LocateFixed className="size-3" /> 내 위치로
-                </button>
-              )}
+              <span className="truncate" title={basisText}>
+                · {basisText}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (locationDenied) setDeniedHelp(true);
+                  onUseMyLocation();
+                }}
+                className="inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline"
+              >
+                <LocateFixed className="size-3" /> {locationDenied ? '다시 시도' : nearBasis === 'saved' ? '현재 위치로' : '내 위치로'}
+              </button>
             </span>
           )}
         </span>
@@ -195,6 +216,11 @@ export const HikingListHeader = ({
           </select>
         </label>
       </div>
+      {showBasis && locationDenied && deniedHelp && (
+        <p className="text-[11px] leading-relaxed text-muted-foreground" data-testid="hiking-location-help">
+          위치 권한이 꺼져 있어요 — 주소창 왼쪽 자물쇠(ⓘ) → 위치 → 허용으로 바꾸면 바로 현재 위치 기준으로 바뀌어요.
+        </p>
+      )}
     </div>
   );
 };

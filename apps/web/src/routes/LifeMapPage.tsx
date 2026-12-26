@@ -326,6 +326,19 @@ export const LifeMapPage = () => {
     },
     [setParams],
   );
+  // 내 위치를 못 받았을 때 '내 위치' 단추 안내에 두는 '저장한 내 위치로 가기'(2026-12-27) — 지역 이동 상자의 '저장한
+  // 내 위치' 줄과 같은 길(handleGo)로 옮긴다. 저장 위치가 없으면 두지 않는다.
+  const savedGo = useMemo(
+    () =>
+      saved
+        ? {
+            label: saved.label,
+            onGo: () =>
+              handleGo({ kind: 'saved', label: saved.label ?? '내 위치', sub: '날씨·대기와 공유', lat: saved.lat, lng: saved.lng, zoom: DEFAULT_ZOOM }),
+          }
+        : null,
+    [saved, handleGo],
+  );
 
   // 내 위치 — 버튼으로만(auto:false). 얻으면 그곳으로 이동.
   const userLoc = useUserLocation({ auto: false });
@@ -573,6 +586,7 @@ export const LifeMapPage = () => {
           savedLocation={savedForMap}
           locationStatus={userLoc.status}
           onLocate={userLoc.refetch}
+          savedGo={savedGo}
           loading={mapLoading}
           hint={hint}
           onSelectPoint={select}

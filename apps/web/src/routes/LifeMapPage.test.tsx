@@ -20,12 +20,15 @@ import { LifeMapPage } from './LifeMapPage';
 // onViewportSync 도 렌더마다 기록한다(마지막 것이 지금 지도) — 지도를 옮긴 상황(주변 목록 새로 받기 실패)을 테스트가 직접 올린다.
 
 type ViewportSync = (vp: { centerLat: number; centerLng: number; zoom: number; bbox: Record<string, number> }) => void;
-const mapProbe = vi.hoisted(() => ({ overlayMarkers: [] as unknown[][], viewportSyncs: [] as ViewportSync[] }));
+// flyTo — 지도 이동 인자('저장한 내 위치로 가기'가 지도를 그리로 옮기는지).
+const mapProbe = vi.hoisted(() => ({ overlayMarkers: [] as unknown[][], viewportSyncs: [] as ViewportSync[], flyTo: [] as unknown[][] }));
 
 vi.mock('~/components/restaurant/MapCanvas', () => ({
   MapCanvas: forwardRef(function MockMapCanvas(props: { overlayMarkers?: unknown[]; onViewportSync?: ViewportSync }, ref) {
     useImperativeHandle(ref, () => ({
-      flyTo: () => {},
+      flyTo: (...args: unknown[]) => {
+        mapProbe.flyTo.push(args);
+      },
       flyToZoomIn: () => {},
       fitToMarkers: () => {},
       fitToCoords: () => {},
@@ -274,6 +277,7 @@ beforeEach(() => {
   seen.density = [];
   mapProbe.overlayMarkers = [];
   mapProbe.viewportSyncs = [];
+  mapProbe.flyTo = [];
   useHandlers();
 });
 
@@ -395,6 +399,33 @@ describe('LifeMapPage', () => {
     await waitFor(() => expect(seen.nearby.length).toBeGreaterThan(0));
     expect(seen.nearby[0]!.searchParams.get('lat')).toBe('35.1796');
     expect(seen.nearby[0]!.searchParams.get('lng')).toBe('129.0756');
+  });
+
+  // 2026-12-27 — 내 위치를 못 받으면 '내 위치' 단추 안내에서 저장한 내 위치로 갈 수 있다(지역 이동과 같은 길: 지도 이동 + ll·z).
+  it('위치 거부 → 첫 클릭에 안내, "저장한 내 위치(부산 연제구)로 가기" → 지도가 그리로·주소 ll/z', async () => {
+    useAirLocationStore.setState({
+      location: { lat: 35.1796, lng: 129.0756, label: '부산 연제구', source: 'place', updatedAt: '2026-08-21T00:00:00.000Z' },
+    });
+    const original = navigator.geolocation;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: PositionCallback, err: PositionErrorCallback) => err({ code: 1 } as GeolocationPositionError) },
+    });
+    try {
+      renderPage();
+      expect(await screen.findByTestId('map-canvas')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '내 위치' }));
+      const guide = await screen.findByTestId('my-location-guide');
+      expect(guide).toHaveTextContent('위치 권한이 차단되어 있어요');
+      mapProbe.flyTo = [];
+      fireEvent.click(within(guide).getByRole('button', { name: '저장한 내 위치(부산 연제구)로 가기' }));
+      expect(mapProbe.flyTo.at(-1)?.slice(0, 3)).toEqual([35.1796, 129.0756, 15]);
+      await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent('ll=35.17960%2C129.07560'));
+      expect(screen.getByTestId('location-search')).toHaveTextContent('z=15');
+      expect(screen.queryByTestId('my-location-guide')).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: original });
+    }
   });
 
   it('저장 위치 오버레이 — 페이지가 리렌더돼도(탭 전환·응답 도착) 지도에 넘기는 오버레이 마커 배열은 같은 참조', async () => {

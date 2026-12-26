@@ -4,7 +4,7 @@ import { useMapConfigState, type UserLocationStatus } from '@repo/shared';
 import { buildAirSavedLocationMarkerDataUrl, buildMyLocationMarkerDataUrl } from '@repo/utils';
 import { MapKeyGate } from '~/components/map/MapKeyGate';
 import { MapCanvas, type MapCanvasHandle, type MapMarker, type MapViewport } from '~/components/restaurant/MapCanvas';
-import { MyLocationButton } from '~/components/restaurant/MyLocationButton';
+import { MyLocationButton, type MyLocationSavedGo } from '~/components/restaurant/MyLocationButton';
 import { parseParkingMarkerId, type ParsedParkingMarkerId } from './parkingMarkers';
 
 // 주차 지도 뷰 — MapCanvas 한 장에 지금 탭(주차장·충전소·공항)의 마커를 한 소스로 그린다(마커는 페이지가 만든다).
@@ -21,6 +21,8 @@ interface Props {
   savedLocation: { lat: number; lng: number } | null;
   locationStatus: UserLocationStatus;
   onLocate: () => void;
+  // 내 위치를 못 받았을 때 '내 위치' 단추 안내에 둘 '저장한 내 위치로 가기'(2026-12-27) — 저장 위치가 있을 때만.
+  savedGo?: MyLocationSavedGo | null;
   loading: boolean;
   hint: string | null;
   onMarkerSelect: (parsed: ParsedParkingMarkerId) => void;
@@ -29,7 +31,7 @@ interface Props {
 }
 
 export const ParkingMapView = forwardRef<MapCanvasHandle, Props>(function ParkingMapView(
-  { markers, selectedMarkerId, initialCenter, myLocation, savedLocation, locationStatus, onLocate, loading, hint, onMarkerSelect, onViewportSync, onViewportChangeEnd },
+  { markers, selectedMarkerId, initialCenter, myLocation, savedLocation, locationStatus, onLocate, savedGo = null, loading, hint, onMarkerSelect, onViewportSync, onViewportChangeEnd },
   ref,
 ) {
   const mapKey = useMapConfigState();
@@ -83,7 +85,7 @@ export const ParkingMapView = forwardRef<MapCanvasHandle, Props>(function Parkin
             </div>
           ) : null}
           <div className="absolute bottom-[calc(0.75rem+var(--map-bottom-inset,0px))] right-3 z-10">
-            <MyLocationButton status={locationStatus} onClick={onLocate} />
+            <MyLocationButton status={locationStatus} onClick={onLocate} saved={savedGo} />
           </div>
         </div>
       )}

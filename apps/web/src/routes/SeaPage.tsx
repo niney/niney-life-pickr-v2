@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Crosshair, ExternalLink, Info, Loader2, RotateCw } from 'lucide-react';
-import { useSeaForecast, useUserLocation } from '@repo/shared';
+import { useAirLocation, useSeaForecast, useUserLocation } from '@repo/shared';
 import {
   SEA_ACTIVITIES,
   SEA_ACTIVITY_HINT,
@@ -39,6 +39,10 @@ import { cn } from '~/lib/utils';
 // 들어와(첫 진입) 해수욕 응답이 전부 폐장이면 바다여행을 먼저 보이고 한 줄로 알린다. 렌더 중 파생이라 주소는 그대로
 // (탭을 누르면 지금처럼 ?a= 가 붙는다). 직접 해수욕을 골랐거나 ?a=beach 로 왔으면 해수욕 그대로 두고 운영 기간이
 // 아니라고만 알린다.
+//
+// 거리 기준(2026-12-27) — 현재 위치(GPS, 단추를 눌러야 묻는다) → 저장한 내 위치(날씨·대기·주차와 공유) → 없으면 거리 없이
+// 지수 순. 현재 위치가 아니면 무엇 기준인지 한 줄로 적고, 거부·시간 초과·못 찾음이면 그 사정과 '위치 다시 찾기' 단추를
+// 둔다(전엔 거부해도 단추 모양이 그대로라 왜 거리가 없는지 알 수 없었다).
 
 const LEVELS_DESC: SeaIndexLevel[] = [5, 4, 3, 2, 1];
 
@@ -57,6 +61,7 @@ export const SeaPage = () => {
   const activity: SeaActivity = chosen ?? (beachAllClosed ? 'seaTrip' : 'beach');
   const forecastQ = useSeaForecast(activity);
   const userLoc = useUserLocation({ auto: false });
+  const saved = useAirLocation().location;
   const today = todayKst();
 
   const dates = forecastQ.data?.dates ?? [];
@@ -85,9 +90,23 @@ export const SeaPage = () => {
   );
 
   const me = userLoc.coords;
+  const distOrigin = me ?? saved;
+  const savedName = saved ? (saved.label ? `내 위치(${saved.label})` : '저장한 내 위치') : null;
+  const locFailed = userLoc.status === 'denied' || userLoc.status === 'timeout' || userLoc.status === 'unavailable';
+  // 현재 위치가 아닐 때의 기준·사정 한 줄(현재 위치면 지도 파란 점이 기준이라 적지 않는다).
+  const distBasis = savedName ? `거리는 ${savedName} 기준이에요` : '거리 없이 지수 순으로 보여요';
+  const distNote = me
+    ? null
+    : userLoc.status === 'denied'
+      ? `위치 권한이 꺼져 있어 ${distBasis}. 주소창 왼쪽 자물쇠(ⓘ) → 위치 → 허용으로 바꾸면 바로 반영돼요.`
+      : locFailed
+        ? `현재 위치를 찾지 못해 ${distBasis}.`
+        : savedName
+          ? `${distBasis}.`
+          : null;
   const ranked = useMemo(
-    () => rankSeaSpots(forecastQ.data?.spots ?? [], activity, date, period, me),
-    [forecastQ.data, activity, date, period, me],
+    () => rankSeaSpots(forecastQ.data?.spots ?? [], activity, date, period, distOrigin),
+    [forecastQ.data, activity, date, period, distOrigin],
   );
   const selected = ranked.find((r) => r.spot.id === sel) ?? null;
   const fetchedLabel = forecastQ.data
@@ -186,7 +205,7 @@ export const SeaPage = () => {
             )}
             <Button type="button" variant="outline" size="sm" onClick={userLoc.refetch} disabled={userLoc.status === 'pending'}>
               {userLoc.status === 'pending' ? <Loader2 className="animate-spin" /> : <Crosshair />}
-              {me ? '내 위치 갱신' : '내 위치로 거리 보기'}
+              {me ? '내 위치 갱신' : locFailed ? '위치 다시 찾기' : saved ? '현재 위치로' : '내 위치로 거리 보기'}
             </Button>
             {fetchedLabel && (
               <span className="ml-auto text-xs tabular-nums text-muted-foreground">
@@ -195,6 +214,11 @@ export const SeaPage = () => {
               </span>
             )}
           </div>
+          {distNote && (
+            <p className="text-xs text-muted-foreground" data-testid="sea-distance-basis">
+              {distNote}
+            </p>
+          )}
         </header>
 
         {/* 조회 실패 — 받아 둔 값이 없을 때만 이 상자(백그라운드 재조회 실패면 받아 둔 값을 그대로 보인다). */}
@@ -233,6 +257,7 @@ export const SeaPage = () => {
                   period={period}
                   today={today}
                   distM={selected.distM}
+                  distFrom={me ? '내 위치' : (savedName ?? '내 위치')}
                   onPick={(d, p) => update({ d, p })}
                   onBack={() => update({ sel: null })}
                 />

@@ -40,6 +40,8 @@ interface Props {
   openedAt: number;
   // 출발 위치가 '내 위치'일 때 측위 상태.
   originState: HikingOriginState;
+  // 현재 위치를 못 받아(failed) 저장한 내 위치로 거리를 볼 때 그 이름('내 위치(종로구)') — 아니면 null(2026-12-27).
+  savedOrigin: string | null;
   onChange: (patch: Partial<HikingRecommendInput>) => void;
   onUseMyLocation: () => void;
   result: HikingRecommendResultType | undefined;
@@ -64,6 +66,7 @@ export const HikingRecommend = ({
   dates,
   openedAt,
   originState,
+  savedOrigin,
   onChange,
   onUseMyLocation,
   result,
@@ -85,7 +88,9 @@ export const HikingRecommend = ({
       : originState === 'pending'
         ? '내 위치를 찾는 중…'
         : originState === 'failed'
-          ? '내 위치를 찾지 못해 거리는 빼고 추천합니다 — 출발 도시를 고르세요.'
+          ? savedOrigin
+            ? `현재 위치를 받지 못해 ${savedOrigin} 기준으로 거리를 봅니다.`
+            : '내 위치를 찾지 못해 거리는 빼고 추천합니다 — 출발 도시를 고르세요.'
           : originState === 'idle'
             ? '거리를 보려면 내 위치를 허용하거나 출발 도시를 고르세요.'
             : null;

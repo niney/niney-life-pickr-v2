@@ -30,11 +30,20 @@ import { ParkingPage } from './ParkingPage';
 const seenOverlays = vi.hoisted(() => [] as unknown[]);
 type ViewportCb = (vp: { centerLat: number; centerLng: number; zoom: number; bbox: { minLng: number; minLat: number; maxLng: number; maxLat: number } }) => void;
 const seenMapCallbacks = vi.hoisted(() => [] as { onViewportSync?: ViewportCb; onViewportChangeEnd?: ViewportCb }[]);
+// 지도 이동(flyTo) 인자 — '저장한 내 위치로 가기'가 지도를 그리로 옮기는지 본다.
+const seenFlyTo = vi.hoisted(() => [] as unknown[][]);
 vi.mock('~/components/restaurant/MapCanvas', () => ({
   MapCanvas: forwardRef(function MockMapCanvas(props: { overlayMarkers?: unknown; onViewportSync?: ViewportCb; onViewportChangeEnd?: ViewportCb }, ref) {
     seenOverlays.push(props.overlayMarkers);
     seenMapCallbacks.push({ onViewportSync: props.onViewportSync, onViewportChangeEnd: props.onViewportChangeEnd });
-    useImperativeHandle(ref, () => ({ flyTo: () => {}, flyToZoomIn: () => {}, fitToMarkers: () => {}, fitToCoords: () => {} }));
+    useImperativeHandle(ref, () => ({
+      flyTo: (...args: unknown[]) => {
+        seenFlyTo.push(args);
+      },
+      flyToZoomIn: () => {},
+      fitToMarkers: () => {},
+      fitToCoords: () => {},
+    }));
     return <div data-testid="map-canvas" />;
   }),
 }));
@@ -214,6 +223,7 @@ beforeEach(() => {
     evFilters: { fastOnly: false, freeParkingOnly: false, availableOnly: false, openOnly: false },
   });
   seen.lotNearby = [];
+  seenFlyTo.length = 0;
   useHandlers();
 });
 
@@ -454,5 +464,30 @@ describe('ParkingPage', () => {
     expect(await screen.findByTestId('map-canvas')).toBeInTheDocument();
     await waitFor(() => expect(seen.lotNearby.length).toBeGreaterThan(0));
     expect(seen.lotNearby[0]!.searchParams.get('lat')).toBe('37.5');
+  });
+
+  // 2026-12-27 — 내 위치를 못 받으면 '내 위치' 단추 안내에서 저장한 내 위치로 갈 수 있다(지역 이동과 같은 길: 지도 이동 + ll·z).
+  it('위치 거부 → 첫 클릭에 안내, "저장한 내 위치(부산)로 가기" → 지도가 그리로·주소 ll/z', async () => {
+    useAirLocationStore.getState().setLocation({ lat: 35.1796, lng: 129.0756, label: '부산', source: 'place' });
+    const original = navigator.geolocation;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: PositionCallback, err: PositionErrorCallback) => err({ code: 1 } as GeolocationPositionError) },
+    });
+    try {
+      renderPage();
+      expect(await screen.findByTestId('map-canvas')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '내 위치' }));
+      const guide = await screen.findByTestId('my-location-guide');
+      expect(guide).toHaveTextContent('위치 권한이 차단되어 있어요');
+      seenFlyTo.length = 0;
+      fireEvent.click(within(guide).getByRole('button', { name: '저장한 내 위치(부산)로 가기' }));
+      expect(seenFlyTo.at(-1)?.slice(0, 3)).toEqual([35.1796, 129.0756, 15]);
+      await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent('ll=35.17960%2C129.07560'));
+      expect(screen.getByTestId('location-search')).toHaveTextContent('z=15');
+      expect(screen.queryByTestId('my-location-guide')).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: original });
+    }
   });
 });

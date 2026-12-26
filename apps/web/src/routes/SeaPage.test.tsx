@@ -1,10 +1,11 @@
 import { forwardRef, useImperativeHandle } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type { SeaForecastResultType, SeaSlotType, SeaSpotType, SeaTideResultType } from '@repo/api-contract';
+import { useAirLocationStore, useAuthStore } from '@repo/shared';
 import { todayKst } from '@repo/utils';
 import { server } from '~/test/msw';
 import { isSeaAllClosed, rankSeaSpots, seaSlotFor, seaSlotSummary, seaSlotText } from '~/components/sea/seaFormat';
@@ -145,6 +146,9 @@ const tide: SeaTideResultType = {
 let requested: string[] = [];
 beforeEach(() => {
   requested = [];
+  // 저장한 내 위치는 게스트 store(로그인 아님 — 서버 조회 없음). 테스트마다 비운다.
+  useAuthStore.setState({ token: null, user: null, isGuest: false });
+  useAirLocationStore.setState({ location: null });
   server.use(
     http.get('/api/v1/settings/map/public', () => HttpResponse.json({ provider: 'vworld', apiKey: 'test-key' })),
     http.get('/api/v1/sea/forecast', ({ request }) => {
@@ -325,6 +329,84 @@ describe('SeaPage', () => {
     expect(await screen.findByTestId('sea-error')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '해수욕' })).toHaveAttribute('aria-selected', 'true');
     expect(requested).toEqual(['beach']);
+  });
+
+  // ── 거리 기준(2026-12-27) — 현재 위치 → 저장한 내 위치 → 없으면 거리 없이 지수 순, 무엇 기준인지·못 받은 사정을 적는다.
+  // 같은 지수(좋음) 두 곳 — 이름순이면 가덕도가 앞, 강릉에서 가까운 순이면 낙산이 앞.
+  describe('거리 기준', () => {
+    const tie = (name: string, lat: number, lng: number): SeaSpotType => ({
+      id: name,
+      name,
+      lat,
+      lng,
+      slots: both(TODAY, { level: 4, label: '좋음' }, { level: 4, label: '좋음' }),
+      rip: null,
+    });
+    const tieTrip: SeaForecastResultType = { ...seaTrip, dates: [TODAY], spots: [tie('가덕도', 35.05, 128.83), tie('낙산', 38.12, 128.63)] };
+    const saveGangneung = () => useAirLocationStore.getState().setLocation({ lat: 37.75, lng: 128.9, label: '강릉', source: 'place' });
+    const originalGeo = navigator.geolocation;
+    const denyLocation = () =>
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: { getCurrentPosition: (_ok: PositionCallback, err: PositionErrorCallback) => err({ code: 1 } as GeolocationPositionError) },
+      });
+    afterEach(() => {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: originalGeo });
+    });
+
+    it('저장한 내 위치가 있으면 묻기 전에도 그 기준 거리 — "거리는 내 위치(강릉) 기준", 같은 지수면 가까운 곳 먼저, 상세도 "내 위치(강릉)에서"', async () => {
+      serveForecast({ seaTrip: tieTrip });
+      saveGangneung();
+      renderPage('/sea?a=seaTrip&p=am');
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      expect(rows()[0]).toContain('낙산');
+      expect(rows()[0]).toMatch(/\d+km/);
+      expect(screen.getByTestId('sea-distance-basis')).toHaveTextContent('거리는 내 위치(강릉) 기준이에요.');
+      expect(screen.getByRole('button', { name: '현재 위치로' })).toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId('sea-list')).getByText('낙산'));
+      expect(await screen.findByTestId('sea-detail-distance')).toHaveTextContent(/^내 위치\(강릉\)에서 \d+km$/);
+    });
+
+    it('거부 → 저장한 내 위치 기준 그대로 + 권한이 꺼진 사정·푸는 법, 단추는 "위치 다시 찾기"', async () => {
+      serveForecast({ seaTrip: tieTrip });
+      saveGangneung();
+      denyLocation();
+      renderPage('/sea?a=seaTrip&p=am');
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      fireEvent.click(screen.getByRole('button', { name: '현재 위치로' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('sea-distance-basis')).toHaveTextContent('위치 권한이 꺼져 있어 거리는 내 위치(강릉) 기준이에요.'),
+      );
+      expect(screen.getByTestId('sea-distance-basis')).toHaveTextContent('주소창 왼쪽 자물쇠(ⓘ) → 위치 → 허용');
+      expect(screen.getByRole('button', { name: '위치 다시 찾기' })).toBeInTheDocument();
+      expect(rows()[0]).toContain('낙산');
+    });
+
+    it('저장 위치 없음 — 묻기 전엔 기준 줄 없이 지금처럼, 거부하면 "거리 없이 지수 순"이라고 밝히고 위치 다시 찾기', async () => {
+      serveForecast({ seaTrip: tieTrip });
+      denyLocation();
+      renderPage('/sea?a=seaTrip&p=am');
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      expect(screen.queryByTestId('sea-distance-basis')).toBeNull();
+      expect(rows()[0]).toContain('가덕도');
+      fireEvent.click(screen.getByRole('button', { name: '내 위치로 거리 보기' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('sea-distance-basis')).toHaveTextContent('위치 권한이 꺼져 있어 거리 없이 지수 순으로 보여요.'),
+      );
+      expect(screen.getByRole('button', { name: '위치 다시 찾기' })).toBeInTheDocument();
+      expect(rows()[0]).toContain('가덕도');
+      expect(rows()[0]).not.toMatch(/\d+km/);
+    });
+
+    it('못 찾음(거부 아님, jsdom 은 위치 미지원) — "현재 위치를 찾지 못해 …"', async () => {
+      serveForecast({ seaTrip: tieTrip });
+      saveGangneung();
+      renderPage('/sea?a=seaTrip&p=am');
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      fireEvent.click(screen.getByRole('button', { name: '현재 위치로' }));
+      await waitFor(() => expect(screen.getByTestId('sea-distance-basis')).toHaveTextContent('현재 위치를 찾지 못해 거리는 내 위치(강릉) 기준이에요.'));
+      expect(screen.getByTestId('sea-distance-basis')).not.toHaveTextContent('자물쇠');
+    });
   });
 });
 

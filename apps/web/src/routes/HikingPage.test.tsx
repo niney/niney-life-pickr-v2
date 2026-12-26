@@ -14,6 +14,7 @@ import type {
   HikingMountainSummaryType,
   HikingMountainsResultType,
 } from '@repo/api-contract';
+import { useAirLocationStore, useAuthStore } from '@repo/shared';
 import { encodePolyline, kmaTodayIsoDate } from '@repo/utils';
 import { server } from '~/test/msw';
 import { usePanelPrefsStore } from '~/stores/panelPrefsStore';
@@ -320,6 +321,9 @@ let recommendQs: URLSearchParams[] = [];
 beforeEach(() => {
   requested = [];
   recommendQs = [];
+  // 저장한 내 위치는 게스트 store(로그인 아님 — 서버 조회 없음). 테스트마다 비운다.
+  useAuthStore.setState({ token: null, user: null, isGuest: false });
+  useAirLocationStore.setState({ location: null });
   server.use(
     http.get('/api/v1/hiking/courses/:id/conditions', () => HttpResponse.json(conditionsFor())),
     http.get('/api/v1/hiking/courses/:id/around', () => HttpResponse.json(AROUND)),
@@ -637,6 +641,84 @@ describe('HikingPage (모바일 시트)', () => {
     fireEvent.click(within(detail).getByRole('button', { name: /산 목록/ }));
     await waitFor(() => expect(screen.queryByTestId('hiking-detail-sheet')).toBeNull());
     expect(within(subbar).getByRole('searchbox', { name: '산 검색' })).toBeInTheDocument();
+  });
+});
+
+// ── 현재 위치를 못 쓸 때의 거리 기준(2026-12-27) — 저장한 내 위치 → 서울 시청, 무엇 기준인지 적고 거부여도 다시 시도 단추 ──
+// jsdom 은 geolocation 이 없어 그대로 두면 '못 찾음'. 거부는 getCurrentPosition 이 code 1 로 실패하게 바꿔 흉내 낸다.
+describe('HikingPage (현재 위치를 못 쓸 때)', () => {
+  const originalGeo = navigator.geolocation;
+  let geoCalls = 0;
+  const denyLocation = () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (_ok: PositionCallback, err: PositionErrorCallback) => {
+          geoCalls++;
+          err({ code: 1 } as GeolocationPositionError);
+        },
+      },
+    });
+  };
+  // 제주시 — 한라산이 가장 가깝다(서울 시청 기준이면 인왕산).
+  const saveJeju = () => useAirLocationStore.getState().setLocation({ lat: 33.5, lng: 126.52, label: '제주시', source: 'place' });
+  beforeEach(() => {
+    geoCalls = 0;
+  });
+  afterEach(() => {
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: originalGeo });
+  });
+
+  it('거부 + 저장한 내 위치 → 그 기준 가까운순, "내 위치(제주시) 기준(위치 권한 꺼짐)", 다시 시도 단추(누르면 다시 묻고 푸는 법)', async () => {
+    denyLocation();
+    saveJeju();
+    renderPage();
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    const basis = await screen.findByTestId('hiking-near-basis');
+    await waitFor(() => expect(basis).toHaveTextContent('내 위치(제주시) 기준(위치 권한 꺼짐)'));
+    // 제주시에서 한라산까지 약 16km(서울 시청 기준이면 수백 km).
+    expect(rows()[0]).toContain('한라산');
+    expect(rows()[0]).toContain('16km');
+    expect(screen.queryByTestId('hiking-location-help')).toBeNull();
+    const asked = geoCalls;
+    fireEvent.click(within(basis).getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByTestId('hiking-location-help')).toHaveTextContent('주소창 왼쪽 자물쇠(ⓘ) → 위치 → 허용');
+    expect(geoCalls).toBe(asked + 1);
+    expect(screen.getByTestId('hiking-near-basis')).toHaveTextContent('내 위치(제주시) 기준(위치 권한 꺼짐)');
+  });
+
+  it('거부 + 저장 위치 없음 → 서울 시청 기준(위치 권한 꺼짐)이되 다시 시도 단추는 남는다', async () => {
+    denyLocation();
+    renderPage();
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    const basis = await screen.findByTestId('hiking-near-basis');
+    await waitFor(() => expect(basis).toHaveTextContent('서울 시청 기준(위치 권한 꺼짐)'));
+    expect(rows()[0]).toContain('인왕산');
+    expect(within(basis).getByRole('button', { name: '다시 시도' })).toBeInTheDocument();
+  });
+
+  it('못 찾음(거부 아님) + 저장한 내 위치 → "내 위치(제주시) 기준" + 현재 위치로 단추', async () => {
+    saveJeju();
+    renderPage();
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    const basis = await screen.findByTestId('hiking-near-basis');
+    expect(basis).toHaveTextContent('내 위치(제주시) 기준');
+    expect(basis).not.toHaveTextContent('위치 권한 꺼짐');
+    expect(rows()[0]).toContain('한라산');
+    expect(within(basis).getByRole('button', { name: '현재 위치로' })).toBeInTheDocument();
+  });
+
+  it('추천 — 출발이 내 위치인데 현재 위치를 못 받으면 저장한 내 위치로 거리를 보고 그렇게 적는다', async () => {
+    saveJeju();
+    renderPage('/hiking?rec=1');
+    await screen.findByTestId('hiking-recommend-list');
+    await waitFor(() => expect(recommendQs.at(-1)!.get('lat')).toBe('33.5000'));
+    expect(recommendQs.at(-1)!.get('lng')).toBe('126.5200');
+    // 묻기 직전(idle)엔 기다려 거리 없는 추천을 먼저 받지 않는다.
+    expect(recommendQs.every((qs) => qs.get('lat') === '33.5000')).toBe(true);
+    expect(screen.getByTestId('hiking-recommend')).toHaveTextContent('현재 위치를 받지 못해 내 위치(제주시) 기준으로 거리를 봅니다.');
+    // 다시 묻는 '내 위치' 단추는 그대로.
+    expect(within(screen.getByTestId('hiking-recommend')).getByRole('button', { name: '내 위치' })).toBeInTheDocument();
   });
 });
 

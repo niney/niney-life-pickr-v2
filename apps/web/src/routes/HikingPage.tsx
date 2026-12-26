@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
-import { ApiError, useHikingCourse, useHikingMountain, useHikingMountains, useHikingRecommend, useUserLocation } from '@repo/shared';
+import { ApiError, useAirLocation, useHikingCourse, useHikingMountain, useHikingMountains, useHikingRecommend, useUserLocation } from '@repo/shared';
 import {
   hikingOriginCity,
   isHikingDuration,
@@ -36,8 +36,8 @@ import { useIsDesktopXl } from '~/lib/useMediaQuery';
 import { cn } from '~/lib/utils';
 import { usePanelSide } from '~/stores/panelPrefsStore';
 
-// 등산 — 100대 명산 + 전국 주요 봉우리 코스(한국등산트레킹지원센터 GPX + 산림청). 산 목록(검색·권역·정렬 — 기본 가까운순, 내 위치가
-// 안 되면 서울 시청 기준) → 산 상세(사진·선정 이유·코스 카드·이어진 봉우리) → 코스 상세(예상 시간·난이도·산행 조건·가는 법·고도 그래프·노면·지점). 상태는 URL(?m 산 · c 코스 · q 검색 · r 권역 ·
+// 등산 — 100대 명산 + 전국 주요 봉우리 코스(한국등산트레킹지원센터 GPX + 산림청). 산 목록(검색·권역·정렬 — 기본 가까운순, 현재 위치가
+// 안 되면 저장한 내 위치, 그것도 없으면 서울 시청 기준) → 산 상세(사진·선정 이유·코스 카드·이어진 봉우리) → 코스 상세(예상 시간·난이도·산행 조건·가는 법·고도 그래프·노면·지점). 상태는 URL(?m 산 · c 코스 · q 검색 · r 권역 ·
 // s 정렬 · rec 추천 모드와 그 입력 rd 날짜·rt 출발·rh 산행 시간·rl 난이도·rm 이동 수단·ro 출발 위치) — 공유·뒤로가기. 고도 그래프에서 가리킨 자리·고른 지점은 화면 상태(공유 대상 아님). docs/PLAN-hiking.md
 //
 // 레이아웃은 맛집(RestaurantsV2Page)과 같은 틀 — useIsDesktopXl(JS)로 한 벌만 그린다.
@@ -62,10 +62,13 @@ export const HikingPage = () => {
   const mountainsQ = useHikingMountains();
   const mountainQ = useHikingMountain(mountainId);
   const courseQ = useHikingCourse(courseId);
-  // 목록 기본이 가까운순이라 들어오면 위치를 묻는다(5차). 답을 기다리거나 못 받으면 서울 시청 기준.
+  // 목록 기본이 가까운순이라 들어오면 위치를 묻는다(5차). 답을 기다리거나 못 받으면(거부·시간 초과·못 찾음) 저장한 내
+  // 위치(날씨·대기·주차와 공유), 그것도 없으면 서울 시청 기준(2026-12-27 — 전엔 저장 위치가 있어도 서울 시청이었다).
   const userLoc = useUserLocation();
   const me = userLoc.coords;
-  const listOrigin = me ?? SEOUL_CITY_HALL;
+  const saved = useAirLocation().location;
+  const savedName = saved ? (saved.label ? `내 위치(${saved.label})` : '저장한 내 위치') : null;
+  const listOrigin = me ?? saved ?? SEOUL_CITY_HALL;
 
   // 목록/상세 시트 스냅 조율(상세가 열리면 목록 peek·상세 half, 닫히면 복원) — 맛집·주차와 같은 공용 훅.
   const sheets = useMapSheets(mountainId !== null);
@@ -144,10 +147,13 @@ export const HikingPage = () => {
   const originState: HikingOriginState =
     userLoc.status === 'granted' && me ? 'ok' : userLoc.status === 'pending' ? 'pending' : userLoc.status === 'idle' ? 'idle' : 'failed';
   const city = recInput.origin === 'me' ? null : hikingOriginCity(recInput.origin);
-  const origin = city ?? (originState === 'ok' ? me : null);
-  // 내 위치를 찾는 동안은 기다린다(찾자마자 거리 넣은 추천으로 다시 받지 않게).
+  // 출발이 '내 위치'인데 현재 위치를 못 받으면(거부·시간 초과·못 찾음) 저장한 내 위치로 거리를 본다(2026-12-27).
+  const recSaved = recInput.origin === 'me' && originState === 'failed' ? saved : null;
+  const origin = city ?? (originState === 'ok' ? me : recSaved);
+  // 내 위치를 찾는 동안은 기다린다(찾자마자 거리 넣은 추천으로 다시 받지 않게). 들어오자마자 묻기 직전(idle)도 — 못 받으면
+  // 저장한 내 위치로 거리가 바뀌어 한 번 더 받게 된다(2026-12-27).
   const recParams =
-    recommendOn && !(recInput.origin === 'me' && originState === 'pending')
+    recommendOn && !(recInput.origin === 'me' && (originState === 'pending' || originState === 'idle'))
       ? {
           ...(origin ? { lat: origin.lat, lng: origin.lng } : {}),
           date: dates[recInput.day]!,
@@ -180,8 +186,10 @@ export const HikingPage = () => {
 
   const count = ranked.length;
   const locating = sort === 'near' && userLoc.status === 'pending';
-  // 가까운순 기준 — 내 위치를 받았으면 me, 아니면 서울 시청(거부면 다시 물을 수 없다는 것도 알린다).
-  const nearBasis: HikingNearBasis = me ? 'me' : userLoc.status === 'denied' ? 'seoul-denied' : 'seoul';
+  // 가까운순 기준 — 현재 위치를 받았으면 me, 아니면 저장한 내 위치, 그것도 없으면 서울 시청. 거부면 기준 옆에 알리고
+  // 다시 시도 단추는 남긴다.
+  const nearBasis: HikingNearBasis = me ? 'me' : saved ? 'saved' : 'seoul';
+  const locationDenied = userLoc.status === 'denied';
   const headerProps = {
     q,
     group,
@@ -189,6 +197,8 @@ export const HikingPage = () => {
     count,
     locating,
     nearBasis,
+    savedName,
+    locationDenied,
     onUseMyLocation: refetchLocation,
     onChangeQ: changeQ,
     onChangeGroup: changeGroup,
@@ -210,6 +220,8 @@ export const HikingPage = () => {
           count={count}
           locating={locating}
           nearBasis={nearBasis}
+          savedName={savedName}
+          locationDenied={locationDenied}
           onUseMyLocation={refetchLocation}
           onChangeQ={changeQ}
           onChangeGroup={changeGroup}
@@ -218,7 +230,23 @@ export const HikingPage = () => {
           onToggleRecommend={toggleRecommend}
         />
       ) : null,
-    [showSubBar, q, group, sort, count, locating, nearBasis, refetchLocation, changeQ, changeGroup, changeSort, recommendOn, toggleRecommend],
+    [
+      showSubBar,
+      q,
+      group,
+      sort,
+      count,
+      locating,
+      nearBasis,
+      savedName,
+      locationDenied,
+      refetchLocation,
+      changeQ,
+      changeGroup,
+      changeSort,
+      recommendOn,
+      toggleRecommend,
+    ],
   );
   // paint 전에 상단바에 등록 — 첫 프레임부터 통합 헤더 높이로 시트가 자리 잡게(맛집과 같음).
   useLayoutEffect(() => {
@@ -236,6 +264,7 @@ export const HikingPage = () => {
       dates={dates}
       openedAt={openedAt}
       originState={originState}
+      savedOrigin={recSaved ? savedName : null}
       onChange={changeRecommend}
       onUseMyLocation={refetchLocation}
       result={recommendQ.data}
