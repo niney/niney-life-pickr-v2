@@ -49,6 +49,27 @@ describe('embedBridge', () => {
     expect(parseLpEmbedMessage('"str"')).toBeNull();
   });
 
+  it('건강식단 이야기의 메시지 — 화면 준비·닫기·로그인·통계·기록', () => {
+    const parse = (msg: unknown) => parseLpEmbedMessage(JSON.stringify(msg));
+    for (const type of ['ready', 'close', 'login', 'meal-stats']) expect(parse({ type, extra: 1 })).toEqual({ type });
+    // 바탕색은 #rrggbb 만 — RN 이 못 읽는 색(oklch 등)이나 엉뚱한 글자는 버리고 준비됐다는 것만 받는다.
+    expect(parse({ type: 'ready', color: '#0b2C47' })).toEqual({ type: 'ready', color: '#0b2C47' });
+    expect(parse({ type: 'ready', color: 'oklch(1 0 0)' })).toEqual({ type: 'ready' });
+    expect(parse({ type: 'meal-record' })).toEqual({ type: 'meal-record' });
+    const food = { foodId: 'food-1', name: '비빔국수', dishType: 'noodle' };
+    expect(parse({ type: 'meal-record', story: { slug: 'noodles', food } })).toEqual({
+      type: 'meal-record',
+      story: { slug: 'noodles', food },
+    });
+    expect(parse({ type: 'meal-record', story: { slug: 'noodles', swap: '0201', food } })).toEqual({
+      type: 'meal-record',
+      story: { slug: 'noodles', swap: '0201', food },
+    });
+    // 음식이 깨져 오면 빈 기록으로 열지 않고 버린다.
+    expect(parse({ type: 'meal-record', story: { slug: 'noodles', food: { name: '비빔국수' } } })).toBeNull();
+    expect(parse({ type: 'meal-record', story: null })).toBeNull();
+  });
+
   it('앱 밖에서는 post 가 false, 브리지가 있으면 문자열로 전달', () => {
     expect(isLpEmbedded()).toBe(false);
     expect(postLpEmbedMessage({ type: 'open', url: 'https://x' })).toBe(false);

@@ -79,6 +79,7 @@ export * from './meal/nutrientFlow.js';
 export * from './meal/groupBars.js';
 export * from './meal/nutritionGroups.js';
 export * from './meal/storyMatch.js';
+export * from './meal/storyTopic.js';
 export * from './meal/today.js';
 export * from './hooks/useAuth.js';
 export * from './hooks/usePicks.js';

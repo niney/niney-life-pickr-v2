@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { MealStatsNutrientKeyType, MealStoryEquivalentType, MealStoryFigureType } from '@repo/api-contract';
+import { postLpEmbedMessage } from '@repo/shared';
 import { cn } from '~/lib/utils';
 import { MealNutrientChip } from '../meal/MealNutrientLine';
 import { ownStandardText } from './motion/layout';
@@ -96,7 +97,10 @@ const MyFigure = ({
     const next = encodeURIComponent(`${location.pathname}${location.search}`);
     return (
       <p className="mss-my-hint">
-        로그인하면 내 식단 기록으로 최근 2주 평균도 보여요. <Link to={`/login?next=${next}`}>로그인</Link>
+        로그인하면 내 식단 기록으로 최근 2주 평균도 보여요. {/* 앱 WebView 안이면 앱의 로그인 화면으로 */}
+        <Link to={`/login?next=${next}`} onClick={(e) => postLpEmbedMessage({ type: 'login' }) && e.preventDefault()}>
+          로그인
+        </Link>
       </p>
     );
   }

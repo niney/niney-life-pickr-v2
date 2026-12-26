@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { useAuthStore } from '@repo/shared';
 import { cn } from '~/lib/utils';
-import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
+import { MEAL_STORY_PATH } from '../meal/mealPaths';
 import { AmountText, EquivalentText, FigureValue, PlainAmount } from './MealStoryFigure';
 import { boardSays, boardScaleText, diveSays, diveSwapText, fractionText, journeySays, spreadTopText } from './motion/layout';
-import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
+import { LogMealButton, RecordRecipeButton, ShareStoryButton, StoryStatsLink } from './mealStoryActions';
 import { SWAP_KEYS, SWAP_LABEL, baseKey, keyWith, swapDiff, swapDiffText, swapTone, swapValueText } from './motion/fridge/fridgeLayout';
 
 // 장면 틀 14종 — 표지 · 큰 숫자 · 막대 비교 · 줄 세우기 · 따라가기 · 한 상 · 칸 채우기 · 깊이 내려가기 · 바꿔 보기 · 목록 · 재료 · 만드는 법 · 영양정보 · 마무리. 글·숫자는 서버가 준 그대로
@@ -655,9 +655,7 @@ const Outro = ({ scene, story }: { scene: Scene<'outro'>; story: MealStoryType }
           </Link>
         ) : null}
         {scene.actions.includes('stats') && token ? (
-          <Link to={MEAL_PATH.stats} className="mss-btn">
-            통계에서 보기
-          </Link>
+          <StoryStatsLink />
         ) : null}
         {scene.actions.includes('share') ? <ShareStoryButton story={story} /> : null}
       </div>

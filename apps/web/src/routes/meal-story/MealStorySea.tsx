@@ -1,11 +1,10 @@
 import { useCallback, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
-import { Link } from 'react-router-dom';
 import { AlignLeft, ArrowLeft, ArrowUp, ChevronDown, X } from 'lucide-react';
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { cn } from '~/lib/utils';
 import { useMediaQuery } from '~/lib/useMediaQuery';
-import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
-import { LogMealButton, ShareStoryButton } from './mealStoryActions';
+import { MEAL_STORY_PATH } from '../meal/mealPaths';
+import { LogMealButton, ShareStoryButton, StoryStatsLink } from './mealStoryActions';
 import { toMotionMine, useStoryEaten, useStoryMyStats } from './mealStoryMine';
 import { focusOnMount, useLeaveStory, useStoryParams } from './mealStoryNav';
 import './mealStorySea.css';
@@ -348,9 +347,7 @@ const Sea = ({ story, dive, index }: { story: MealStoryType; dive: DiveScene; in
                 <div className="msd-actions">
                   {outro.actions.includes('log') ? <LogMealButton returnTo={`${MEAL_STORY_PATH.story(story.slug)}?s=${story.scenes.length}`} /> : null}
                   {outro.actions.includes('stats') && token ? (
-                    <Link to={MEAL_PATH.stats} className="mss-btn" onClick={() => update({ index: story.scenes.length - 1 })}>
-                      통계에서 보기
-                    </Link>
+                    <StoryStatsLink onLeave={() => update({ index: story.scenes.length - 1 })} />
                   ) : null}
                   {outro.actions.includes('share') ? <ShareStoryButton story={story} /> : null}
                 </div>

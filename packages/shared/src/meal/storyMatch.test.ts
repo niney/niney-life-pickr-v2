@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { MealNutrientResultType, MealNutritionAnalysisType, MealStoryListItemType } from '@repo/api-contract';
-import { findStoryFor, focusStory, matchMealStories, mealStatsStoryStatus, storyForFood, storyLeadFor } from './storyMatch.js';
+import {
+  findStoryFor,
+  focusStory,
+  matchMealStories,
+  mealStatsStoryStatus,
+  mealStoryFlag,
+  orderMealStories,
+  storyForFood,
+  storyLeadFor,
+} from './storyMatch.js';
 import { dietAxis, statsResult, statsRow } from './stats.fixture.js';
 
 // 건강식단 이야기를 내 판정에 잇는 규칙(웹·앱 공통).
@@ -84,5 +93,19 @@ describe('matchMealStories', () => {
     expect(mealStatsStoryStatus(diet, sodium)).toBe('high');
     expect(mealStatsStoryStatus(diet, calcium)).toBe('low');
     expect(mealStatsStoryStatus({ ...diet, status: 'insufficient' }, calcium)).toBeNull();
+  });
+});
+
+describe('건강식단 목록', () => {
+  it('내 판정과 방향이 맞는 이야기에 표시를 달아 앞에 둔다 — 나머지는 서버가 준 차례 그대로', () => {
+    const mine = analysis([nutrient('calcium', '칼슘', { status: 'low' }), nutrient('sodium', '나트륨', { status: 'ok' })]);
+    expect(items.map((s) => mealStoryFlag(s, mine))).toEqual([null, null, '내 기록 · 칼슘 부족', null]);
+    expect(orderMealStories(items, mine).map((s) => s.slug)).toEqual(['milk', 'soup', 'sea', 'beans']);
+  });
+
+  it('기록이 모자라거나 아직 못 받았으면 표시 없이 그대로', () => {
+    const short = analysis([nutrient('calcium', '칼슘', { status: 'low' })], 'insufficient');
+    expect(items.map((s) => mealStoryFlag(s, short))).toEqual([null, null, null, null]);
+    expect(orderMealStories(items, undefined)).toEqual(items);
   });
 });

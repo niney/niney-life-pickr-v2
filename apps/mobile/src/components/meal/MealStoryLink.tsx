@@ -1,4 +1,4 @@
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type {
   MealNutritionAnalysisType,
@@ -13,36 +13,29 @@ import {
   useMealStories,
   useTheme,
 } from '@repo/shared';
-import { webUrl } from '~/lib/api-setup';
-import { hapticSelection } from '~/lib/haptics';
+import { useOpenMealStory } from '~/lib/mealStoryRoute';
 import { mealFont, mealRadius } from './mealTokens';
 
-// 건강식단 이야기로 가는 길 — 앱에는 재생기가 없어 웹의 이야기 화면을 브라우저로 연다(로그인 없이 보는 화면이다).
+// 건강식단 이야기로 가는 길 — 이야기 한 편은 앱 안 WebView 화면, '모두 보기'는 앱의 목록 화면으로 간다(lib/mealStoryRoute).
 // 어떤 이야기를 어떤 말로 잇는지는 웹과 같은 규칙(@repo/shared meal/storyMatch.ts · useMealHomeStory).
-
-const storiesUrl = `${webUrl.replace(/\/$/, '')}/meal/stories`;
-const openStories = (slug?: string): void => {
-  hapticSelection();
-  Linking.openURL(slug ? `${storiesUrl}/${slug}` : storiesUrl).catch(() => {});
-};
 
 const draftMark = (story: MealStoryListItemType): string => (story.status === 'draft' ? ' (초안)' : '');
 
 /** 이야기 하나로 가는 한 줄 — '줄이는 법 보기 — 국물은 남겨요'. */
 export const MealStoryTextLink = ({ story, lead }: { story: MealStoryListItemType; lead: string }) => {
   const theme = useTheme();
+  const openStory = useOpenMealStory();
   const label = `${lead}${draftMark(story)}`;
   return (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={label}
-      accessibilityHint="브라우저에서 이야기를 엽니다"
-      onPress={() => openStories(story.slug)}
+      onPress={() => openStory(story.slug)}
       hitSlop={8}
       style={({ pressed }) => [styles.textLink, { opacity: pressed ? 0.6 : 1 }]}
     >
       <Text style={[styles.textLinkText, { color: theme.colors.primary }]}>{label}</Text>
-      <MaterialCommunityIcons name="open-in-new" size={13} color={theme.colors.primary} />
+      <MaterialCommunityIcons name="chevron-right" size={16} color={theme.colors.primary} />
     </Pressable>
   );
 };
@@ -73,6 +66,7 @@ export const MealHomeStoryCard = ({
   today: string;
 }) => {
   const theme = useTheme();
+  const openStory = useOpenMealStory();
   const home = useMealHomeStory({ analysis, diet, today });
   if (!home) return null;
   const { story, tail, more, change } = home;
@@ -82,8 +76,7 @@ export const MealHomeStoryCard = ({
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={[`건강식단${tail}`, story.title, change].filter(Boolean).join(', ')}
-        accessibilityHint="브라우저에서 이야기를 엽니다"
-        onPress={() => openStories(story.slug)}
+        onPress={() => openStory(story.slug)}
         style={({ pressed }) => [styles.cardMain, { opacity: pressed ? 0.6 : 1 }]}
       >
         <MaterialCommunityIcons name="book-open-variant" size={18} color={theme.colors.primary} />
@@ -101,8 +94,7 @@ export const MealHomeStoryCard = ({
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={`건강식단 이야기 ${all}`}
-        accessibilityHint="브라우저에서 이야기 목록을 엽니다"
-        onPress={() => openStories()}
+        onPress={() => openStory()}
         hitSlop={8}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
@@ -113,7 +105,7 @@ export const MealHomeStoryCard = ({
 };
 
 const styles = StyleSheet.create({
-  textLink: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 2 },
+  textLink: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 2 },
   textLinkText: { flexShrink: 1, fontSize: mealFont.footnote, lineHeight: 18, fontWeight: '600' },
   card: {
     flexDirection: 'row',

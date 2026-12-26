@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
   hikingMountainsQuery,
+  isLpEmbedded,
   mapPublicConfigQuery,
   mealStoryQuery,
   restaurantPublicInsightsQuery,
@@ -78,8 +79,8 @@ export const preloadEntryRoute = (
       void qc.prefetchQuery(mapPublicConfigQuery());
       return;
     case 'story': {
-      // 로그인했으면 식단 셸(MealApp) 안에, 아니면 셸 없이(MealStoryApp) 뜬다(MealEntry). 셸 안에서도 이야기 화면은 MealStoryApp 조각.
-      if (signedIn) void import('~/routes/meal/MealApp').catch(quiet);
+      // 로그인했으면 식단 셸(MealApp) 안에, 아니거나 앱 WebView 안이면 셸 없이(MealStoryApp) 뜬다(MealEntry). 셸 안에서도 이야기 화면은 MealStoryApp 조각.
+      if (signedIn && !isLpEmbedded()) void import('~/routes/meal/MealApp').catch(quiet);
       void import('~/routes/meal-story/MealStoryApp').catch(quiet);
       // 부팅 직후에는 내 정보(역할)를 받기 전이라 화면(useMealStory)도 'public' 키로 시작한다 — 관리자면 받은 뒤 다시 받는다.
       const story = qc.fetchQuery(mealStoryQuery(route.slug, 'public'));

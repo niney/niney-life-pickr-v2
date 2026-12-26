@@ -3,7 +3,7 @@ import { preload } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Loader2, Refrigerator, Waves } from 'lucide-react';
 import type { MealStoryType } from '@repo/api-contract';
-import { useMealStories, useMealStory } from '@repo/shared';
+import { isLpEmbedded, useMealStories, useMealStory } from '@repo/shared';
 import { useMediaQuery } from '~/lib/useMediaQuery';
 import { MEAL_STORY_PATH } from '../meal/mealPaths';
 import { MealStoryAside } from './MealStoryAside';
@@ -186,6 +186,25 @@ const StatusCard = ({ children }: { children: ReactNode }) => (
 
 const Spinner = () => <Loader2 className="size-5 animate-spin" aria-label="불러오는 중" />;
 
+/** 없는 이야기 — 웹은 목록으로, 앱 WebView 안에서는 이 화면을 닫는다(목록은 앱 화면이다). */
+const MissingStory = () => {
+  const { leave } = useLeaveStory();
+  return (
+    <div className="space-y-3">
+      <p className="font-bold">이야기를 찾지 못했어요.</p>
+      {isLpEmbedded() ? (
+        <button type="button" onClick={leave} className="underline underline-offset-4">
+          뒤로
+        </button>
+      ) : (
+        <Link to={MEAL_STORY_PATH.list} className="underline underline-offset-4">
+          건강식단 목록으로
+        </Link>
+      )}
+    </div>
+  );
+};
+
 /** inShell — 식단 셸 안(로그인)에서 띄웠다: 넓은 화면이면 옆 칸을 둔다. */
 export const MealStoryPlayer = ({ inShell = false }: { inShell?: boolean }) => {
   const { slug } = useParams();
@@ -254,12 +273,7 @@ export const MealStoryPlayer = ({ inShell = false }: { inShell?: boolean }) => {
       {story.isLoading ? (
         <Spinner />
       ) : (
-        <div className="space-y-3">
-          <p className="font-bold">이야기를 찾지 못했어요.</p>
-          <Link to={MEAL_STORY_PATH.list} className="underline underline-offset-4">
-            건강식단 목록으로
-          </Link>
-        </div>
+        <MissingStory />
       )}
     </StatusCard>
   );

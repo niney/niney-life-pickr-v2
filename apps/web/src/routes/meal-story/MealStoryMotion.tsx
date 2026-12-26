@@ -6,9 +6,9 @@ import type { MealStoryType } from '@repo/api-contract';
 import { useAuthStore } from '@repo/shared';
 import { useMediaQuery } from '~/lib/useMediaQuery';
 import { useThemeStore } from '~/stores/theme';
-import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
+import { MEAL_STORY_PATH } from '../meal/mealPaths';
 import { MealStoryAside } from './MealStoryAside';
-import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
+import { LogMealButton, RecordRecipeButton, ShareStoryButton, StoryStatsLink } from './mealStoryActions';
 import { useStoryFontsReady } from './mealStoryFont';
 import { toMotionMine, useStoryMyStats } from './mealStoryMine';
 import { PREV_ZONE, STORY_ASIDE_QUERY, SWIPE_PX, TAP_PX, focusOnMount, isInteractive, useLeaveStory, useStoryParams } from './mealStoryNav';
@@ -105,9 +105,7 @@ const EndCard = ({ story, onLeave }: { story: MealStoryType; onLeave: () => void
         </Link>
       ) : null}
       {outro.actions.includes('stats') && token ? (
-        <Link to={MEAL_PATH.stats} className="mss-btn" onClick={onLeave}>
-          통계에서 보기
-        </Link>
+        <StoryStatsLink onLeave={onLeave} />
       ) : null}
       {outro.actions.includes('share') ? <ShareStoryButton story={story} /> : null}
       <details className="msm-sources">

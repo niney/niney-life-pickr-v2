@@ -1,10 +1,7 @@
 import { Loader2 } from 'lucide-react';
-import type { MealStoryListItemType } from '@repo/api-contract';
-import { storyDirectionFor, useMealNutrition, useMealStories } from '@repo/shared';
-import { MEAL_NUTRIENT_STATUS_LABEL, mealNutrientDisplayStatus } from '@repo/utils';
+import { MEAL_STORY_INTRO, mealStoryFlag, orderMealStories, useMealNutrition, useMealStories } from '@repo/shared';
 import { MealPageHeader } from '../meal/MealPageHeader';
 import { MealStoryCards } from './MealStoryCards';
-import { MEAL_STORY_INTRO } from './mealStoryTopic';
 import './mealStory.css';
 
 // 건강식단 목록(식단 안) — 로그인한 사람이 /meal/stories 에서 보는 화면. 식단 셸(사이드 메뉴·하단 탭) 안의 한 구역이고,
@@ -16,16 +13,6 @@ export const MealStoriesPage = () => {
   // 홈이 이미 부른 조회(같은 키)라 보통 다시 받지 않는다.
   const nutrition = useMealNutrition(14);
   const items = stories.data?.items ?? [];
-  const analysis = nutrition.data;
-  const flagOf = (s: MealStoryListItemType): string | null => {
-    if (!analysis || analysis.status === 'insufficient' || !s.topic) return null;
-    const n = analysis.nutrients.find((x) => x.key === s.topic?.nutrient);
-    if (!n) return null;
-    const shown = mealNutrientDisplayStatus(n);
-    return storyDirectionFor(shown) === s.topic.direction ? `내 기록 · ${n.label} ${MEAL_NUTRIENT_STATUS_LABEL[shown]}` : null;
-  };
-  // 내 기록에 맞는 이야기를 앞에(그 안에서는 서버가 준 차례 — 새 것 먼저).
-  const ordered = [...items].sort((a, b) => Number(flagOf(b) !== null) - Number(flagOf(a) !== null));
   return (
     <>
       <MealPageHeader title="건강식단" description={MEAL_STORY_INTRO} />
@@ -34,7 +21,11 @@ export const MealStoriesPage = () => {
       ) : items.length === 0 ? (
         <p className="msl-empty">아직 올라온 이야기가 없어요.</p>
       ) : (
-        <MealStoryCards items={ordered} wide flagOf={flagOf} />
+        <MealStoryCards
+          items={orderMealStories(items, nutrition.data)}
+          wide
+          flagOf={(s) => mealStoryFlag(s, nutrition.data)}
+        />
       )}
     </>
   );

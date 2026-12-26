@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
-import { useMealStories } from '@repo/shared';
+import { MEAL_STORY_INTRO, useMealStories } from '@repo/shared';
 import { MEAL_PATH } from '../meal/mealPaths';
 import { MealStoryCards } from './MealStoryCards';
-import { MEAL_STORY_INTRO } from './mealStoryTopic';
 
 // 건강식단 목록(로그인 전) — 식단의 공개 얼굴. 사이트 메뉴 '식단'이 로그인 전에는 여기로 온다(MealEntry). 게시일 최근 순.
 // 로그인한 사람은 같은 주소에서 식단 셸 안의 목록(MealStoriesPage)을 본다.

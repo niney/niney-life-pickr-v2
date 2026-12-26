@@ -4,8 +4,8 @@ import { AlignLeft, ArrowLeft, ArrowLeftRight, Check, RotateCcw } from 'lucide-r
 import type { MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { useAuthStore } from '@repo/shared';
 import { cn } from '~/lib/utils';
-import { MEAL_PATH, MEAL_STORY_PATH } from '../meal/mealPaths';
-import { LogMealButton, RecordRecipeButton, ShareStoryButton } from './mealStoryActions';
+import { MEAL_STORY_PATH } from '../meal/mealPaths';
+import { LogMealButton, RecordRecipeButton, ShareStoryButton, StoryStatsLink } from './mealStoryActions';
 import { focusOnMount, useLeaveStory, useStoryParams } from './mealStoryNav';
 import { MealStorySceneView } from './MealStoryScenes';
 import './mealStoryFridge.css';
@@ -330,9 +330,7 @@ const FridgeOutro = ({
           </Link>
         ) : null}
         {scene.actions.includes('stats') && token ? (
-          <Link to={MEAL_PATH.stats} className="mss-btn">
-            통계에서 보기
-          </Link>
+          <StoryStatsLink />
         ) : null}
         {scene.actions.includes('share') ? <ShareStoryButton story={story} /> : null}
       </div>

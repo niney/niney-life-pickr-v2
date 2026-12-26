@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import type { MealStoryListItemType } from '@repo/api-contract';
+import { mealStoryCardLabel, mealStoryKindLabel } from '@repo/shared';
 import { cn } from '~/lib/utils';
 import { MEAL_STORY_PATH } from '../meal/mealPaths';
-import { mealStoryCardLabel } from './mealStoryTopic';
 
 /**
  * 건강식단 이야기 카드 격자 — 로그인 전 목록(MealStoryList)과 식단 안 목록(MealStoriesPage)이 같이 쓴다.
@@ -34,8 +34,7 @@ export const MealStoryCards = ({
             <div className="msl-body">
               {flag ? <p className="msl-flag">{flag}</p> : null}
               <p className="msl-kicker">
-                {/* 바다는 장면을 넘기는 이야기가 아니라 내려가 보는 이야기다 — 장면 수가 뜻이 없다. */}
-                {mealStoryCardLabel(s)} · {s.look === 'sea' ? '내려가 보는 이야기' : s.look === 'fridge' ? '재료를 바꿔 보는 이야기' : `${s.sceneCount}장면`}
+                {mealStoryCardLabel(s)} · {mealStoryKindLabel(s)}
                 {s.status === 'draft' ? ' · 초안' : ''}
               </p>
               <h2 className="msl-title">{s.title}</h2>

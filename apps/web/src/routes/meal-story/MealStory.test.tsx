@@ -510,6 +510,23 @@ describe('건강식단 스토리', () => {
     expect(await screen.findByRole('link', { name: /시험 나트륨 이야기/ })).toBeInTheDocument();
   });
 
+  it('바로 들어온 관리자 — 내 정보가 늦게 와 다시 받는 동안에도 보던 이야기가 사라지지 않는다', async () => {
+    useAuthStore.setState({ token: 't', user: null, isGuest: false });
+    renderAt(`/meal/stories/${story.slug}`);
+    expect(await screen.findByRole('heading', { name: '시험 표지 제목' })).toBeInTheDocument();
+    let asked = 0;
+    server.use(
+      http.get(`${LIST_URL}/${story.slug}`, () => {
+        asked += 1;
+        return HttpResponse.json(story);
+      }),
+    );
+    act(() => useAuthStore.setState({ user: { ...user, role: 'ADMIN' } }));
+    expect(screen.getByRole('heading', { name: '시험 표지 제목' })).toBeInTheDocument();
+    await waitFor(() => expect(asked).toBe(1));
+    expect(screen.getByRole('heading', { name: '시험 표지 제목' })).toBeInTheDocument();
+  });
+
   it('없는 스토리 — 찾지 못했다고 하고 목록으로', async () => {
     server.use(http.get(`${LIST_URL}/nope`, () => HttpResponse.json({ message: 'not found' }, { status: 404 })));
     renderAt('/meal/stories/nope');
@@ -538,6 +555,94 @@ describe('건강식단 스토리', () => {
     expect(screen.queryByRole('link', { name: /스토리로/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '이야기' }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/meal/stories/${story.slug}`));
+  });
+});
+
+// 앱(apps/mobile)이 이야기를 WebView 로 연다 — 나가기·기록·통계·로그인·공유는 메시지로 앱에 맡기고 웹 안에서 옮겨 가지 않는다.
+describe('건강식단 스토리 — 앱 WebView 안', () => {
+  let sent: unknown[];
+  beforeEach(() => {
+    sent = [];
+    window.ReactNativeWebView = { postMessage: (raw) => sent.push(JSON.parse(raw)) };
+    useAuthStore.setState({ token: 't', user, isGuest: false });
+    server.use(
+      http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(story)),
+      http.get(STATS_NUTRIENTS_URL, () => HttpResponse.json(twoWeeks([], 'insufficient'))),
+    );
+  });
+  afterEach(() => {
+    delete window.ReactNativeWebView;
+    useAuthStore.setState({ token: null, user: null, isGuest: false });
+  });
+  const outroPath = `/meal/stories/${story.slug}?s=${story.scenes.length}`;
+
+  it("로그인했어도 식단 셸 없이 뜨고, 화면이 뜨면 알린다 — 나가는 단추는 '뒤로'이고 앱이 닫는다", async () => {
+    renderAt(`/meal/stories/${story.slug}`);
+    expect(await screen.findByRole('heading', { name: '시험 표지 제목' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: '식단' })).not.toBeInTheDocument();
+    expect(sent).toContainEqual({ type: 'ready' });
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(sent).toContainEqual({ type: 'close' });
+    expect(screen.getByTestId('where')).toHaveTextContent(`/meal/stories/${story.slug}`);
+  });
+
+  it('레시피에서 뒤로는 웹 안의 이야기로 — 앱 화면을 닫지 않는다', async () => {
+    renderAt(outroPath);
+    fireEvent.click(await screen.findByRole('link', { name: '레시피 전체 보기' }));
+    expect(await screen.findByRole('heading', { name: '저염 토마토 스파게티' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(await screen.findByRole('link', { name: '레시피 전체 보기' })).toBeInTheDocument();
+    expect(sent).not.toContainEqual({ type: 'close' });
+  });
+
+  it('이 레시피로 기록 — 맞춘 음식을 앱에 넘기고 웹 입력 화면으로 가지 않는다(웹 draft 도 그대로)', async () => {
+    await setMealDraftPrincipal('u1');
+    useMealDraftStore.getState().clear();
+    const food = { foodId: 'food-1', name: '저염 토마토 스파게티', dishType: 'noodle' };
+    server.use(http.post(`${LIST_URL}/${story.slug}/food`, () => HttpResponse.json(food)));
+    renderAt(outroPath);
+    fireEvent.click(await screen.findByRole('button', { name: '이 레시피로 기록' }));
+    await waitFor(() => expect(sent).toContainEqual({ type: 'meal-record', story: { slug: story.slug, food } }));
+    expect(screen.getByTestId('where')).toHaveTextContent(outroPath);
+    expect(useMealDraftStore.getState().items).toEqual([]);
+  });
+
+  it('공유하기는 앱의 공유창으로, 로그인이 풀렸으면 앱의 로그인 화면으로', async () => {
+    renderAt(outroPath);
+    fireEvent.click(await screen.findByRole('button', { name: '공유하기' }));
+    expect(sent).toContainEqual({
+      type: 'share',
+      url: `${window.location.origin}/meal/stories/${story.slug}`,
+      title: story.title,
+    });
+    act(() => useAuthStore.setState({ token: null, user: null }));
+    fireEvent.click(await screen.findByRole('button', { name: '로그인하고 이 레시피로 기록' }));
+    expect(sent).toContainEqual({ type: 'login' });
+    expect(screen.getByTestId('where')).toHaveTextContent(outroPath);
+  });
+
+  it('먹은 메뉴 기록하기·통계에서 보기도 앱 화면으로', async () => {
+    const menus: MealStoryType = {
+      ...story,
+      recipe: null,
+      scenes: [story.scenes[0]!, { type: 'outro', title: '다음 외식 때', text: null, actions: ['log', 'stats'] }],
+    };
+    server.use(http.get(`${LIST_URL}/${story.slug}`, () => HttpResponse.json(menus)));
+    renderAt(`/meal/stories/${story.slug}?s=2`);
+    fireEvent.click(await screen.findByRole('button', { name: '먹은 메뉴 기록하기' }));
+    fireEvent.click(screen.getByRole('link', { name: '통계에서 보기' }));
+    expect(sent.filter((m) => (m as { type: string }).type !== 'ready')).toEqual([{ type: 'meal-record' }, { type: 'meal-stats' }]);
+    expect(screen.getByTestId('where')).toHaveTextContent(`/meal/stories/${story.slug}?s=2`);
+  });
+
+  it('없는 이야기 — 웹 목록으로 보내지 않고 뒤로(앱이 닫는다)', async () => {
+    server.use(http.get(`${LIST_URL}/nope`, () => HttpResponse.json({ message: 'not found' }, { status: 404 })));
+    renderAt('/meal/stories/nope');
+    expect(await screen.findByText('이야기를 찾지 못했어요.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '건강식단 목록으로' })).not.toBeInTheDocument();
+    expect(sent).toContainEqual({ type: 'ready' });
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(sent).toContainEqual({ type: 'close' });
   });
 });
 

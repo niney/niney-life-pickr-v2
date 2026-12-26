@@ -6,7 +6,12 @@ import type {
   MealStatsNutrientsResultType,
   MealStoryListItemType,
 } from '@repo/api-contract';
-import { mealNutrientDisplayStatus, mealNutrientStatusText, type MealNutrientDisplayKey } from '@repo/utils';
+import {
+  MEAL_NUTRIENT_STATUS_LABEL,
+  mealNutrientDisplayStatus,
+  mealNutrientStatusText,
+  type MealNutrientDisplayKey,
+} from '@repo/utils';
 import { mealDietVerdictLabel, mealStatsNutrientDisplay } from './diet.js';
 
 // 건강식단 이야기를 내 영양 판정에 잇는 규칙 — 영양 탭·통계·홈·건강식단 목록이 같이 쓴다(2026-11-10: 건강식단을 별도 메뉴가
@@ -139,3 +144,22 @@ export const matchMealStories = (
   }
   return matches;
 };
+
+/** 건강식단 목록의 카드 위 한 줄 — 내 최근 14일 판정이 이 이야기의 방향과 맞으면 '내 기록 · 나트륨 많음', 아니면 null. */
+export const mealStoryFlag = (
+  story: Pick<MealStoryListItemType, 'topic'>,
+  analysis: MealNutritionAnalysisType | null | undefined,
+): string | null => {
+  if (!analysis || analysis.status === 'insufficient' || !story.topic) return null;
+  const n = analysis.nutrients.find((x) => x.key === story.topic?.nutrient);
+  if (!n) return null;
+  const shown = mealNutrientDisplayStatus(n);
+  return storyDirectionFor(shown) === story.topic.direction ? `내 기록 · ${n.label} ${MEAL_NUTRIENT_STATUS_LABEL[shown]}` : null;
+};
+
+/** 건강식단 목록의 차례 — 내 기록에 맞는 이야기를 앞에(그 안에서는 서버가 준 차례 — 새 것 먼저). */
+export const orderMealStories = (
+  items: readonly MealStoryListItemType[],
+  analysis: MealNutritionAnalysisType | null | undefined,
+): MealStoryListItemType[] =>
+  [...items].sort((a, b) => Number(mealStoryFlag(b, analysis) !== null) - Number(mealStoryFlag(a, analysis) !== null));
