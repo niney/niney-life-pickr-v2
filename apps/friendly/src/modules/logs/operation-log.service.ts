@@ -392,6 +392,35 @@ export class OperationLogService {
   }
 
   // run 종료. 절대 던지지 않는다 — 호출자의 finally 흐름을 막지 않기 위함.
+  // 한 대상의 최근 끝난 run(진행 중 제외) — 상태·오류 코드·meta(JSON 을 푼 것), 최근 것부터. 크롤 업데이트가 지난 수집이
+  // 끝까지 갔는지 보는 데 쓴다(crawl-coverage). 읽기 실패는 빈 목록(판단을 미룬다 — 지금까지처럼 동작).
+  async recentRunOutcomes(
+    feature: string,
+    subjectId: string,
+    limit = 20,
+  ): Promise<{ status: string; errorCode: string | null; meta: unknown }[]> {
+    try {
+      const rows = await this.prisma.operationRun.findMany({
+        where: { feature, subjectId, status: { not: 'running' } },
+        orderBy: { startedAt: 'desc' },
+        take: limit,
+        select: { status: true, errorCode: true, meta: true },
+      });
+      return rows.map((r) => {
+        let meta: unknown;
+        try {
+          meta = r.meta ? JSON.parse(r.meta) : null;
+        } catch {
+          meta = null;
+        }
+        return { status: r.status, errorCode: r.errorCode, meta };
+      });
+    } catch (err) {
+      this.logger?.warn({ err, feature, subjectId }, '[operation-log] recentRunOutcomes failed');
+      return [];
+    }
+  }
+
   // status='failed' 이고 errorCode 가 자동분석 제외목록 밖이면 LLM 분석을
   // fire-and-forget 으로 띄운다.
   async finishRun(runId: string, input: FinishRunInput): Promise<void> {

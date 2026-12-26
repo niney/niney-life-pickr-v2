@@ -62,6 +62,7 @@ import type {
 } from '../logs/operation-log.service.js';
 import { diningcodeBulkSaveRegistry } from './diningcode-bulk-save-registry.js';
 import { tablingBulkSaveRegistry } from './tabling-bulk-save-registry.js';
+import { crawlCoverageGap } from './crawl-coverage.js';
 import {
   normalizeToPlaceId,
   RedirectFailedError,
@@ -1301,7 +1302,19 @@ export class CrawlService {
               restaurantId: r.id,
             });
           } else {
-            existingKeys = await this.restaurants.getExistingReviewKeys(r.id);
+            // 지난 수집이 중간에 끊겼으면 저장된 리뷰 아래에 빈 구간이 있을 수 있다 — 이번엔 아는 리뷰에서 멈추지 않고
+            // 끝까지 받는다(이미 있는 리뷰는 저장 때 건너뛴다). crawl-coverage 참고.
+            const gap = this.operationLog
+              ? crawlCoverageGap(await this.operationLog.recentRunOutcomes('crawl', placeId))
+              : null;
+            if (gap) {
+              this.logStep(jobId, 'launching', 'info', `업데이트 — ${gap}. 이번엔 리뷰를 끝까지 받는다`, {
+                restaurantId: r.id,
+                gap,
+              });
+            } else {
+              existingKeys = await this.restaurants.getExistingReviewKeys(r.id);
+            }
           }
         }
       }

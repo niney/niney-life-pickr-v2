@@ -10,6 +10,7 @@ import type { SummaryService } from '../summary/summary.service.js';
 // 가짜로 바꿔(외부 호출 없음) 가게별로 완료 시점을 테스트가 쥔다. DB 도 쓰지 않는다(가짜 저장소).
 
 const adapterCalls: string[] = [];
+const adapterHooks = new Map<string, { existingReviewKeys?: unknown }>();
 const holds = new Map<string, { promise: Promise<void>; release: () => void }>();
 
 vi.mock('./adapters/naver-place.playwright.adapter.js', async (importOriginal) => {
@@ -20,9 +21,10 @@ vi.mock('./adapters/naver-place.playwright.adapter.js', async (importOriginal) =
       async (
         placeId: string,
         _url: string,
-        hooks?: { signal?: AbortSignal; onPartial?: (data: NaverPlaceDataType) => void },
+        hooks?: { signal?: AbortSignal; onPartial?: (data: NaverPlaceDataType) => void; existingReviewKeys?: unknown },
       ) => {
         adapterCalls.push(placeId);
+        adapterHooks.set(placeId, hooks ?? {});
         hooks?.onPartial?.(fakePlace(placeId)); // 실제 어댑터처럼 리뷰를 모으기 전에 먼저 알린다
         const hold = holds.get(placeId);
         if (hold) await hold.promise;
@@ -77,6 +79,7 @@ const ACTOR = 'admin-1';
 
 beforeEach(() => {
   adapterCalls.length = 0;
+  adapterHooks.clear();
   holds.clear();
 });
 
@@ -256,5 +259,53 @@ describe('CrawlService 메뉴판 사진 자동 읽기', () => {
 
     await trigger('900'); // 끝난 뒤의 크롤은 새로 읽는다
     expect(reader.readPending).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('업데이트 크롤 — 지난 수집이 끊겼으면 아는 리뷰에서 멈추지 않는다(2026-12-26)', () => {
+  // 이미 등록된 가게 — 업데이트는 이 가게의 리뷰 키를 어댑터에 넘겨 아는 리뷰에서 멈추게 한다.
+  const known = {
+    ...fakeRestaurants,
+    findByPlaceId: async (placeId: string) => ({ id: `rest-${placeId}` }),
+    getExistingReviewKeys: async () => ({ externalIds: new Set(['r1']), contentHashes: new Set<string>() }),
+  } as unknown as RestaurantService;
+  // 작업 기록 — 크롤이 쓰는 것만 흉내 내고, 지난 크롤 기록(최근 것부터)을 정해 준다.
+  const oplogWith = (runs: Array<{ status: string; errorCode: string | null; meta: unknown }>) => {
+    const messages: string[] = [];
+    let seq = 1;
+    return {
+      messages,
+      startRun: async () => 'run-1',
+      log: (entry: { message: string }) => {
+        messages.push(entry.message);
+      },
+      finishRun: async () => undefined,
+      allocSeq: () => seq++,
+      recentRunOutcomes: async () => runs,
+    };
+  };
+  const update = async (placeId: string, oplog: ReturnType<typeof oplogWith>) => {
+    const registry = new JobRegistry();
+    const svc = new CrawlService(known, fakeSummaries, registry, null, null, oplog as never);
+    const started = await svc.startCrawl(url(placeId), ACTOR, 'update');
+    if (!started.ok) throw new Error('크롤을 시작하지 못했다');
+    await expect(registry.waitForTerminal(started.jobId, 2_000)).resolves.toBe('terminal');
+    return adapterHooks.get(placeId);
+  };
+
+  it('끊긴 크롤 뒤의 업데이트가 아는 리뷰에서 멈췄어도 — 이번엔 리뷰 키 없이 끝까지 받는다', async () => {
+    const oplog = oplogWith([
+      { status: 'done', errorCode: null, meta: { mode: 'update', visitorPagination: { reason: 'known_boundary', complete: true } } },
+      { status: 'failed', errorCode: 'server_restart', meta: { mode: 'create' } },
+    ]);
+    const hooks = await update('7001', oplog);
+    expect(hooks?.existingReviewKeys).toBeUndefined();
+    expect(oplog.messages).toContain('업데이트 — 지난 수집이 실패(server_restart). 이번엔 리뷰를 끝까지 받는다');
+  });
+
+  it('지난 수집이 끝까지 갔으면 — 지금처럼 리뷰 키를 넘겨 아는 리뷰에서 멈춘다', async () => {
+    const oplog = oplogWith([{ status: 'done', errorCode: null, meta: { mode: 'create', visitorPagination: { reason: 'no_more', complete: true } } }]);
+    const hooks = await update('7002', oplog);
+    expect(hooks?.existingReviewKeys).toMatchObject({ externalIds: new Set(['r1']) });
   });
 });
