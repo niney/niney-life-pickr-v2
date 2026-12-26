@@ -6,12 +6,15 @@ import { Card, CardContent } from '~/components/ui/card';
 import { cn } from '~/lib/utils';
 import { SmartPickSection } from '~/components/restaurant/SmartPickSection';
 import { RestaurantFavoritesStrip } from '~/components/restaurant/RestaurantFavoritesStrip';
+import { loadSerifFont } from '~/lib/serifFont';
 
 const PAGE_SIZE = 20;
 
 type Sort = 'positive' | 'negative';
 
 export const HomePage = () => {
+  // 아래 타로·사주 안내 카드의 제목이 세리프(font-serif-kr)다 — 글꼴 CSS 는 쓰는 화면에서만 받는다.
+  loadSerifFont();
   const [sort, setSort] = useState<Sort>('positive');
   const [excludeNeutral, setExcludeNeutral] = useState(false);
   const [offset, setOffset] = useState(0);

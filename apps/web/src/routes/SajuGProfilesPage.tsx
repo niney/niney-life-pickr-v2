@@ -6,8 +6,10 @@ import { SAJU_G_PROFILES_MAX, SajuGProfileInput, type SajuGProfileType } from '@
 import { SajuGBirthForm } from '~/components/saju-g/SajuGBirthForm';
 import '~/components/saju-g/saju-g.css';
 import '~/components/saju-g/saju-g-next.css';
+import { loadSerifFont } from '~/lib/serifFont';
 
 export function SajuGProfilesPage() {
+  loadSerifFont();
   const principal = useAuthStore((s) => s.user?.id ?? 'guest');
   return <Profiles key={principal} />;
 }

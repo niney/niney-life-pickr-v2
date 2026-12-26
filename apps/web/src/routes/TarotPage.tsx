@@ -8,6 +8,7 @@ import { TarotLite } from '~/components/tarot/TarotLite';
 import { TarotOverlay } from '~/components/tarot/TarotOverlay';
 import { detectTarotRender } from '~/components/tarot/tarotQuality';
 import { useMediaQuery } from '~/lib/useMediaQuery';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 타로 — 로그인 없이 쓰는 공개 페이지. 흐름·해석 요청·게스트 기록은 @repo/shared 의 useTarotSession(앱 네이티브
 // 화면과 공용), 무대는 WebGL2 면 3D(R3F, lazy 청크) 아니면 Lite. 해석 요청은 마지막 카드를 고른 순간(placing
@@ -23,6 +24,7 @@ const StageFallback = () => (
 );
 
 export const TarotPage = () => {
+  loadSerifFont();
   const { headerHeight } = usePublicLayout();
   const [params] = useSearchParams();
   const embed = params.get('embed') === '1';

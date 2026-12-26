@@ -6,6 +6,7 @@ import { useDeleteTarotReading, useMyTarotReadingsInfinite } from '@repo/shared'
 import { getTarotSpread, TAROT_TOPIC_LABEL } from '@repo/utils';
 import { TarotCardImage } from '~/components/tarot/TarotCardImage';
 import { Button } from '~/components/ui/button';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 내 타로 기록 — 회원 자동 저장분 목록(최신순, 커서 더 보기). 항목 클릭 → 상세(/me/tarot/:id).
 // 삭제는 두 번 클릭(확인) — 모달 없이 행 안에서.
@@ -14,6 +15,7 @@ const fmtDate = (iso: string): string =>
   new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
 export const MyTarotPage = () => {
+  loadSerifFont();
   const query = useMyTarotReadingsInfinite(20);
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
 

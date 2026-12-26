@@ -5,10 +5,12 @@ import { useDeleteSajuReading, useMySajuReading } from '@repo/shared';
 import { SajuReadingView } from '~/components/saju/SajuReadingView';
 import { SajuShareSheet } from '~/components/saju/SajuShareSheet';
 import { Button } from '~/components/ui/button';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 내 사주 기록 상세 — /me/saju-c/:id. 2D 보기 + 공유(readingId) + 삭제(확인 후 목록으로).
 
 export const MySajuReadingPage = () => {
+  loadSerifFont();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const query = useMySajuReading(id ?? null);

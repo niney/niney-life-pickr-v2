@@ -121,7 +121,8 @@
   --font-pretendard:
     'Pretendard Variable', Pretendard, system-ui, -apple-system, 'Segoe UI',
     Roboto, sans-serif;
-  /* 타로 타이틀 세리프(index.html 의 Noto Serif KR). 클래스 font-serif-kr. */
+  /* 타로·사주 제목 세리프(Noto Serif KR). 클래스 font-serif-kr. 글꼴 CSS 는 index.html 이 아니라 쓰는 화면이
+     loadSerifFont()(lib/serifFont.ts)로 붙인다 — 이 클래스를 새 화면에 쓰면 그 화면에서도 불러야 한다. */
   --font-serif-kr: 'Noto Serif KR', 'Nanum Myeongjo', Batang, Georgia, serif;
   /* 폰트 크기 한 단계(+1px) 시프트. spacing/icon 은 건드리지 않아 레이아웃이
      비례 비대해지지 않으면서 본문 가독성만 살짝 ↑. Tailwind v4 의 text-*

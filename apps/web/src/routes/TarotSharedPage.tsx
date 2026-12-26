@@ -5,11 +5,13 @@ import { Routes } from '@repo/api-contract';
 import { ApiError, isLpEmbedded, postLpEmbedMessage, useSharedTarotReading } from '@repo/shared';
 import { Button } from '~/components/ui/button';
 import { TarotReadingView } from '~/components/tarot/TarotReadingView';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 타로 공유 페이지 — /tarot/s/:token. 받는 사람은 로그인·3D 없이 결과만 본다. OG 는 friendly 가
 // 같은 경로에서 주입(nginx `^~ /tarot/s/`), 세로 이미지는 satori 렌더(/tarot/s/:token/image.png?format=story).
 
 export const TarotSharedPage = () => {
+  loadSerifFont();
   const { token } = useParams<{ token: string }>();
   const query = useSharedTarotReading(token ?? null);
 

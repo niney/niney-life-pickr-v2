@@ -4,11 +4,13 @@ import { toast } from 'sonner';
 import { ApiError, postLpEmbedMessage, useSharedSajuReading } from '@repo/shared';
 import { SajuReadingView } from '~/components/saju/SajuReadingView';
 import { Button } from '~/components/ui/button';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 사주 공유 페이지 — /saju-c/s/:token. 받는 사람은 로그인·3D 없이 원국과 풀이만 본다. OG 는 friendly 가
 // 같은 경로에서 주입(nginx `^~ /saju-c/s/`), 이미지는 satori 렌더(/saju-c/s/:token/image.png).
 
 export const SajuSharedPage = () => {
+  loadSerifFont();
   const { token } = useParams<{ token: string }>();
   const query = useSharedSajuReading(token ?? null);
 

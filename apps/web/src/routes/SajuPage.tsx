@@ -14,6 +14,7 @@ import { glass } from '~/components/saju/SajuForm';
 import { detectTarotRender } from '~/components/tarot/tarotQuality';
 import { useMediaQuery } from '~/lib/useMediaQuery';
 import { cn } from '~/lib/utils';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 사주 — 로그인 없이 쓰는 공개 페이지. 흐름·요청·병합·궁합·테마 오케스트레이션은 @repo/shared 의 useSajuSession
 // (앱 네이티브 화면과 공용)이 맡고, 이 페이지는 무대(WebGL2 면 3D — R3F lazy 청크, 아니면 Lite 로 연출 건너뜀)와
@@ -45,6 +46,7 @@ class StageErrorBoundary extends Component<{ fallback: ReactNode; children: Reac
 const PHASE_TEXT = { casting: '천문도를 맞추는 중…', stamping: '인장을 찍는 중…' } as const;
 
 export const SajuPage = () => {
+  loadSerifFont();
   const { headerHeight } = usePublicLayout();
   const [params] = useSearchParams();
   const embed = params.get('embed') === '1';

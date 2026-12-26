@@ -5,6 +5,7 @@ import { ApiError, useDeleteTarotReading, useMyTarotReading } from '@repo/shared
 import { TarotReadingView } from '~/components/tarot/TarotReadingView';
 import { TarotShareSheet } from '~/components/tarot/TarotShareSheet';
 import { Button } from '~/components/ui/button';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 내 타로 기록 상세 — 저장된 리딩을 2D 로 다시 보고, 공유(readingId 토큰)·삭제.
 
@@ -12,6 +13,7 @@ const fmtDate = (iso: string): string =>
   new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
 export const MyTarotReadingPage = () => {
+  loadSerifFont();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const query = useMyTarotReading(id ?? null);

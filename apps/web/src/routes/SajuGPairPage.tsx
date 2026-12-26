@@ -14,8 +14,10 @@ import { SajuGPairVisual } from '~/components/saju-g/SajuGPairVisual';
 import { SajuGShareDialog } from '~/components/saju-g/SajuGShareDialog';
 import '~/components/saju-g/saju-g.css';
 import '~/components/saju-g/saju-g-next.css';
+import { loadSerifFont } from '~/lib/serifFont';
 
 export function SajuGPairPage() {
+  loadSerifFont();
   const principal = useAuthStore((s) => s.user?.id ?? 'guest');
   return <Pair key={principal} />;
 }

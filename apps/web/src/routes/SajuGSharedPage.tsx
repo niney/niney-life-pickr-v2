@@ -7,8 +7,10 @@ import { SajuGSymbol } from '~/components/saju-g/SajuGVisual';
 import { SajuGPairVisual } from '~/components/saju-g/SajuGPairVisual';
 import '~/components/saju-g/saju-g.css';
 import '~/components/saju-g/saju-g-next.css';
+import { loadSerifFont } from '~/lib/serifFont';
 
 export function SajuGSharedPage() {
+  loadSerifFont();
   const { token = '' } = useParams();
   return <SajuGSharedContent key={token} token={token} />;
 }

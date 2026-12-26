@@ -91,12 +91,16 @@ export default defineConfig({
             // zustand(+use-sync-external-store)는 엔트리의 스토어와 R3F 가 함께 쓴다. 여기 넣지 않으면
             // Rolldown 이 그룹에 잡힌 모듈의 의존성까지 그 그룹으로 끌어가(includeDependenciesRecursively)
             // three 청크에 실리고, 엔트리가 three 청크(1MB)를 정적 import 하게 된다 — 첫 로드 2,059kB 실측.
+            // 앞의 부정 전방 탐색: R3F 가 자기 node_modules 에 따로 가진 scheduler 사본(@react-three/fiber/node_modules/
+            // scheduler)까지 잡으면 3D 에만 쓰는 사본이 첫 로드에 실린다 — 그 사본은 아래 three 그룹으로 간다.
             {
               name: 'react-vendor',
-              test: /[\\/]node_modules[\\/](react-router-dom|react-router|react-dom|react|scheduler|zustand|use-sync-external-store)[\\/]/,
+              test: /^(?!.*[\\/]node_modules[\\/]@react-three[\\/]).*[\\/]node_modules[\\/](react-router-dom|react-router|react-dom|react|scheduler|zustand|use-sync-external-store)[\\/]/,
             },
             { name: 'query', test: /[\\/]node_modules[\\/]@tanstack[\\/]/ },
-            { name: 'radix', test: /[\\/]node_modules[\\/]@radix-ui[\\/]/ },
+            // @radix-ui 는 그룹으로 묶지 않는다 — 첫 로드의 버튼(components/ui/button)이 Slot 하나만 쓰는데, 그룹으로 묶으면
+            // Dialog·DropdownMenu·react-remove-scroll 까지 한 청크로 첫 로드에 실렸다(2026-12 실측: 빼면 533 → 503kB,
+            // gzip 170 → 160kB). 자동 분할에 맡기면 Slot 은 첫 로드에, 대화상자 묶음은 쓰는 화면의 청크로 간다.
             // 타로·사주 3D(three + R3F + drei + postprocessing) — 무대 lazy 청크만 참조하는 큰 벤더.
             // 3D 밖에서도 쓰는 패키지(zustand, @use-gesture — 지도 시트)는 넣지 않는다: 하나라도 들어가면
             // 그걸 쓰는 청크가 three 를 정적으로 끌어온다. 빌드 후 dist/index.html 의 modulepreload 에

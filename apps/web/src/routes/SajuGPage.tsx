@@ -18,8 +18,10 @@ import { SajuGShareDialog } from '~/components/saju-g/SajuGShareDialog';
 import { SajuGSaveProfileDialog } from '~/components/saju-g/SajuGSaveProfileDialog';
 import '~/components/saju-g/saju-g.css';
 import '~/components/saju-g/saju-g-next.css';
+import { loadSerifFont } from '~/lib/serifFont';
 
 export function SajuGPage() {
+  loadSerifFont();
   const principal = useAuthStore((s) => s.user?.id ?? 'guest');
   return <SajuGExperience key={principal} principal={principal} />;
 }

@@ -4,6 +4,7 @@ import { Loader2, MessageCircleQuestion, Sparkles, Star, Trash2 } from 'lucide-r
 import type { SajuProfileType, SajuReadingSummaryType } from '@repo/api-contract';
 import { useDeleteSajuProfile, useDeleteSajuReading, useMySajuReadingsInfinite, useSajuProfiles, useUpsertSajuProfile } from '@repo/shared';
 import { Button } from '~/components/ui/button';
+import { loadSerifFont } from '~/lib/serifFont';
 
 // 내 사주 — 회원 프로필(나·가족, primary 별) + 자동 저장된 풀이 목록(최신순, 커서 더 보기). 항목 → 상세.
 // 삭제는 두 번 클릭(확인).
@@ -13,6 +14,7 @@ const fmtBirth = (p: SajuProfileType): string =>
   `${p.birth.calendar === 'lunar' ? '음력 ' : ''}${p.birth.year}.${p.birth.month}.${p.birth.day}${p.birth.leapMonth ? '(윤)' : ''}${p.birth.hour === null ? ' 시간 모름' : ` ${String(p.birth.hour).padStart(2, '0')}:${String(p.birth.minute ?? 0).padStart(2, '0')}`} · ${p.birth.gender === 'M' ? '남' : '여'}`;
 
 export const MySajuPage = () => {
+  loadSerifFont();
   const profiles = useSajuProfiles();
   const query = useMySajuReadingsInfinite(20);
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
