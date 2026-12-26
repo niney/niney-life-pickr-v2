@@ -18,7 +18,8 @@ import {
 import { cn } from '~/lib/utils';
 import { feeRuleOf, lotTypeLine } from './parkingFormat';
 
-// 주차 주변 목록 — 탭마다 하나. 지도 중심 기준 거리순(공항은 전국 14곳을 거리순). 행 클릭 = 선택(URL sel) + 지도 이동.
+// 주차 주변 목록 — 탭마다 하나. 지도 중심 기준 거리순(공항은 전국 14곳을 따로 정한 기준점에서 거리순 — 아래 공항 목록).
+// 행 클릭 = 선택(URL sel) + 지도 이동.
 // filters 슬롯: 머리 행 바로 아래 — 모바일 시트에선 peek 에 머리 행만 보이고 half 부터 필터 칩이 따라오게 여기 끼운다.
 
 const Head = ({ title, meta }: { title: string; meta: string }) => (
@@ -154,25 +155,36 @@ export const EvList = ({ data, isLoading, isError, radiusM, selectedId, onSelect
 );
 
 // ── 공항 ──
+// 거리 기준점 — 지도 중심이 아니다. 페이지가 내 위치(GPS) → 저장한 내 위치 → 탭을 바꾸기 직전 지도 중심 순으로 정해
+// 내려 준다(공항 탭은 지도를 국토 보기로 옮겨, 지도 중심으로 재면 서울에서도 청주·대구가 먼저였다). label 은 "○○ 기준 거리".
+export interface AirportDistanceBase {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
 interface AirportProps {
   airports: ParkingAirportType[] | undefined;
   isLoading: boolean;
   isError: boolean;
-  center: { lat: number; lng: number };
+  base: AirportDistanceBase;
   selectedCode: string | null;
   onSelect: (airport: ParkingAirportType) => void;
   fetchedAt: string | null;
   stale: boolean;
 }
 
-export const AirportList = ({ airports, isLoading, isError, center, selectedCode, onSelect, fetchedAt, stale }: AirportProps) => {
+export const AirportList = ({ airports, isLoading, isError, base, selectedCode, onSelect, fetchedAt, stale }: AirportProps) => {
   const sorted = (airports ?? [])
-    .map((a) => ({ a, dist: Math.round(approxDistanceM(center, { lat: a.lat, lng: a.lng })) }))
+    .map((a) => ({ a, dist: Math.round(approxDistanceM(base, { lat: a.lat, lng: a.lng })) }))
     .sort((x, y) => x.dist - y.dist);
   const at = fetchedAt ? new Date(fetchedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' }) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Head title="공항 주차장" meta={at ? `${at} 기준${stale ? ' · 일부 이전 값' : ''}` : '아직 받지 못함'} />
+      <p className="truncate px-3 text-[11px] text-muted-foreground" data-testid="parking-airport-base">
+        {base.label} 기준 거리
+      </p>
       <div className="min-h-0 flex-1 overflow-y-auto" data-testid="parking-airport-list">
         {isError && !airports ? (
           <Empty>공항 주차 정보를 불러오지 못했습니다.</Empty>

@@ -34,7 +34,7 @@ import type { MapCanvasHandle, MapMarker, MapViewport } from '~/components/resta
 import { LifeGoToBox, type LifeGoToTarget } from '~/components/life-map/LifeGoToBox';
 import { AirportDetailCard, EvStationDetailCard, ParkingLotDetailCard } from '~/components/parking/ParkingDetails';
 import { ParkingFooter } from '~/components/parking/ParkingFooter';
-import { AirportList, EvList, ParkingLotList } from '~/components/parking/ParkingLists';
+import { AirportList, EvList, ParkingLotList, type AirportDistanceBase } from '~/components/parking/ParkingLists';
 import { ParkingMapView } from '~/components/parking/ParkingMapView';
 import { ParkingTabBar } from '~/components/parking/ParkingTabBar';
 import {
@@ -55,7 +55,8 @@ import { useParkingPrefsStore } from '~/stores/parkingPrefsStore';
 // 주차 — 주차장(전국 표준데이터 + 서울 공영, 서울 시영 실시간 여석)·전기차 충전소(충전기 상태 10분 반영)·공항 주차(5분).
 // URL 이 진실: ?t=lot|ev|airport(탭), ?ll=lat,lng&z=줌(뷰포트), ?sel=id(주차장 id·충전소 id·공항 IATA). 필터는 persist
 // 스토어. 진입 중심은 URL → 저장한 내 위치(날씨·대기·일상지도와 공유) → 서울시청. 지도를 움직이면 지금 탭의 점/셀을
-// 다시 받고, 주변 목록은 지도 중심 기준(공항은 14곳을 거리순).
+// 다시 받고, 주변 목록은 지도 중심 기준. 공항(14곳)은 지도 중심이 아니라 내 위치(GPS) → 저장한 내 위치 → 탭을 바꾸기
+// 직전 지도 중심에서 거리순(2026-12-27 — 아래 airportBase).
 //
 // 레이아웃·분기·시트 조율은 집값·일상지도와 같다(지도 한 장 + 패널, useIsDesktopXl 로 JS 분기, 모바일은 상단바 subBar
 // + 목록/상세 바텀시트 + useMapSheets). docs/PLAN-parking.md
@@ -187,17 +188,25 @@ const ParkingPageBody = ({ saved }: { saved: AirLocationItemType | null }) => {
   const clearSelection = useCallback(() => setParams({ sel: null }), [setParams]);
   const flyInset = useCallback(() => (isDesktop ? undefined : { bottomInset: sheetHalfInset(headerHeight) }), [isDesktop, headerHeight]);
 
+  // 공항 탭으로 바꾸기 직전의 지도 중심 — 공항 목록 거리 기준의 마지막 후보(아래 airportBase). 탭을 바꿀 때만 정하므로
+  // 공항 탭에서 지도를 움직여도(국토 보기로 옮기는 것 포함) 목록 순서는 그대로다.
+  const [preAirportCenter, setPreAirportCenter] = useState<{ lat: number; lng: number } | null>(null);
+
   // 탭 전환 — 선택은 비운다. 공항 탭은 전국이 보이게(이미 넓게 보고 있으면 그대로).
   const handleTab = useCallback(
     (next: ParkingTab) => {
       if (next === tab) return;
       setParams({ t: next === 'lot' ? null : next, sel: null });
-      if (next === 'airport' && (viewportRef.current?.zoom ?? DEFAULT_ZOOM) > 9) {
-        userMovedRef.current = true;
-        mapRef.current?.flyTo(KOREA_VIEW.lat, KOREA_VIEW.lng, KOREA_VIEW.zoom);
+      if (next === 'airport') {
+        const vp = viewportRef.current;
+        setPreAirportCenter(vp ? { lat: vp.centerLat, lng: vp.centerLng } : { lat: initial.lat, lng: initial.lng });
+        if ((vp?.zoom ?? DEFAULT_ZOOM) > 9) {
+          userMovedRef.current = true;
+          mapRef.current?.flyTo(KOREA_VIEW.lat, KOREA_VIEW.lng, KOREA_VIEW.zoom);
+        }
       }
     },
-    [tab, setParams],
+    [tab, setParams, initial],
   );
 
   const handleMarkerSelect = useCallback(
@@ -281,6 +290,17 @@ const ParkingPageBody = ({ saved }: { saved: AirLocationItemType | null }) => {
     if (myLocation) mapRef.current?.flyTo(myLocation.lat, myLocation.lng, DEFAULT_ZOOM);
   }, [myLocation]);
 
+  // 공항 목록 거리 기준 — 이번에 받은 내 위치(GPS) → 저장한 내 위치 → 공항 탭으로 바꾸기 직전 지도 중심(바로 공항 탭으로
+  // 들어왔으면 처음 연 지도 중심). 탭을 바꾸면 지도를 국토 가운데(KOREA_VIEW)로 옮기는데 목록이 지도 중심 거리순이라,
+  // 서울에서 열어도 청주·대구가 김포·인천보다 위였다(2026-12-27). 렌더 중 파생 — 지도 뷰포트와 무관하다.
+  const airportBase: AirportDistanceBase = myLocation
+    ? { lat: myLocation.lat, lng: myLocation.lng, label: '현재 위치' }
+    : saved
+      ? { lat: saved.lat, lng: saved.lng, label: saved.label ? `내 위치(${saved.label})` : '저장한 내 위치' }
+      : preAirportCenter
+        ? { ...preAirportCenter, label: '앞서 보던 곳' }
+        : { lat: initial.lat, lng: initial.lng, label: initial.source === 'default' ? '서울시청' : '처음 연 지도 중심' };
+
   // 마커 — 지금 탭만. 라벨은 주변 목록 + 선택.
   const labeledIds = useMemo(() => {
     const ids = new Set<string>();
@@ -361,7 +381,7 @@ const ParkingPageBody = ({ saved }: { saved: AirLocationItemType | null }) => {
         airports={airportsQ.data?.airports}
         isLoading={airportsQ.isLoading}
         isError={airportsQ.isError}
-        center={center}
+        base={airportBase}
         selectedCode={sel}
         onSelect={handleAirportSelect}
         fetchedAt={airportsQ.data?.fetchedAt ?? null}

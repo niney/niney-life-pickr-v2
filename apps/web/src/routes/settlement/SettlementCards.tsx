@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Coins, Pencil } from 'lucide-react';
 import {
   SETTLEMENT_CATEGORY_LABEL,
@@ -187,7 +188,18 @@ export const RoundItemsCard = ({
         <CardTitle className="flex items-center justify-between text-base">
           <span>
             {total > 1 ? `${round.orderIndex + 1}차 · ` : ''}
-            {round.restaurantName}
+            {/* 식당 이름 → 가게 상세(2026-12-27) — 공유받은 사람이 어디서 먹었는지 바로 볼 수 있게. 차수 식당은 저장할 때
+                등록 맛집으로 확인하지만, 값이 비면(예전 자료) 글자만. */}
+            {round.restaurantPlaceId ? (
+              <Link
+                to={`/r/${encodeURIComponent(round.restaurantPlaceId)}`}
+                className="underline-offset-2 hover:underline"
+              >
+                {round.restaurantName}
+              </Link>
+            ) : (
+              round.restaurantName
+            )}
           </span>
           <span className="text-sm font-normal text-muted-foreground">
             {round.itemsSubtotal.toLocaleString('ko-KR')}원

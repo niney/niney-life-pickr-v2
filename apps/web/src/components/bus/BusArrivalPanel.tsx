@@ -1,15 +1,16 @@
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Navigation } from 'lucide-react';
 import type {
   BusArrivalEntryType,
   BusArrivalItemType,
   BusRouteInfoType,
   BusStationItemType,
 } from '@repo/api-contract';
-import { formatRelativeSec, isBusArrivalImminent } from '@repo/utils';
+import { busRouteTypeColor, formatRelativeSec, isBusArrivalImminent } from '@repo/utils';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 import { BusFavoriteStar } from './BusFavoriteStar';
+import { busRouteShortName, busRouteTypeName } from './busRouteLabel';
 
 export interface BusArrivalPanelProps {
   station: BusStationItemType;
@@ -40,6 +41,11 @@ export interface BusArrivalPanelProps {
   // 로 조회해 내려준다(패널은 훅을 직접 호출하지 않는 기존 패턴 준수). 로딩/실패/
   // 미추적이면 null → 카드 생략(조용히).
   routeInfo?: BusRouteInfoType | null;
+  // '다음 버스 따라가기' — 첫 도착 차량(first.vehId)이 있는 행에만 단추. 노선 추적(위치 폴링)을 켜고 지도가 그 차량을
+  // 따라가게 하는 건 상위(BusPage) 몫. 없으면 단추를 그리지 않는다.
+  onFollowNext?(item: BusArrivalItemType): void;
+  // 따라가기를 눌렀는데 그 뒤 받은 위치 응답에도 차량이 없던 노선 — 그 행 아래 한 줄로 알린다.
+  followMissingRouteId?: string | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -66,6 +72,8 @@ export const BusArrivalPanel = ({
   isRouteFavorite,
   onToggleRouteFavorite,
   routeInfo,
+  onFollowNext,
+  followMissingRouteId = null,
 }: BusArrivalPanelProps) => {
   // arsId '0' = 가상정류장 — 도착정보 API 자체가 없다(훅도 호출 안 함).
   const virtual = station.arsId === '0';
@@ -124,6 +132,8 @@ export const BusArrivalPanel = ({
           onRetry={onRetry}
           isRouteFavorite={isRouteFavorite}
           onToggleRouteFavorite={onToggleRouteFavorite}
+          onFollowNext={onFollowNext}
+          followMissingRouteId={followMissingRouteId}
         />
       </div>
     </div>
@@ -142,6 +152,8 @@ const PanelBody = ({
   onRetry,
   isRouteFavorite,
   onToggleRouteFavorite,
+  onFollowNext,
+  followMissingRouteId,
 }: {
   virtual: boolean;
   items: BusArrivalItemType[];
@@ -154,6 +166,8 @@ const PanelBody = ({
   onRetry(): void;
   isRouteFavorite(busRouteId: string): boolean;
   onToggleRouteFavorite(item: BusArrivalItemType): void;
+  onFollowNext?(item: BusArrivalItemType): void;
+  followMissingRouteId: string | null;
 }) => {
   if (virtual) {
     return <Hint>가상정류장 — 도착정보를 제공하지 않습니다.</Hint>;
@@ -190,26 +204,62 @@ const PanelBody = ({
     >
       {items.map((it) => {
         const selected = it.busRouteId === selectedRouteId;
+        const typeName = busRouteTypeName(it.routeType);
+        const nextVehId = it.first?.vehId ?? null;
         // 위치 조회가 노선 전체(getBusPosByRtid)로 바뀌어 staOrd 없는 노선도
         // 추적 가능 — 예전의 staOrd 기반 클릭 비활성은 제거.
         return (
-          // 지도 추적(행 버튼)과 즐겨찾기 별을 형제로 — 버튼 중첩(무효 HTML) 회피.
+          // 지도 추적(행 버튼)·'다음 버스 따라가기'·즐겨찾기 별을 형제로 — 버튼 중첩(무효 HTML) 회피.
           <li key={it.busRouteId} className="flex items-start gap-1">
-            <button
-              type="button"
-              onClick={() => onToggleRoute(it.busRouteId)}
-              aria-pressed={selected}
-              className={cn(
-                'flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md px-3 py-2.5 text-left text-sm transition-colors',
-                selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => onToggleRoute(it.busRouteId)}
+                aria-pressed={selected}
+                className={cn(
+                  'flex w-full min-w-0 flex-col gap-0.5 rounded-md px-3 py-2 text-left text-sm transition-colors',
+                  selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+                )}
+              >
+                {/* 짧은 번호(노선 유형 색) + 방면 — 같은 번호도 방면으로 타는 쪽을 가린다. 긴 원래 이름은 번호에 올리면 보인다. */}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    aria-hidden
+                    className="h-3.5 w-1 shrink-0 rounded-full"
+                    style={{ backgroundColor: busRouteTypeColor(it.routeType ?? '') }}
+                  />
+                  <span
+                    className="shrink-0 font-semibold tabular-nums"
+                    title={typeName ? `${typeName} · ${it.routeName}` : it.routeName}
+                  >
+                    {busRouteShortName(it)}
+                  </span>
+                  {it.direction && (
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">{it.direction} 방면</span>
+                  )}
+                </span>
+                {/* 지금 도착 문구 — 첫째·둘째 버스. */}
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 pl-2.5">
+                  <ArrivalMessage entry={it.first} primary />
+                  {it.first && it.second && <ArrivalMessage entry={it.second} />}
+                </span>
+              </button>
+              {onFollowNext && nextVehId && (
+                <button
+                  type="button"
+                  onClick={() => onFollowNext(it)}
+                  className="ml-3 inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-primary hover:bg-accent/50"
+                >
+                  <Navigation className="size-3" aria-hidden />
+                  다음 버스 따라가기
+                </button>
               )}
-            >
-              <span className="shrink-0 font-semibold tabular-nums">{it.routeName}</span>
-              <span className="flex min-w-0 flex-col items-end gap-0.5 text-right">
-                <ArrivalMessage entry={it.first} primary />
-                {it.first && it.second && <ArrivalMessage entry={it.second} />}
-              </span>
-            </button>
+              {followMissingRouteId === it.busRouteId && (
+                <p className="mx-3 mt-0.5 text-xs text-muted-foreground" role="status">
+                  지도에서 이 버스를 찾지 못했어요 — 아직 출발 전이거나 방금 운행을 마쳤을 수 있어요.
+                </p>
+              )}
+            </div>
             <BusFavoriteStar
               active={isRouteFavorite(it.busRouteId)}
               onToggle={() => onToggleRouteFavorite(it)}

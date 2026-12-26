@@ -11,6 +11,7 @@ import {
 import { formatDistanceM, formatRelativeSec, roundCoord } from '@repo/utils';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
+import { busRouteShortName } from '~/components/bus/busRouteLabel';
 import { SubwayLineBadge } from '~/components/subway/SubwayLineBadge';
 import { cn } from '~/lib/utils';
 import { ParkingNearbySection } from './ParkingSection';
@@ -230,15 +231,20 @@ const BusArrivalInline = ({ arsId }: { arsId: string }) => {
         <>
           <ul className="flex flex-col gap-1.5">
             {data.items.map((route) => (
-              <li
-                key={route.busRouteId}
-                className="flex items-baseline justify-between gap-3 text-sm"
-              >
-                <span className="shrink-0 font-semibold tabular-nums">{route.routeName}</span>
-                <span className="min-w-0 truncate text-right text-xs text-muted-foreground">
+              // 짧은 번호 + 방면(2026-12-27) — 긴 노선 이름('5001(예약)용인')만으로는 어느 쪽으로 가는 버스인지 몰랐다.
+              <li key={route.busRouteId} className="text-sm" data-testid="transit-bus-arrival">
+                <div className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="shrink-0 font-semibold tabular-nums" title={route.routeName}>
+                    {busRouteShortName(route)}
+                  </span>
+                  {route.direction && (
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">{route.direction} 방면</span>
+                  )}
+                </div>
+                <div className="truncate text-xs text-muted-foreground">
                   {route.first?.message ?? '도착 정보 없음'}
                   {route.second?.message ? ` · ${route.second.message}` : ''}
-                </span>
+                </div>
               </li>
             ))}
           </ul>

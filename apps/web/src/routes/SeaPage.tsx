@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Crosshair, ExternalLink, Loader2 } from 'lucide-react';
+import { Crosshair, ExternalLink, Info, Loader2, RotateCw } from 'lucide-react';
 import { useSeaForecast, useUserLocation } from '@repo/shared';
 import {
   SEA_ACTIVITIES,
@@ -17,14 +17,28 @@ import {
   type SeaIndexLevel,
 } from '@repo/utils';
 import { Button } from '~/components/ui/button';
+import { SeaClosedBadge } from '~/components/sea/SeaClosedBadge';
 import { SeaMap } from '~/components/sea/SeaMap';
 import { SeaSpotDetail } from '~/components/sea/SeaSpotDetail';
-import { formatSeaDistance, rankSeaSpots, seaSlotSummary, type SeaPeriod } from '~/components/sea/seaFormat';
+import {
+  SEA_NO_DATA,
+  formatSeaDistance,
+  isSeaAllClosed,
+  isSeaSlotClosed,
+  rankSeaSpots,
+  seaSlotSummary,
+  type SeaPeriod,
+} from '~/components/sea/seaFormat';
 import { cn } from '~/lib/utils';
 
 // 바다 — 국립해양조사원 생활해양예보지수로 "이번 주 바다 어디 갈까" 를 고른다. 활동 탭(해수욕·서핑·바다낚시·
 // 갯벌체험·바닷길·바다여행) × 날짜(7일) × 오전/오후를 고르면 지도 마커색과 순위 목록이 그 슬롯의 지수로 바뀌고,
 // 지점을 누르면 7일 지수 띠·세부(어종·등급)·이안류·물때를 본다. 상태는 URL(?a&d&p&sel) — 공유·뒤로가기.
+//
+// 겨울 첫 화면(2026-12-27) — 기본 탭이 해수욕인데 비수기엔 해수욕장이 전부 폐장이라 지수가 하나도 없다. ?a= 없이
+// 들어와(첫 진입) 해수욕 응답이 전부 폐장이면 바다여행을 먼저 보이고 한 줄로 알린다. 렌더 중 파생이라 주소는 그대로
+// (탭을 누르면 지금처럼 ?a= 가 붙는다). 직접 해수욕을 골랐거나 ?a=beach 로 왔으면 해수욕 그대로 두고 운영 기간이
+// 아니라고만 알린다.
 
 const LEVELS_DESC: SeaIndexLevel[] = [5, 4, 3, 2, 1];
 
@@ -34,7 +48,13 @@ const isAfternoonKst = (now: Date = new Date()): boolean => (now.getUTCHours() +
 export const SeaPage = () => {
   const [params, setParams] = useSearchParams();
   const rawActivity = params.get('a');
-  const activity: SeaActivity = isSeaActivity(rawActivity) ? rawActivity : 'beach';
+  // 주소로 고른 활동(탭을 눌렀거나 공유 링크) — 없으면 첫 진입.
+  const chosen: SeaActivity | null = isSeaActivity(rawActivity) ? rawActivity : null;
+  // 첫 화면 판정용 해수욕 예보. 활동을 골라 왔으면 그 활동 예보를 부른다 — 아래 forecastQ 와 같은 키라 요청은 하나다
+  // (훅 호출 수를 고정하려고 조건부 호출 대신 키를 맞춘다).
+  const entryQ = useSeaForecast(chosen ?? 'beach');
+  const beachAllClosed = (chosen ?? 'beach') === 'beach' && entryQ.data !== undefined && isSeaAllClosed(entryQ.data.spots);
+  const activity: SeaActivity = chosen ?? (beachAllClosed ? 'seaTrip' : 'beach');
   const forecastQ = useSeaForecast(activity);
   const userLoc = useUserLocation({ auto: false });
   const today = todayKst();
@@ -103,6 +123,30 @@ export const SeaPage = () => {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">{SEA_ACTIVITY_HINT[activity]}</p>
+          {/* 해수욕 비수기 안내 — 첫 진입이면 바다여행을 대신 보인 까닭, 해수욕을 골랐으면 운영 기간이 아니라는 것. */}
+          {beachAllClosed && (
+            <p
+              role="status"
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-sky-500/10 px-3 py-2 text-xs text-sky-800 dark:text-sky-300"
+              data-testid="sea-season-notice"
+            >
+              <Info className="size-3.5 shrink-0" aria-hidden />
+              {chosen === null ? (
+                <span>해수욕장은 모두 폐장이라 바다여행 지수를 먼저 보여 드려요.</span>
+              ) : (
+                <>
+                  <span>지금은 해수욕장 운영 기간이 아니에요 — 모든 해수욕장이 폐장이에요.</span>
+                  <button
+                    type="button"
+                    onClick={() => update({ a: 'seaTrip', sel: null })}
+                    className="font-medium underline underline-offset-2 hover:no-underline"
+                  >
+                    바다여행 지수 보기
+                  </button>
+                </>
+              )}
+            </p>
+          )}
           {/* 날짜·시간대 */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap gap-1" role="group" aria-label="날짜">
@@ -153,9 +197,17 @@ export const SeaPage = () => {
           </div>
         </header>
 
-        {forecastQ.isError ? (
-          <div className="rounded-md border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
-            바다 예보를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.
+        {/* 조회 실패 — 받아 둔 값이 없을 때만 이 상자(백그라운드 재조회 실패면 받아 둔 값을 그대로 보인다). */}
+        {forecastQ.isError && !forecastQ.data ? (
+          <div
+            className="flex flex-col items-center gap-3 rounded-md border border-dashed px-4 py-10 text-center text-sm text-muted-foreground"
+            data-testid="sea-error"
+          >
+            바다 예보를 불러오지 못했어요.
+            <Button type="button" variant="outline" size="sm" onClick={() => void forecastQ.refetch()} disabled={forecastQ.isFetching}>
+              {forecastQ.isFetching ? <Loader2 className="animate-spin" /> : <RotateCw />}
+              다시 시도
+            </Button>
           </div>
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -186,28 +238,38 @@ export const SeaPage = () => {
                 />
               ) : (
                 <ol className="flex flex-col divide-y rounded-md border" data-testid="sea-list">
-                  {ranked.map((r, i) => (
-                    <li key={r.spot.id}>
-                      <button
-                        type="button"
-                        onClick={() => update({ sel: r.spot.id })}
-                        className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-accent"
-                      >
-                        <span className="w-5 shrink-0 pt-0.5 text-right text-xs tabular-nums text-muted-foreground">{i + 1}</span>
-                        <span aria-hidden className="mt-1 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: seaIndexColor(r.slot?.level) }} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline gap-1.5">
-                            <span className="truncate text-sm font-medium">{r.spot.name}</span>
-                            <span className="shrink-0 text-xs font-semibold" style={{ color: seaIndexColor(r.slot?.level) }}>
-                              {r.slot?.label ?? '예보 없음'}
+                  {ranked.map((r, i) => {
+                    const closed = isSeaSlotClosed(r.slot);
+                    const summary = r.slot ? seaSlotSummary(activity, r.slot) : '';
+                    return (
+                      <li key={r.spot.id}>
+                        <button
+                          type="button"
+                          onClick={() => update({ sel: r.spot.id })}
+                          className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-accent"
+                        >
+                          <span className="w-5 shrink-0 pt-0.5 text-right text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+                          <span aria-hidden className="mt-1 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: seaIndexColor(r.slot?.level) }} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-baseline gap-1.5">
+                              <span className="truncate text-sm font-medium">{r.spot.name}</span>
+                              {/* 지수 라벨 → 없으면 폐장(배지만) 또는 '자료 없음'(아직 발표 전·그 시간대 예보 없음). */}
+                              {r.slot?.label ? (
+                                <span className="shrink-0 text-xs font-semibold" style={{ color: seaIndexColor(r.slot.level) }}>
+                                  {r.slot.label}
+                                </span>
+                              ) : (
+                                !closed && <span className="shrink-0 text-xs text-muted-foreground">{SEA_NO_DATA}</span>
+                              )}
+                              {closed && <SeaClosedBadge className="self-center" />}
+                              {r.distM !== null && <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatSeaDistance(r.distM)}</span>}
                             </span>
-                            {r.distM !== null && <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatSeaDistance(r.distM)}</span>}
+                            {summary && <span className="block truncate text-xs text-muted-foreground">{summary}</span>}
                           </span>
-                          {r.slot && <span className="block truncate text-xs text-muted-foreground">{seaSlotSummary(activity, r.slot)}</span>}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                        </button>
+                      </li>
+                    );
+                  })}
                   {ranked.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted-foreground">예보 지점이 없습니다.</li>}
                 </ol>
               )}
@@ -226,7 +288,7 @@ export const SeaPage = () => {
             ))}
             <span className="inline-flex items-center gap-1">
               <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: seaIndexColor(0) }} />
-              체험불가·예보 없음
+              체험불가·폐장·자료 없음
             </span>
             <span>바다낚시·서핑은 어종·등급 중 가장 좋은 지수로 색칠</span>
           </div>

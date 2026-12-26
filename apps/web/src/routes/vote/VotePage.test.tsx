@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -135,6 +135,9 @@ describe('VotePage', () => {
 
     expect(await screen.findByText('투표 링크가 만료되었어요')).toBeInTheDocument();
     expect(screen.getByText(/생성 후 7일/)).toBeInTheDocument();
+    // 상단바 없는 단독 화면이라 나갈 길을 둔다 — 홈·새 투표 만들기.
+    expect(screen.getByRole('link', { name: '홈으로' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: '새 투표 만들기' })).toHaveAttribute('href', '/vote/new');
   });
 
   it('없는 링크(404)는 잘못된 주소로 안내한다', async () => {
@@ -145,6 +148,24 @@ describe('VotePage', () => {
     renderVotePage();
 
     expect(await screen.findByText('잘못된 주소예요')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '홈으로' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: '새 투표 만들기' })).toHaveAttribute('href', '/vote/new');
+  });
+
+  it("후보마다 '가게 보기' — 새 탭으로 가게 상세(/r/:placeId), 고르던 찬성은 그대로", async () => {
+    server.use(http.get(SHARED_URL, () => HttpResponse.json(openSession())));
+
+    renderVotePage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /초밥천국/ }));
+    const link = screen.getByRole('link', { name: '초밥천국 가게 보기(새 탭)' });
+    expect(link).toHaveAttribute('href', '/r/9900000001');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(screen.getByRole('link', { name: '김밥나라 가게 보기(새 탭)' })).toHaveAttribute('href', '/r/9900000002');
+    // 링크는 토글 단추 밖(형제) — 찬성 상태와 따로 논다.
+    expect(screen.getByRole('button', { name: /초밥천국/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('button', { name: /초밥천국/ })).queryByRole('link')).toBeNull();
   });
 
   it('마감된 투표는 투표 UI 대신 결과 화면으로 전환된다', async () => {

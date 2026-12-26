@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -21,14 +21,19 @@ import { ParkingPage } from './ParkingPage';
 
 // 주차 페이지 스모크 — 지도(OL)는 목으로 바꾸고 패널 계약을 본다: ① 탭·필터 칩·상태 푸터 + 진입 중심(서울시청) 기준 주변
 // 주차장(요금 한 줄·실시간 여석) ② 행 클릭 → URL sel + 상세(오늘 운영·예상 요금·평소 혼잡도) ③ '무료만' 칩이 요청에 반영
-// ④ 충전소 탭 → 목록·상세(충전기 상태) ⑤ 공항 탭 → 거리순 목록·인천 상세(터미널 묶음·초과 주차 만차).
-// MapCanvas 목은 viewport 를 올리지 않으므로 points 요청은 나가지 않는다(뷰포트 없음 = 비활성).
+// ④ 충전소 탭 → 목록·상세(충전기 상태) ⑤ 공항 탭 → 거리순 목록·인천 상세(터미널 묶음·초과 주차 만차)
+// ⑥ 공항 거리 기준 = 내 위치(GPS) → 저장 위치 → 탭을 바꾸기 직전 지도 중심, 공항 탭에서 지도를 움직여도 순서 그대로.
+// MapCanvas 목은 스스로 viewport 를 올리지 않으므로 points 요청은 나가지 않는다(뷰포트 없음 = 비활성). 지도 이동이 필요한
+// 시험만 렌더마다 기록한 콜백(seenMapCallbacks 의 마지막)으로 뷰포트를 직접 올린다.
 
 // 지도에 넘어온 overlayMarkers 는 렌더마다 기록해 둔다 — 참조가 바뀌면 지도가 오버레이를 다시 그린다.
 const seenOverlays = vi.hoisted(() => [] as unknown[]);
+type ViewportCb = (vp: { centerLat: number; centerLng: number; zoom: number; bbox: { minLng: number; minLat: number; maxLng: number; maxLat: number } }) => void;
+const seenMapCallbacks = vi.hoisted(() => [] as { onViewportSync?: ViewportCb; onViewportChangeEnd?: ViewportCb }[]);
 vi.mock('~/components/restaurant/MapCanvas', () => ({
-  MapCanvas: forwardRef(function MockMapCanvas(props: { overlayMarkers?: unknown }, ref) {
+  MapCanvas: forwardRef(function MockMapCanvas(props: { overlayMarkers?: unknown; onViewportSync?: ViewportCb; onViewportChangeEnd?: ViewportCb }, ref) {
     seenOverlays.push(props.overlayMarkers);
+    seenMapCallbacks.push({ onViewportSync: props.onViewportSync, onViewportChangeEnd: props.onViewportChangeEnd });
     useImperativeHandle(ref, () => ({ flyTo: () => {}, flyToZoomIn: () => {}, fitToMarkers: () => {}, fitToCoords: () => {} }));
     return <div data-testid="map-canvas" />;
   }),
@@ -340,6 +345,105 @@ describe('ParkingPage', () => {
     await waitFor(() => expect(seen.lotNearby.length).toBeGreaterThan(0));
     // 서울시청(37.5665)으로는 한 번도 묻지 않았다.
     expect(seen.lotNearby.map((u) => u.searchParams.get('lat'))).toEqual(['35.1801']);
+  });
+
+  describe('공항 거리 기준(2026-12-27)', () => {
+    // 전국 공항을 넉넉히 — 국토 가운데(36.1, 127.8)에서 재면 청주·대구가 김포·인천보다 가깝다.
+    const wide: ParkingAirportsResultType = {
+      ...airports,
+      airports: [
+        ...airports.airports,
+        { code: 'CJJ', name: '청주국제공항', lat: 36.7166, lng: 127.4991, total: 900, occupied: 100, level: 'free', lots: [{ name: '제1주차장', total: 900, occupied: 100, rate: 0.11, level: 'free', updatedAt: FETCHED, usualOcc: null }] },
+        { code: 'TAE', name: '대구국제공항', lat: 35.8941, lng: 128.6589, total: 700, occupied: 300, level: 'free', lots: [{ name: '주차장', total: 700, occupied: 300, rate: 0.43, level: 'free', updatedAt: FETCHED, usualOcc: null }] },
+        { code: 'PUS', name: '김해국제공항', lat: 35.1795, lng: 128.9382, total: 2000, occupied: 900, level: 'free', lots: [{ name: '국내선', total: 2000, occupied: 900, rate: 0.45, level: 'free', updatedAt: FETCHED, usualOcc: null }] },
+      ],
+    };
+    const vpAt = (lat: number, lng: number, zoom: number) => ({
+      centerLat: lat,
+      centerLng: lng,
+      zoom,
+      bbox: { minLng: lng - 0.05, minLat: lat - 0.05, maxLng: lng + 0.05, maxLat: lat + 0.05 },
+    });
+    // 지도 이동 흉내 — programmatic(flyTo)은 sync 만, 사용자 이동은 changeEnd 까지 올린다(MapCanvas 와 같은 순서).
+    const moveMap = (lat: number, lng: number, zoom: number, user = true) =>
+      act(() => {
+        const map = seenMapCallbacks.at(-1);
+        map?.onViewportSync?.(vpAt(lat, lng, zoom));
+        if (user) map?.onViewportChangeEnd?.(vpAt(lat, lng, zoom));
+      });
+    // 뷰포트 디바운스(250ms)가 지나도록.
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    const airportNames = (): string[] =>
+      within(screen.getByTestId('parking-airport-list'))
+        .getAllByRole('button')
+        .map((b) => b.querySelector('.font-medium')?.textContent ?? '');
+
+    beforeEach(() => {
+      server.use(
+        http.get('/api/v1/parking/airports', () => HttpResponse.json(wide)),
+        http.get('/api/v1/parking/lots/points', () =>
+          HttpResponse.json({ mode: 'points', items: [], cells: [], total: 0, truncated: false, minPointZoom: 13, fetchedAt: FETCHED }),
+        ),
+      );
+    });
+
+    it('탭을 바꾸기 직전 지도 중심(서울) 기준 — 지도가 국토 가운데로 가도, 공항 탭에서 지도를 움직여도 순서 그대로', async () => {
+      renderPage();
+      await within(await screen.findByTestId('parking-lot-list')).findByText('세종로 공영주차장(시)');
+      // 사용자가 강남 쪽을 보고 있다가 공항 탭으로.
+      moveMap(37.5172, 127.0473, 15);
+      fireEvent.click(within(screen.getByTestId('parking-tabs')).getByRole('tab', { name: '공항' }));
+      // 탭 전환이 지도를 국토 가운데로 옮긴다(프로그램 이동).
+      moveMap(36.1, 127.8, 7, false);
+      await settle();
+      const list = await screen.findByTestId('parking-airport-list');
+      await within(list).findByText('김포국제공항');
+      const before = airportNames();
+      expect(before.slice(0, 3)).toEqual(['김포국제공항', '인천국제공항', '청주국제공항']);
+      expect(screen.getByTestId('parking-airport-base')).toHaveTextContent('앞서 보던 곳 기준 거리');
+
+      // 공항 탭에서 제주 쪽으로 지도를 옮겨도 목록 순서는 그대로.
+      moveMap(33.5, 126.5, 10);
+      await settle();
+      expect(airportNames()).toEqual(before);
+    });
+
+    it('저장한 내 위치가 있으면 그곳(부산) 기준 — 김해·대구가 먼저', async () => {
+      useAirLocationStore.getState().setLocation({ lat: 35.1796, lng: 129.0756, label: '부산', source: 'place' });
+      renderPage('/parking?t=airport');
+      const list = await screen.findByTestId('parking-airport-list');
+      await within(list).findByText('김해국제공항');
+      expect(airportNames().slice(0, 2)).toEqual(['김해국제공항', '대구국제공항']);
+      expect(screen.getByTestId('parking-airport-base')).toHaveTextContent('내 위치(부산) 기준 거리');
+    });
+
+    it('이번에 받은 내 위치(GPS)가 저장 위치보다 먼저 — 대구에서 내 위치를 누르면 대구 공항이 맨 위', async () => {
+      useAirLocationStore.getState().setLocation({ lat: 35.1796, lng: 129.0756, label: '부산', source: 'place' });
+      const original = navigator.geolocation;
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: { getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: 35.8714, longitude: 128.6014 } } as GeolocationPosition) },
+      });
+      try {
+        renderPage('/parking?t=airport');
+        const list = await screen.findByTestId('parking-airport-list');
+        await within(list).findByText('김해국제공항');
+        expect(airportNames()[0]).toBe('김해국제공항');
+        fireEvent.click(screen.getByRole('button', { name: '내 위치' }));
+        await waitFor(() => expect(screen.getByTestId('parking-airport-base')).toHaveTextContent('현재 위치 기준 거리'));
+        expect(airportNames()[0]).toBe('대구국제공항');
+      } finally {
+        Object.defineProperty(navigator, 'geolocation', { configurable: true, value: original });
+      }
+    });
+
+    it('저장 위치도 지도 이동도 없이 공항 탭으로 바로 들어오면 처음 연 지도 중심(서울시청) 기준', async () => {
+      renderPage('/parking?t=airport');
+      const list = await screen.findByTestId('parking-airport-list');
+      await within(list).findByText('김포국제공항');
+      expect(airportNames().slice(0, 2)).toEqual(['김포국제공항', '인천국제공항']);
+      expect(screen.getByTestId('parking-airport-base')).toHaveTextContent('서울시청 기준 거리');
+    });
   });
 
   it('로그인 사용자라도 URL 에 좌표가 있으면 저장 위치를 기다리지 않는다', async () => {

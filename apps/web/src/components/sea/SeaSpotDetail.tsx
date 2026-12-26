@@ -11,7 +11,8 @@ import {
   type SeaRipLevel,
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
-import { formatSeaDistance, seaSlotFor, seaSlotSummary, type SeaPeriod } from './seaFormat';
+import { SeaClosedBadge } from './SeaClosedBadge';
+import { SEA_NO_DATA, formatSeaDistance, isSeaSlotClosed, seaSlotFor, seaSlotSummary, seaSlotText, type SeaPeriod } from './seaFormat';
 
 // 선택 지점 상세 — 7일 × 오전/오후 지수 띠(누르면 그 날짜·시간대로) → 선택 슬롯 수치·세부(어종·등급) 지수 칩 →
 // 이안류(해수욕, 6~9월) → 가장 가까운 조석 예보지점의 만조·간조.
@@ -85,8 +86,8 @@ export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, dist
                 <span className={cn('text-[10px] tabular-nums', d === date ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{dayLabel}</span>
                 {am || pm ? (
                   <>
-                    <LevelDot slot={am} active={d === date && period === 'am'} onClick={() => onPick(d, 'am')} title={`${formatYmdWithWeekday(d)} 오전 ${am?.label ?? '예보 없음'}`} />
-                    <LevelDot slot={pm} active={d === date && period === 'pm'} onClick={() => onPick(d, 'pm')} title={`${formatYmdWithWeekday(d)} 오후 ${pm?.label ?? '예보 없음'}`} />
+                    <LevelDot slot={am} active={d === date && period === 'am'} onClick={() => onPick(d, 'am')} title={`${formatYmdWithWeekday(d)} 오전 ${seaSlotText(am)}`} />
+                    <LevelDot slot={pm} active={d === date && period === 'pm'} onClick={() => onPick(d, 'pm')} title={`${formatYmdWithWeekday(d)} 오후 ${seaSlotText(pm)}`} />
                   </>
                 ) : (
                   <LevelDot
@@ -94,7 +95,7 @@ export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, dist
                     tall={hasPeriod}
                     active={d === date}
                     onClick={() => onPick(d, period)}
-                    title={`${formatYmdWithWeekday(d)}${hasPeriod ? ' 하루' : ''} ${whole?.label ?? '예보 없음'}`}
+                    title={`${formatYmdWithWeekday(d)}${hasPeriod ? ' 하루' : ''} ${seaSlotText(whole)}`}
                   />
                 )}
               </div>
@@ -115,8 +116,9 @@ export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, dist
               {slot.label}
             </span>
           ) : (
-            <span className="text-xs text-muted-foreground">예보 없음</span>
+            !isSeaSlotClosed(slot) && <span className="text-xs text-muted-foreground">{SEA_NO_DATA}</span>
           )}
+          {isSeaSlotClosed(slot) && <SeaClosedBadge />}
         </div>
         {slot && <p className="mt-1 text-xs text-muted-foreground">{seaSlotSummary(activity, slot) || '세부 수치 없음'}</p>}
         {slot && slot.variants.length > 0 && (

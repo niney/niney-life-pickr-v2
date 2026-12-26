@@ -4,7 +4,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import type { BusArrivalsResultType, BusNearbyResultType, BusStationSearchResultType } from '@repo/api-contract';
+import type {
+  BusArrivalsResultType,
+  BusNearbyResultType,
+  BusPositionsResultType,
+  BusRouteDetailResultType,
+  BusStationSearchResultType,
+} from '@repo/api-contract';
 import { useAuthStore, useBusFavoriteStore, useSubwayFavoriteStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { useTransitFavExpandStore } from '~/stores/transitFavExpandStore';
@@ -14,7 +20,8 @@ import { BusPage } from './BusPage';
 //  ① 지도·패널을 한 벌만 마운트(데스크톱/모바일을 CSS 숨김으로 두 벌 두던 것을 JS 분기로)
 //  ② 주변 모드에서 페이지가 리렌더돼도(도착 폴링) 마커 배열 참조가 유지되고 fitToMarkers 가 재발화하지 않는다
 //  ③ 모바일 — 정류장 선택 중에는 숨은 목록 시트에 즐겨찾기 섹션을 두지 않는다(미리보기 폴링 중단)
-// MapCanvas 목은 받은 markers 참조와 imperative 호출(fit/fly)을 기록한다.
+//  ④ 도착 행 — 짧은 번호·방면·'다음 버스 따라가기'(누를 때만 위치 조회, 그 차량 따라가기·못 찾으면 한 줄)
+// MapCanvas 목은 받은 markers 참조·따라가는 차량 id 와 imperative 호출(fit/fly)을 기록한다.
 
 const mapSpy = vi.hoisted(() => ({
   fitToMarkers: vi.fn(),
@@ -23,10 +30,12 @@ const mapSpy = vi.hoisted(() => ({
   fitToCoords: vi.fn(),
   // 렌더마다 받은 markers 배열(참조 비교용).
   markers: [] as unknown[][],
+  // 렌더마다 받은 followVehicleId(따라가는 차량 — 'veh-<vehId>').
+  follow: [] as (string | null | undefined)[],
 }));
 
 vi.mock('~/components/restaurant/MapCanvas', () => ({
-  MapCanvas: forwardRef(function MockMapCanvas(props: { markers: unknown[] }, ref) {
+  MapCanvas: forwardRef(function MockMapCanvas(props: { markers: unknown[]; followVehicleId?: string | null }, ref) {
     useImperativeHandle(ref, () => ({
       flyTo: mapSpy.flyTo,
       flyToZoomIn: mapSpy.flyToZoomIn,
@@ -34,6 +43,7 @@ vi.mock('~/components/restaurant/MapCanvas', () => ({
       fitToCoords: mapSpy.fitToCoords,
     }));
     mapSpy.markers.push(props.markers);
+    mapSpy.follow.push(props.followVehicleId);
     return <div data-testid="map-canvas" />;
   }),
 }));
@@ -131,6 +141,7 @@ beforeEach(() => {
   mapSpy.flyToZoomIn.mockClear();
   mapSpy.fitToCoords.mockClear();
   mapSpy.markers = [];
+  mapSpy.follow = [];
   useHandlers();
 });
 
@@ -194,6 +205,101 @@ describe('BusPage (데스크톱 — matchMedia 없음 = xl 이상)', () => {
     expect(mapSpy.fitToMarkers.mock.calls.length).toBe(fitCalls);
     // 선택 정류장으로는 한 번 이동한다.
     expect(mapSpy.flyTo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BusPage 도착 행 — 짧은 번호·방면·다음 버스 따라가기(2026-12-27)', () => {
+  const ROUTE = '200000001';
+  const arrivals: BusArrivalsResultType = {
+    arsId: S1.arsId,
+    items: [
+      {
+        busRouteId: ROUTE,
+        routeName: '5001(예약)용인',
+        routeAbbr: '5001예',
+        direction: '강남역',
+        routeType: '6',
+        staOrd: 5,
+        first: { vehId: '111', message: '3분후[2번째 전]' },
+        second: { vehId: '222', message: '15분후[8번째 전]' },
+      },
+      {
+        busRouteId: '100100002',
+        routeName: '6411',
+        routeAbbr: '6411',
+        direction: null,
+        routeType: '4',
+        staOrd: 9,
+        // 운행 종료 — 따라갈 차량이 없다.
+        first: { vehId: null, message: '운행종료' },
+        second: null,
+      },
+    ],
+    fetchedAt: FETCHED_AT,
+    stale: false,
+  };
+  const positions = (vehIds: string[]): BusPositionsResultType => ({
+    busRouteId: ROUTE,
+    items: vehIds.map((vehId, i) => ({ vehId, plainNo: null, lat: 37.5 + i * 0.01, lng: 127.0, sectOrd: 3, stopFlag: '0' })),
+    fetchedAt: FETCHED_AT,
+    stale: false,
+  });
+  const detail: BusRouteDetailResultType = {
+    busRouteId: ROUTE,
+    info: { routeName: '5001예', routeType: '6', stStationName: '용인', edStationName: '강남역', lengthKm: null, termMin: null, firstBusTime: null, lastBusTime: null, corpName: null },
+    path: [],
+    stations: [],
+    fetchedAt: FETCHED_AT,
+    source: 'cache',
+  };
+  let positionCalls: string[] = [];
+  const serve = (vehIds: string[]) => {
+    positionCalls = [];
+    server.use(
+      http.get('/api/v1/bus/stations/:arsId/arrivals', () => HttpResponse.json(arrivals)),
+      http.get('/api/v1/bus/routes/:id/positions', ({ params }) => {
+        positionCalls.push(String(params.id));
+        return HttpResponse.json(positions(vehIds));
+      }),
+      http.get('/api/v1/bus/routes/:id/detail', () => HttpResponse.json(detail)),
+    );
+  };
+
+  it('행 = 짧은 번호(유형 색) + "○○ 방면", 그 아래 도착 문구 — 따라가기 단추는 첫 도착 차량이 있는 행에만, 누르기 전엔 위치 조회 없음', async () => {
+    serve(['111']);
+    renderPage(`/bus?q=${encodeURIComponent('시청')}&stId=${S1.stId}`);
+    const list = await screen.findByTestId('bus-arrival-list');
+    const num = await within(list).findByText('5001예');
+    // 긴 원래 이름은 번호에 올리면(title) 보인다.
+    expect(num).toHaveAttribute('title', '광역 · 5001(예약)용인');
+    expect(within(list).queryByText('5001(예약)용인')).toBeNull();
+    expect(within(list).getByText('강남역 방면')).toBeInTheDocument();
+    expect(within(list).getByText('3분후[2번째 전]')).toBeInTheDocument();
+    expect(within(list).getByText('15분후[8번째 전]')).toBeInTheDocument();
+    expect(within(list).getAllByRole('button', { name: '다음 버스 따라가기' })).toHaveLength(1);
+    expect(positionCalls).toEqual([]);
+  });
+
+  it("'다음 버스 따라가기' → 노선 추적을 켜고(위치 조회 1번) 지도가 그 차량(first.vehId)을 따라간다 — 알약 번호도 짧은 번호", async () => {
+    serve(['222', '111']);
+    renderPage(`/bus?q=${encodeURIComponent('시청')}&stId=${S1.stId}`);
+    const list = await screen.findByTestId('bus-arrival-list');
+    fireEvent.click(await within(list).findByRole('button', { name: '다음 버스 따라가기' }));
+    await waitFor(() => expect(mapSpy.follow.at(-1)).toBe('veh-111'));
+    expect(positionCalls).toEqual([ROUTE]);
+    expect(within(list).getByRole('button', { name: /5001예/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('5001예번 따라가는 중')).toBeInTheDocument();
+    expect(screen.queryByText(/지도에서 이 버스를 찾지 못했어요/)).toBeNull();
+  });
+
+  it('누른 뒤 받은 위치 응답에 그 차량이 없으면 따라가지 않고 그 행 아래 한 줄로 알린다', async () => {
+    serve(['333']);
+    renderPage(`/bus?q=${encodeURIComponent('시청')}&stId=${S1.stId}`);
+    const list = await screen.findByTestId('bus-arrival-list');
+    fireEvent.click(await within(list).findByRole('button', { name: '다음 버스 따라가기' }));
+    expect(await within(list).findByText(/지도에서 이 버스를 찾지 못했어요/)).toBeInTheDocument();
+    expect(positionCalls).toEqual([ROUTE]);
+    expect(mapSpy.follow.some((id) => id)).toBe(false);
   });
 });
 

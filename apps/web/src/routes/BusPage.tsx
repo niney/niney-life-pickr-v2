@@ -1,5 +1,10 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { BusNearbyItemType, BusPositionItemType, BusStationItemType } from '@repo/api-contract';
+import type {
+  BusArrivalItemType,
+  BusNearbyItemType,
+  BusPositionItemType,
+  BusStationItemType,
+} from '@repo/api-contract';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -22,6 +27,7 @@ import {
 } from '@repo/shared';
 import { usePublicLayout } from '~/components/PublicLayout';
 import { BusArrivalPanel } from '~/components/bus/BusArrivalPanel';
+import { busRouteShortName } from '~/components/bus/busRouteLabel';
 import {
   BusStationList,
   BusStationListBody,
@@ -98,6 +104,16 @@ export const BusPage = () => {
   // 넘겨준다. URL(near)은 명시 액션의 몫이라 건드리지 않는다 — history 오염
   // 방지, 새로고침 시 마지막 명시 지점으로 복원. 명시 액션 시 null 로 리셋.
   const [autoNear, setAutoNear] = useState<{ lat: number; lng: number } | null>(null);
+
+  // 도착 행 '다음 버스 따라가기' 요청(2026-12-27) — 로컬 상태(URL 미포함, 지하철 '지도에서 보기'와 같다). at = 요청
+  // 시각: 매 탭을 새 요청으로 가르고(지도가 nonce 로 쓴다), 그 뒤에 받은 위치 응답에도 차량이 없으면 '찾지 못함'으로
+  // 본다. found = 위치 응답에서 한 번이라도 찾았는지 — 찾은 뒤 운행을 마쳐 사라지는 건 지도가 따로 알린다.
+  const [followReq, setFollowReq] = useState<{
+    busRouteId: string;
+    vehId: string;
+    at: number;
+    found: boolean;
+  } | null>(null);
   // 실제 조회·기준점 마커에 쓰는 좌표 — 자동 조회가 있으면 그쪽이 우선.
   const effectiveNear = nearMode ? (autoNear ?? near) : null;
 
@@ -389,6 +405,7 @@ export const BusPage = () => {
   // 있다 — 별도 정리 없이 stId/routeId 만 세팅한다.
   const handleSelectFavoriteRoute = useCallback(
     (favStId: string, busRouteId: string) => {
+      setFollowReq(null);
       setSearchParams(
         (prev) => {
           const sp = new URLSearchParams(prev);
@@ -439,10 +456,28 @@ export const BusPage = () => {
     );
   }, [setSearchParams]);
 
-  // 노선 행 클릭 — 재클릭 시 해제(토글).
+  // 노선 행 클릭 — 재클릭 시 해제(토글). 앞서 건 '다음 버스 따라가기' 요청은 비운다 — 못 찾은 채 남은 요청이 노선을
+  // 다시 켰을 때 뒤늦게 따라가기를 걸지 않게.
   const handleToggleRoute = useCallback(
-    (id: string) => setParam('routeId', id === routeId ? null : id),
+    (id: string) => {
+      setFollowReq(null);
+      setParam('routeId', id === routeId ? null : id);
+    },
     [setParam, routeId],
+  );
+
+  // '다음 버스 따라가기' — 그 노선을 추적(routeId, 이미 추적 중이면 그대로)하고 첫 도착 차량(first.vehId)을 지도가
+  // 따라가게 요청한다. 위치 폴링(하루 한도)은 노선 추적이 켜질 때만 돈다 — 이 누름이 곧 사용자의 선택이다. 모바일은
+  // 상세 시트를 내린다(따라가는 버스는 지도 한가운데라 반쯤 올라온 시트에 가린다).
+  const handleFollowNext = useCallback(
+    (item: BusArrivalItemType) => {
+      const vehId = item.first?.vehId;
+      if (!vehId) return;
+      setFollowReq({ busRouteId: item.busRouteId, vehId, at: Date.now(), found: false });
+      setParam('routeId', item.busRouteId);
+      if (!isDesktop) setDetailSnap('peek');
+    },
+    [setParam, isDesktop, setDetailSnap],
   );
 
   const { mutate: refreshMutate, isPending: refreshPending } = refresh;
@@ -553,6 +588,25 @@ export const BusPage = () => {
   // 노선 선택 중일 때만 지도에 차량 마커 — 해제 시 즉시 제거.
   const vehicles = routeId ? (positions.data?.items ?? EMPTY_VEHICLES) : EMPTY_VEHICLES;
 
+  // '다음 버스 따라가기' 요청의 지금 상태 — 지금 추적 중인 노선의 요청만 본다(노선을 끄거나 바꾸면 자연히 무효).
+  // 지도에는 그 차량이 위치 응답에 있을 때만 요청을 내린다. 처음 찾으면 found 로 적어 두고(렌더 중 상태 조정), 누른
+  // 뒤 받은 위치 응답(자리표시 아님)에도 없으면 '찾지 못함'.
+  const followTarget = followReq !== null && followReq.busRouteId === routeId ? followReq : null;
+  const followVehiclePresent =
+    followTarget !== null && vehicles.some((v) => v.vehId === followTarget.vehId);
+  if (followTarget && followVehiclePresent && !followTarget.found) {
+    setFollowReq({ ...followTarget, found: true });
+  }
+  const followMissing =
+    followTarget !== null &&
+    !followTarget.found &&
+    !followVehiclePresent &&
+    positions.isSuccess &&
+    !positions.isPlaceholderData &&
+    positions.dataUpdatedAt >= followTarget.at;
+  const mapFollowRequest =
+    followTarget && followVehiclePresent ? { vehId: followTarget.vehId, nonce: followTarget.at } : null;
+
   const arrivalPanel = selectedStation ? (
     <BusArrivalPanel
       station={selectedStation}
@@ -596,6 +650,8 @@ export const BusPage = () => {
         })
       }
       routeInfo={routeInfo}
+      onFollowNext={handleFollowNext}
+      followMissingRouteId={followMissing ? followTarget.busRouteId : null}
     />
   ) : null;
 
@@ -711,8 +767,10 @@ export const BusPage = () => {
             crossToggleVisible={crossToggleVisible}
             items={mapItemsForMap}
             vehicles={vehicles}
-            vehicleLabel={selectedArrival?.routeName ?? routeInfo?.routeName ?? null}
+            // 알약·'○번 따라가는 중'은 짧은 번호(경기·광역 rtNm 은 '5001(예약)용인'처럼 길다). 노선 상세도 짧은 번호 우선.
+            vehicleLabel={selectedArrival ? busRouteShortName(selectedArrival) : (routeInfo?.routeName ?? null)}
             vehicleColor={routeColor}
+            followRequest={mapFollowRequest}
             myLocation={effectiveNear}
             selectedStId={stId}
             onSelectMarker={handleSelect}

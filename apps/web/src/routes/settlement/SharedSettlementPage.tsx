@@ -90,8 +90,10 @@ export const SharedSettlementPage = () => {
         </div>
       </div>
 
+      {/* 바닥 — 받은 사람이 직접 정산을 시작하는 입구(2026-12-27, 예전엔 홈으로 갔다). 정산은 로그인이 필요하다 —
+          로그인 뒤 이리로 돌아오는 건 로그인 화면 몫. */}
       <footer className="mt-auto border-t bg-muted/30 px-4 py-3 text-center text-xs text-muted-foreground">
-        <Link to="/" className="hover:text-foreground">
+        <Link to="/me/settlements/new" className="hover:text-foreground">
           🎲 Life Pickr 에서 정산하기
         </Link>
       </footer>

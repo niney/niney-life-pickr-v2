@@ -90,6 +90,9 @@ interface Props {
   // 겸표시 토글 칩 노출 여부(주변 모드 && 집중 모드 아님). 칩의 on/off 상태는
   // transitCrossShowStore 가 관리.
   crossToggleVisible?: boolean;
+  // 도착 패널 '다음 버스 따라가기' — 따라갈 차량(vehId)과 요청 구분값(nonce — 같은 버스를 다시 눌러도 새 요청). 상위는
+  // 그 차량이 위치 응답(vehicles)에 있을 때만 내려 준다(없는 차량을 따라가기로 두면 아래 '운행 종료' 판정이 바로 푼다).
+  followRequest?: { vehId: string; nonce: number } | null;
 }
 
 // 재검색(수동/자동) 트리거 임계 — 기준점에서 지도 중심이 이만큼 벗어나야.
@@ -123,6 +126,7 @@ export const BusStationsMap = ({
   overlayMarkers,
   onOverlaySelect,
   crossToggleVisible,
+  followRequest,
 }: Props) => {
   const config = useMapPublicConfig();
   const apiKey = config.data?.apiKey ?? null;
@@ -158,6 +162,15 @@ export const BusStationsMap = ({
     setFollowId(null);
     setFollowPaused(false);
   }, []);
+  // 도착 패널 '다음 버스 따라가기' 요청 반영(2026-12-27) — 처음 보는 요청(nonce)이면 렌더 중에 그 차량 따라가기로
+  // 바꾼다. 이전 값과 견줘 상태를 맞추는 패턴(useMapSheets 와 같다) — effect 로 미루면 한 프레임 늦게 걸린다. 같은
+  // 요청은 한 번만 반영하므로, 따라가기를 끄거나(X) 지도를 만져 멈춘 뒤 폴링이 와도 다시 끌려가지 않는다.
+  const [appliedFollowNonce, setAppliedFollowNonce] = useState<number | null>(null);
+  if (followRequest && followRequest.nonce !== appliedFollowNonce) {
+    setAppliedFollowNonce(followRequest.nonce);
+    setFollowPaused(false);
+    setFollowId(`${VEHICLE_ID_PREFIX}${followRequest.vehId}`);
+  }
   // paused 아닐 때만 추적 대상을 내린다 — 조작으로 끊기면 null 이 되고, 재개
   // 시 다시 id 로 돌아와 재센터링을 트리거한다.
   const followVehicleId = followId && !followPaused ? followId : null;
