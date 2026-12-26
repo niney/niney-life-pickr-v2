@@ -8,6 +8,13 @@
  */
 export class MealMutationBarrier {
   private readonly tails = new Map<string, Promise<void>>();
+  // 사용자 쓰기가 끝날 때마다 오르는 번호 — 쓰기 전에 시작한 읽기 계산(영양소 점검 합류)에 쓰기 뒤의 요청이 끼지 않게
+  // 가른다. 쓰기를 한 사용자만 키가 생긴다(단일 인스턴스, 사용자 수만큼).
+  private readonly versions = new Map<string, number>();
+
+  version(userId: string): number {
+    return this.versions.get(userId) ?? 0;
+  }
 
   async runExclusive<T>(userId: string, task: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(userId) ?? Promise.resolve();
@@ -22,6 +29,7 @@ export class MealMutationBarrier {
     try {
       return await task();
     } finally {
+      this.versions.set(userId, this.version(userId) + 1);
       release();
       if (this.tails.get(userId) === tail) this.tails.delete(userId);
     }

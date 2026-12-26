@@ -14,7 +14,7 @@ import { normalizeTerm } from '../../lib/text.js';
 import { synonymVariants } from './engine/parse.js';
 import type { Lexicon } from './engine/index.js';
 import { CATEGORY_WORDS, pickNutritionDonor, type NutritionDonor } from './food-nutrition.service.js';
-import { MACRO_PER100_KEYS, NUTRIENT_KEYS, parseNutrientsPer100g, type NutrientKey } from './food-nutrients.js';
+import { MACRO_PER100_KEYS, NUTRIENT_KEYS, nutrientsPer100gOf, type NutrientKey } from './food-nutrients.js';
 import { kcalPer100gOf } from './food-serving.js';
 import { MENU_CANDIDATE_LIMIT, pickMenuCandidates } from './menu-nutrition-candidates.js';
 
@@ -45,7 +45,7 @@ export const isNutrientProfileRow = (row: {
 }): boolean => {
   const kcal100 = kcalPer100gOf(row);
   if (kcal100 === null || kcal100 <= 0) return false;
-  const per100 = parseNutrientsPer100g(row.nutrientsPer100gJson);
+  const per100 = nutrientsPer100gOf(row.nutrientsPer100gJson);
   return VITAMIN_MINERAL_KEYS.some((k) => per100[k] !== undefined);
 };
 

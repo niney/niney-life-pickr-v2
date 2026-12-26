@@ -27,6 +27,7 @@ import { adapterCache, type AdapterCache } from '../ai/adapter-cache.js';
 import type { AiConfigService } from '../ai/ai.config.service.js';
 import type { LLMProvider } from '../ai/adapters/llm-provider.js';
 import type { OperationLogService } from '../logs/operation-log.service.js';
+import { SYNC_LLM_TIMEOUT_MAX_MS } from '../../lib/edge-timeout.js';
 import { mealDataGeneration, mealMutationBarrier } from '../meal/meal-mutation-barrier.js';
 import { NUTRIENT_DEFS, NUTRITION_DISCLAIMER, type NutrientDef } from './meal-nutrition.defs.js';
 import {
@@ -49,7 +50,8 @@ import { MealNutritionService, SPARSE_ENERGY_RATIO } from './meal-nutrition.serv
 const LLM_TIMEOUT_MS = 90_000;
 // 어드민이 추론을 켜면 사고 토큰만큼 출력 예산·대기 시간을 늘린다(utils thinkMaxTokens·thinkTimeoutMs, 상한) —
 // kimi-k3.1-pro 실측: 사고+본문 보통 4천·최대 6.4천 토큰, 최대 70초(배수 ×2 예산 4,000 에 보통이 걸렸다).
-const LLM_TIMEOUT_MAX_MS = 240_000;
+// 상한은 Cloudflare 100초 안(lib/edge-timeout) — 예전 240초는 추론을 켜면 524 로 끊길 수 있었다.
+const LLM_TIMEOUT_MAX_MS = SYNC_LLM_TIMEOUT_MAX_MS;
 const LLM_MAX_TOKENS = 2000;
 const LLM_NUM_CTX = 8192;
 const LLM_TEMPERATURE = 0.3;

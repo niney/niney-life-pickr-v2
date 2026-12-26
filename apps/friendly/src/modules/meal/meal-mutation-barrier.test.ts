@@ -66,6 +66,20 @@ describe('MealMutationBarrier', () => {
     expect(order).toEqual(['next']);
     expect(barrier.pendingUserCount()).toBe(0);
   });
+
+  it('version — 그 사용자의 쓰기가 끝날 때마다(실패해도) 오르고, 다른 사용자는 그대로다', async () => {
+    const barrier = new MealMutationBarrier();
+    expect(barrier.version('u')).toBe(0);
+    await barrier.runExclusive('u', async () => undefined);
+    expect(barrier.version('u')).toBe(1);
+    await expect(
+      barrier.runExclusive('u', async () => {
+        throw new Error('fail');
+      }),
+    ).rejects.toThrow('fail');
+    expect(barrier.version('u')).toBe(2);
+    expect(barrier.version('other')).toBe(0);
+  });
 });
 
 describe('MealDataGeneration', () => {

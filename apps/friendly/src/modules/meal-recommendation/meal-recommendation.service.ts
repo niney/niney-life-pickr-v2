@@ -23,6 +23,7 @@ import {
   type MealRecommendationType,
   type MealSlotType,
 } from '@repo/api-contract';
+import { SYNC_LLM_TIMEOUT_MAX_MS } from '../../lib/edge-timeout.js';
 import { extractFirstJsonObject } from '../../lib/json.js';
 import { thinkMaxTokens, thinkOptionFor, thinkOptionForModel, thinkTimeoutMs, type ThinkOption } from '@repo/utils';
 import { normalizeTerm } from '../../lib/text.js';
@@ -72,9 +73,10 @@ import {
 // 같은 날·끼니·프로필이면 캐시된 결과를 재사용한다(force 로만 새로 호출).
 
 const LLM_TIMEOUT_MS = 60_000;
-// 어드민이 추론을 켜면 사고 토큰만큼 출력 예산·대기 시간을 늘린다(utils thinkMaxTokens·thinkTimeoutMs, 상한 240초) —
-// kimi-k3.1-pro 실측: 사고+본문 보통 1.6~3천·최대 4.7~5.2천 토큰, 최대 63~74초.
-const LLM_TIMEOUT_MAX_MS = 240_000;
+// 어드민이 추론을 켜면 사고 토큰만큼 출력 예산·대기 시간을 늘린다(utils thinkMaxTokens·thinkTimeoutMs) —
+// kimi-k3.1-pro 실측: 사고+본문 보통 1.6~3천·최대 4.7~5.2천 토큰, 최대 63~74초. 상한은 Cloudflare 100초 안
+// (lib/edge-timeout) — 예전 240초는 추론을 켜면 524 로 끊길 수 있었다. 넘으면 점수 상위 폴백.
+const LLM_TIMEOUT_MAX_MS = SYNC_LLM_TIMEOUT_MAX_MS;
 const LLM_MAX_TOKENS = 1200;
 const LLM_NUM_CTX = 8192;
 const LLM_TEMPERATURE = 0.4;

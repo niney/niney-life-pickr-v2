@@ -127,6 +127,8 @@ interface RefContext {
 export class FoodNutrientRefService {
   private indexCache: (RefContext & { at: number }) | null = null;
   private indexLoading: Promise<RefContext> | null = null;
+  // invalidate 마다 오른다 — 그 전에 시작한 다시 만들기의 결과를 남기지 않는다.
+  private indexGen = 0;
   private readonly failures: FailureBackoff;
   private readonly gate: AsyncGate;
   private readonly inflight = new Set<string>();
@@ -139,47 +141,64 @@ export class FoodNutrientRefService {
     this.gate = opts.gate ?? new AsyncGate(BACKGROUND_CHAINS, { maxQueue: BACKGROUND_QUEUE });
   }
 
-  /** 기준 후보(영양소 + 100g당 열량이 있는 활성 행)와 어휘 — 10분 메모. 카탈로그 적재·어드민 수정 뒤엔 invalidate. */
+  /**
+   * 기준 후보(영양소 + 100g당 열량이 있는 활성 행)와 어휘 — 10분 메모. 카탈로그 적재·어드민 수정 뒤엔 invalidate(바로 버림).
+   * 10분이 지나면 다시 만드는 동안 지난 색인을 그대로 쓴다 — 영양 탭·통계는 하루 열 번 남짓이라 거의 늘 식어 있어, 요청마다
+   * 2천여 행을 읽어 색인을 새로 만드느라 수십 ms 를 더 기다렸다(운영 /meals/nutrition p50 110ms, 데운 상태 약 15ms).
+   */
   async context(): Promise<RefContext> {
     const c = this.indexCache;
     if (c && Date.now() - c.at < INDEX_TTL_MS) return c;
-    this.indexLoading ??= (async () => {
-      try {
-        const [rows, lex] = await Promise.all([
-          this.prisma.foodItem.findMany({
-            where: { active: true, nutrientsPer100gJson: { not: null } },
-            select: ROW_SELECT,
-          }),
-          loadLexicon(this.prisma),
-        ]);
-        const profiles = rows.filter(isNutrientProfileRow);
-        const toCandidate = (r: (typeof rows)[number]): NutrientRefCandidate => ({
-          id: r.id,
-          name: r.name,
-          nameNorm: r.nameNorm,
-          aliasNormsJson: r.aliasNormsJson,
-          dishType: r.dishType,
-          mainIngredient: r.mainIngredient,
-          kcal: r.kcal,
-          servingG: r.servingG,
-          kcalPer100g: r.kcalPer100g,
-        });
-        const value: RefContext = {
-          index: buildNutrientRefIndex(profiles.map(toCandidate)),
-          macroIndex: buildNutrientRefIndex(profiles.filter(hasMacros).map(toCandidate)),
-          lex,
-        };
-        this.indexCache = { ...value, at: Date.now() };
-        return value;
-      } finally {
-        this.indexLoading = null;
-      }
-    })();
-    return this.indexLoading;
+    const loading = this.loadContext();
+    if (c) {
+      void loading.catch(() => undefined);
+      return c;
+    }
+    return loading;
+  }
+
+  private loadContext(): Promise<RefContext> {
+    if (this.indexLoading) return this.indexLoading;
+    const gen = this.indexGen;
+    const loading = (async (): Promise<RefContext> => {
+      const [rows, lex] = await Promise.all([
+        this.prisma.foodItem.findMany({
+          where: { active: true, nutrientsPer100gJson: { not: null } },
+          select: ROW_SELECT,
+        }),
+        loadLexicon(this.prisma),
+      ]);
+      const profiles = rows.filter(isNutrientProfileRow);
+      const toCandidate = (r: (typeof rows)[number]): NutrientRefCandidate => ({
+        id: r.id,
+        name: r.name,
+        nameNorm: r.nameNorm,
+        aliasNormsJson: r.aliasNormsJson,
+        dishType: r.dishType,
+        mainIngredient: r.mainIngredient,
+        kcal: r.kcal,
+        servingG: r.servingG,
+        kcalPer100g: r.kcalPer100g,
+      });
+      const value: RefContext = {
+        index: buildNutrientRefIndex(profiles.map(toCandidate)),
+        macroIndex: buildNutrientRefIndex(profiles.filter(hasMacros).map(toCandidate)),
+        lex,
+      };
+      // 만드는 사이 invalidate 됐으면(카탈로그가 바뀜) 남기지 않는다 — 다음 요청이 새로 만든다.
+      if (gen === this.indexGen) this.indexCache = { ...value, at: Date.now() };
+      return value;
+    })().finally(() => {
+      if (this.indexLoading === loading) this.indexLoading = null;
+    });
+    this.indexLoading = loading;
+    return loading;
   }
 
   invalidate(): void {
     this.indexCache = null;
+    this.indexLoading = null;
+    this.indexGen += 1;
   }
 
   /**

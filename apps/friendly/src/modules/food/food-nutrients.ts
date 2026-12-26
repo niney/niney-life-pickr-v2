@@ -161,6 +161,26 @@ export const parseNutrientsPer100g = (json: string | null | undefined): Nutrient
   }
 };
 
+// 읽기 전용 풀이 — 영양소 점검·통계가 같은 카탈로그 행의 JSON 을 항목·영양소마다 다시 풀던 것(400일 3.5천 항목에
+// JSON.parse 1.4만 번, 동기 35~49ms)을 문자열 단위로 기억한다. 돌려준 객체는 여럿이 함께 쓰므로 얼려 둔다 — 고쳐 쓸 값이
+// 필요하면 parseNutrientsPer100g. 상한을 넘으면 먼저 넣은 것부터 잊는다(카탈로그 행 수 정도면 넉넉하다).
+const PER100_MEMO_MAX = 5_000;
+const per100Memo = new Map<string, NutrientsPer100g>();
+const EMPTY_PER100: NutrientsPer100g = Object.freeze({});
+
+export const nutrientsPer100gOf = (json: string | null | undefined): Readonly<NutrientsPer100g> => {
+  if (!json) return EMPTY_PER100;
+  const hit = per100Memo.get(json);
+  if (hit) return hit;
+  const parsed = Object.freeze(parseNutrientsPer100g(json));
+  if (per100Memo.size >= PER100_MEMO_MAX) {
+    const oldest = per100Memo.keys().next();
+    if (!oldest.done) per100Memo.delete(oldest.value);
+  }
+  per100Memo.set(json, parsed);
+  return parsed;
+};
+
 /** 값이 하나도 없으면 null(칼럼이 비어 있어야 "아직 모름"으로 다시 채울 수 있다). */
 export const serializeNutrientsPer100g = (
   nutrients: NutrientsPer100g | null | undefined,

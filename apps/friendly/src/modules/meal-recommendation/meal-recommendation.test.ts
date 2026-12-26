@@ -1058,7 +1058,8 @@ describe('MealRecommendationService (격리 DB)', () => {
     });
     try {
       await build('kimi-k3.1-pro').create('rec-u', opts, TODAY);
-      expect(provider.calls.at(-1)).toMatchObject({ model: 'kimi-k3.1-pro', think: 'high', maxTokens: 6200, timeoutMs: 180_000 });
+      // 대기는 Cloudflare 100초 안(lib/edge-timeout, 90초) — 예전엔 180초까지 기다려 524 로 끊길 수 있었다.
+      expect(provider.calls.at(-1)).toMatchObject({ model: 'kimi-k3.1-pro', think: 'high', maxTokens: 6200, timeoutMs: 90_000 });
       // kimi 가 아닌 모델에는 어드민 추론을 적용하지 않는다(규칙대로).
       await build('gpt-oss:120b').create('rec-u', opts, TODAY);
       expect(provider.calls.at(-1)).toMatchObject({ think: 'low', maxTokens: 1200 });

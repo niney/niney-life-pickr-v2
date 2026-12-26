@@ -15,11 +15,12 @@ import {
   mealServingNutrition,
   type ServingCatalogRow,
 } from '../food/food-serving.js';
-import { parseNutrientsPer100g, type NutrientsPer100g } from '../food/food-nutrients.js';
+import { nutrientsPer100gOf, parseNutrientsPer100g, type NutrientsPer100g } from '../food/food-nutrients.js';
 import { isNutrientProfileRow, type NutrientRefTarget } from '../food/food-nutrient-ref.js';
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
 import { parseJsonStringArray } from '../food/food.service.js';
 import { extrasKnownDates } from '../meal/meal-extras.js';
+import { mealMutationBarrier } from '../meal/meal-mutation-barrier.js';
 import { MealPreferenceService } from '../meal/meal-preference.service.js';
 import { skippedByDate } from '../meal/meal-skip.service.js';
 import { commonMealNorms } from '../meal-recommendation/common-meals.js';
@@ -178,7 +179,7 @@ const per100Of = (
 const macroPerKcal = (c: AnalysisCatalogRow, key: 'carbG' | 'fatG' | 'sugarG'): number | null => {
   const serving = c[key];
   if (serving !== null && serving !== undefined && c.kcal !== null && c.kcal > 0) return serving / c.kcal;
-  const per100 = parseNutrientsPer100g(c.nutrientsPer100gJson)[key];
+  const per100 = nutrientsPer100gOf(c.nutrientsPer100gJson)[key];
   const kcal100 = kcalPer100gOf(c);
   return per100 !== undefined && kcal100 !== null && kcal100 > 0 ? per100 / kcal100 : null;
 };
@@ -203,15 +204,15 @@ export interface ItemNutrients {
   hasVitamins: boolean;
   /** 영양소별 먹은 양 — 값을 아는 영양소만 들어 있다. */
   values: Map<KdriNutrient, number>;
-  /** 기준 행의 100g당 값과 먹은 양의 100g 배수(먹은 열량 ÷ 100g당 열량) — 점검 밖 성분(포화지방·콜레스테롤)을 같은 풀이로 꺼낸다. */
-  per100: NutrientsPer100g;
+  /** 기준 행의 100g당 값과 먹은 양의 100g 배수(먹은 열량 ÷ 100g당 열량) — 점검 밖 성분(포화지방·콜레스테롤)을 같은 풀이로 꺼낸다. 읽기 전용(공용). */
+  per100: Readonly<NutrientsPer100g>;
   factor: number | null;
   /**
    * 탄수화물·지방·당류(그리고 포화지방·콜레스테롤)를 빌릴 기준 음식 — 탄단지를 아는 후보 안에서 찾은 것(macroRows). 행 자신이
    * 비타민은 가졌지만 탄단지가 빈 경우(공기밥 ← 쌀밥)에도 찾는다. 비타민 풀이(ref·values)에는 쓰지 않는다.
    */
   macroRef: AnalysisCatalogRow | null;
-  macroPer100: NutrientsPer100g;
+  macroPer100: Readonly<NutrientsPer100g>;
   macroFactor: number | null;
 }
 
@@ -235,7 +236,8 @@ export const resolveItemNutrients = (
     ? null
     : ((row?.nameNorm ? refRows.get(row.nameNorm) : undefined) ?? refRows.get(itemNorm) ?? null);
   const basis = own ?? ref ?? row;
-  const per100: NutrientsPer100g = basis ? parseNutrientsPer100g(basis.nutrientsPer100gJson) : {};
+  // 읽기 전용(얼린 공용 객체) — 항목마다 같은 행의 JSON 을 다시 풀지 않는다.
+  const per100: Readonly<NutrientsPer100g> = basis ? nutrientsPer100gOf(basis.nutrientsPer100gJson) : {};
   const kcal100 = basis ? kcalPer100gOf(basis) : null;
   // 먹은 열량 ÷ 기준 행의 100g당 열량 = 기준 행으로 환산한 100g 단위 양.
   const factor = kcal100 && kcal100 > 0 ? kcal / kcal100 : null;
@@ -269,7 +271,7 @@ export const resolveItemNutrients = (
     per100,
     factor,
     macroRef,
-    macroPer100: macroRef ? parseNutrientsPer100g(macroRef.nutrientsPer100gJson) : {},
+    macroPer100: macroRef ? nutrientsPer100gOf(macroRef.nutrientsPer100gJson) : {},
     macroFactor: macroKcal100 && macroKcal100 > 0 ? kcal / macroKcal100 : null,
   };
 };
@@ -712,7 +714,13 @@ const rankSuggestions = (
 };
 
 export class MealNutritionService {
+  // 어휘·제안 후보 — 10분이 지나면 다시 읽는 동안 지난 값을 그대로 쓴다(영양 탭·통계는 하루 열 번 남짓이라 거의 늘 식어
+  // 있어, 요청마다 카탈로그를 다시 읽고 후보를 새로 만들었다 — 운영 /meals/nutrition p50 110ms, 데운 상태 약 15ms).
   private lexiconCache: { value: Lexicon; at: number } | null = null;
+  private lexiconLoading: Promise<Lexicon> | null = null;
+  // 같은 사용자·날·기간의 점검이 동시에 오면 한 번만 계산한다(영양 탭이 점검과 최근 조언을 함께 부르고, 조언 쪽도 어긋남
+  // 판정에 점검을 다시 돌린다). 끝나면 버린다 — 그 사이 그 사용자의 쓰기가 끝났으면(장벽 번호가 바뀜) 합류하지 않는다.
+  private readonly analyzing = new Map<string, { version: number; promise: Promise<MealNutritionAnalysisType> }>();
   // 카탈로그 파생 제안 후보(사용자와 무관) — 어휘와 같은 10분 TTL. 요청마다 1,200여 행(영양 JSON 포함)을
   // 읽고 영양소마다 JSON 을 다시 파싱하던 것을 없앤다. 요청에서는 사용자 알레르기·제외·나트륨 필터와 정렬만 한다.
   // 흔한 한 끼(meal)와 흔한 곁들임(side) 두 묶음.
@@ -726,12 +734,22 @@ export class MealNutritionService {
   ) {}
 
   private async lexicon(): Promise<Lexicon> {
-    if (this.lexiconCache && Date.now() - this.lexiconCache.at < LEXICON_TTL_MS) {
-      return this.lexiconCache.value;
+    const cached = this.lexiconCache;
+    if (cached && Date.now() - cached.at < LEXICON_TTL_MS) return cached.value;
+    // 동시에 들어온 요청들은 한 번만 읽는다.
+    const loading = (this.lexiconLoading ??= loadLexicon(this.prisma)
+      .then((value) => {
+        this.lexiconCache = { value, at: Date.now() };
+        return value;
+      })
+      .finally(() => {
+        this.lexiconLoading = null;
+      }));
+    if (cached) {
+      void loading.catch(() => undefined);
+      return cached.value;
     }
-    const value = await loadLexicon(this.prisma);
-    this.lexiconCache = { value, at: Date.now() };
-    return value;
+    return loading;
   }
 
   private async suggestionPool(kind: SuggestionPool): Promise<SuggestionCandidate[]> {
@@ -752,6 +770,11 @@ export class MealNutritionService {
         }
       })();
       this.poolLoading.set(kind, loading);
+    }
+    // 지난 후보가 있으면(시간이 지났거나 어휘가 새로 읽혔다) 다시 만드는 동안 그것을 쓴다.
+    if (cached) {
+      void loading.catch(() => undefined);
+      return cached.list;
     }
     return loading;
   }
@@ -851,7 +874,20 @@ export class MealNutritionService {
     return out;
   }
 
-  async analyze(userId: string, today: string, days: number): Promise<MealNutritionAnalysisType> {
+  analyze(userId: string, today: string, days: number): Promise<MealNutritionAnalysisType> {
+    const key = `${userId}|${today}|${days}`;
+    const version = mealMutationBarrier.version(userId);
+    const running = this.analyzing.get(key);
+    if (running && running.version === version) return running.promise;
+    const entry = { version, promise: Promise.resolve() as unknown as Promise<MealNutritionAnalysisType> };
+    entry.promise = this.analyzeOnce(userId, today, days).finally(() => {
+      if (this.analyzing.get(key) === entry) this.analyzing.delete(key);
+    });
+    this.analyzing.set(key, entry);
+    return entry.promise;
+  }
+
+  private async analyzeOnce(userId: string, today: string, days: number): Promise<MealNutritionAnalysisType> {
     const from = shiftDate(today, -(days - 1));
     const [preference, entries] = await Promise.all([
       new MealPreferenceService(this.prisma).get(userId),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import type { AiConfigService } from '../ai/ai.config.service.js';
 import type { AdapterCache } from '../ai/adapter-cache.js';
@@ -275,6 +275,52 @@ describe('FoodNutrientRefService', () => {
     f.store.set('우거지탕', { nameNorm: '우거지탕', name: '우거지탕', refFoodId: 'haejang', method: 'llm', version: FOOD_NUTRIENT_REF_VERSION, reason: null });
     const ugeoji = { name: '우거지탕', nameNorm: '우거지탕', dishType: 'soup', nutritionFrom: null };
     expect((await svc.resolveIds([ugeoji], { macros: true })).get('우거지탕')).toBe('haejang');
+  });
+
+  it('색인은 10분이 지나면 지난 것을 그대로 주며 뒤에서 다시 만들고, invalidate 는 바로 버리며 그 전에 만들던 것은 남기지 않는다', async () => {
+    const f = makeFakes();
+    const foodItem = (f.prisma as unknown as { foodItem: { findMany: (args: unknown) => Promise<unknown> } }).foodItem;
+    const findMany = foodItem.findMany;
+    let reads = 0;
+    let gate: Promise<void> | null = null;
+    foodItem.findMany = async (args) => {
+      reads += 1;
+      const wait = gate;
+      if (wait) await wait;
+      return findMany(args);
+    };
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const svc = new FoodNutrientRefService(f.prisma);
+      const first = await svc.context();
+      expect(reads).toBe(1);
+
+      // 10분 뒤 — 다시 만드는 동안(gate 로 멈춤) 지난 색인을 바로 준다.
+      now += 11 * 60_000;
+      let release!: () => void;
+      gate = new Promise((r) => (release = r));
+      expect((await svc.context()).index).toBe(first.index);
+      expect(reads).toBe(2);
+      gate = null;
+      release();
+      await vi.waitFor(async () => expect((await svc.context()).index).not.toBe(first.index));
+      expect(reads).toBe(2);
+
+      // 다시 10분 뒤 뒤에서 만들기가 시작된 사이에 카탈로그가 바뀌면(invalidate) 다음 요청은 새로 만들어 기다리고,
+      // 늦게 끝난 옛 만들기는 그 위에 덮지 않는다.
+      now += 11 * 60_000;
+      gate = new Promise((r) => (release = r));
+      await svc.context(); // 지난 것 — 뒤에서 만들기(멈춤)
+      svc.invalidate();
+      gate = null;
+      const fresh = await svc.context();
+      release();
+      await new Promise((r) => setTimeout(r, 10));
+      expect((await svc.context()).index).toBe(fresh.index);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('1인분이 없어도 100g당 탄수화물·지방이 있는 원재료는 탄단지 후보다(2026-11-08)', async () => {

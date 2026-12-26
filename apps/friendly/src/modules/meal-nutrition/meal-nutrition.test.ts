@@ -1139,11 +1139,42 @@ describe('MealNutritionAdviceService · 라우트 (격리 DB)', () => {
     expect((await svc.latest('nut-days', '2026-08-22')).advice?.id).toBe(week.id);
   });
 
-  it('어드민 추론을 켜면 kimi 에 그 단계와 늘린 출력 예산을 보낸다', async () => {
+  it('같은 사용자·날·기간의 점검이 동시에 오면 한 번만 계산하고, 그 사이 쓰기가 끝났으면 합류하지 않는다', async () => {
+    await seedAuthUsers(app, [{ id: 'nut-join', role: 'USER' }]);
+    await seedDays('nut-join', '2026-08-22', 3);
+    const svc = new MealNutritionService(app.prisma);
+    const once = vi.spyOn(MealNutritionService.prototype as unknown as { analyzeOnce: () => unknown }, 'analyzeOnce');
+    try {
+      // 영양 탭이 점검과 최근 조언(어긋남 판정에 점검을 다시 돌린다)을 함께 부르는 꼴.
+      const [a, b] = await Promise.all([
+        svc.analyze('nut-join', '2026-08-22', 14),
+        svc.analyze('nut-join', '2026-08-22', 14),
+      ]);
+      expect(a).toBe(b);
+      expect(once).toHaveBeenCalledTimes(1);
+      // 기간이 다르면 따로.
+      await svc.analyze('nut-join', '2026-08-22', 7);
+      expect(once).toHaveBeenCalledTimes(2);
+      // 계산 중에 그 사용자의 쓰기가 끝나면, 그 뒤 들어온 요청은 쓰기 전 계산에 합류하지 않는다.
+      const before = svc.analyze('nut-join', '2026-08-22', 14);
+      await mealMutationBarrier.runExclusive('nut-join', async () => undefined);
+      const after = svc.analyze('nut-join', '2026-08-22', 14);
+      expect(after).not.toBe(before);
+      await Promise.all([before, after]);
+      expect(once).toHaveBeenCalledTimes(4);
+      // 끝난 계산은 기억하지 않는다 — 다음 요청은 새로 계산.
+      await svc.analyze('nut-join', '2026-08-22', 14);
+      expect(once).toHaveBeenCalledTimes(5);
+    } finally {
+      once.mockRestore();
+    }
+  });
+
+  it('어드민 추론을 켜면 kimi 에 그 단계와 늘린 출력 예산을 보낸다 — 대기는 Cloudflare 100초 안(90초)', async () => {
     await setPurposeRow({ enabled: true, thinking: 'high' });
     try {
       await build().create('nut-u', { days: 14, force: true }, '2026-08-22');
-      expect(provider.calls[0]).toMatchObject({ think: 'high', maxTokens: 7000, timeoutMs: 240_000 });
+      expect(provider.calls[0]).toMatchObject({ think: 'high', maxTokens: 7000, timeoutMs: 90_000 });
     } finally {
       await clearPurposeRow();
     }
