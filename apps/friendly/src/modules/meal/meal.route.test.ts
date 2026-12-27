@@ -20,6 +20,8 @@ import { buildApp } from '../../app.js';
 import { seedAuthUsers } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import { upsertFoodSeeds } from '../food/food-import.service.js';
+import { toMfdsFoodRow, type MfdsFoodRow } from '../food/mfds-food.js';
+import { replaceMfdsFoods } from '../food/mfds-food-load.js';
 import { MealPhotoService } from './meal-photo.service.js';
 import { MealService } from './meal.service.js';
 
@@ -284,6 +286,79 @@ describe('meal routes (격리 DB)', () => {
       expect(created.items[2]).toMatchObject({ kcal: 151, nutritionBasis: 'direct', nutritionFrom: null });
     } finally {
       await app.prisma.mealEntry.delete({ where: { id: created.id } });
+    }
+  });
+
+  it('카탈로그가 모르는 포장 제품 이름은 그 제품 값 — 카탈로그가 아는 이름·식당 메뉴·흔한 음식 이름은 그대로', async () => {
+    const product = (code: string, name: string, maker: string, kcal: string, weight: string): MfdsFoodRow =>
+      toMfdsFoodRow({
+        FOOD_CD: code,
+        FOOD_NM_KR: name,
+        DB_GRP_NM: '가공식품',
+        DB_CLASS_NM: '상용제품',
+        MAKER_NM: maker,
+        SERVING_SIZE: '100g',
+        AMT_NUM1: kcal,
+        AMT_NUM3: '8',
+        AMT_NUM13: '1000',
+        Z10500: weight,
+      })!;
+    await replaceMfdsFoods(
+      app.prisma,
+      [
+        product('P1', '신라면', '(주)농심', '417', '120g'),
+        product('P2', '신라면', '(주)농심 구미공장', '417', '120g'),
+        // 한 업체가 두 번 실어 제품 판정은 통과하지만, 카탈로그가 아는 이름이라 쓰지 않는다.
+        product('P3', '제육볶음', '주식회사 오도락', '200', '100g'),
+        product('P4', '제육볶음', '주식회사 오도락', '200', '100g'),
+        // 여러 업체가 같은 이름으로 낸다 — 흔한 음식 이름.
+        product('P5', '스파게티', 'PASTIFICIO LUCIO GAROFALO S.P.A.', '355', '500g'),
+        product('P6', '스파게티', 'DURUM GIDA SANAYI', '320', '400g'),
+      ],
+      'test',
+    );
+    // 운영 카탈로그처럼 '신라면'이 영양 없는 외식 어휘 행으로 있어도 제품 값을 쓴다.
+    await upsertFoodSeeds(app.prisma, [
+      { name: '신라면', dishType: 'noodle', mainIngredient: 'other', cuisine: 'korean', source: 'manual' },
+    ]);
+    const res = await app.inject({
+      method: 'POST',
+      url: ENTRIES,
+      headers: auth,
+      payload: {
+        eatenAt: '2026-12-27T03:00:00.000Z',
+        eatenDate: '2026-12-27',
+        slot: 'lunch',
+        source: 'manual',
+        items: [
+          { name: '신라면', isMain: true, source: 'manual' },
+          { name: '신라면', isMain: true, servings: 2, source: 'manual' },
+          { name: '제육볶음', isMain: true, source: 'manual' },
+          { name: '스파게티', isMain: true, source: 'manual' },
+          { name: '신라면', menuName: '신라면', menuPrice: 4000, isMain: true, source: 'manual' },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    const created = res.json<MealEntryType>();
+    try {
+      expect(created.items[0]).toMatchObject({
+        kcal: 500,
+        proteinG: 9.6,
+        sodiumMg: 1200,
+        nutritionBasis: 'direct',
+        nutritionFrom: '신라면(농심) 한 포장 120g · 제품 영양정보',
+        dishType: 'noodle',
+      });
+      expect(created.items[1]?.kcal).toBe(1001);
+      expect(created.items[2]).toMatchObject({ kcal: 378, nutritionBasis: 'typical_portion' });
+      // 흔한 음식 이름은 제품 값을 쓰지 않는다(뒤의 업체 고유 이름 규칙·이름 추정은 그대로 돈다).
+      expect(created.items[3]?.nutritionFrom ?? '').not.toContain('제품 영양정보');
+      expect(created.items[4]?.nutritionFrom ?? '').not.toContain('제품 영양정보');
+    } finally {
+      await app.prisma.mealEntry.delete({ where: { id: created.id } });
+      await replaceMfdsFoods(app.prisma, [], 'test-empty');
+      await app.prisma.foodItem.deleteMany({ where: { name: '신라면' } });
     }
   });
 

@@ -53,6 +53,7 @@ import { normalizeTerm } from '../../lib/text.js';
 import { FoodService } from '../food/food.service.js';
 import type { MenuServingResolver } from '../food/brand-food.js';
 import { mealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
+import type { MfdsFoodService } from '../food/mfds-food.service.js';
 import { isEstimableMenu } from '../food/menu-ask-rules.js';
 import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
@@ -279,6 +280,8 @@ export interface MealServiceDeps {
   estimator?: Pick<MealNutritionEstimator, 'lookup' | 'schedule'>;
   /** 프랜차이즈 제공 영양정보·조각 수 규칙(brand-food). 없으면 카탈로그부터 본다. */
   menuServing?: Pick<MenuServingResolver, 'resolveItem' | 'uniqueByName'>;
+  /** 포장 제품 값(식약처 가공식품 DB — '신라면'·'햇반'). 없으면 건너뛴다. */
+  products?: Pick<MfdsFoodService, 'lookup'>;
   /** 영양 기준 음식 — 비타민·무기질이 없는 이름을 저장 뒤 백그라운드로 표준 음식에 잇는다(영양소 점검용). */
   nutrientRefs?: Pick<FoodNutrientRefService, 'schedule'>;
 }
@@ -595,6 +598,15 @@ export class MealService {
       }
       // 한 끼 1인분 — 카탈로그 1인분이 식약처 시료·급식 중량(≤100g)이면 주식은 통상 1인분으로 환산한다.
       let nutrition = served ?? mealServingNutrition(catalogRow, { isMain: item.isMain }, lexicon);
+      // 카탈로그가 그 이름의 영양을 모르면(비슷한 이름뿐이거나, 없거나, 외식 어휘 '신라면'처럼 영양 없는 행) 포장 제품의
+      // 이름인지 본다 — '신라면'은 '라면'의 값이 아니라 그 제품이 표시한 값. 식당 메뉴·업체 값·사용자가 고른 카탈로그 음식은
+      // 그대로. 흔한 음식 이름은 제품으로 보지 않는다(mfds-food.ts).
+      const catalogKnowsName =
+        (fallbackMatch?.matchedBy === 'exact' || fallbackMatch?.matchedBy === 'alias') && nutrition.basis !== 'missing';
+      if (!served && !validSuppliedFoodId && !item.menuName && !catalogKnowsName) {
+        const product = (await this.deps.products?.lookup(name)) ?? null;
+        if (product) nutrition = product;
+      }
       // 업체를 몰라도 한 업체에만 있는 이름('빅맥')이면 그 값.
       if (nutrition.basis === 'missing') nutrition = this.deps.menuServing?.uniqueByName(name, lexicon) ?? nutrition;
       // 카탈로그로 못 채운 이름은 메뉴 칼로리와 같은 규칙·LLM·웹 캐시로 "○○ 기준 추정"을 붙인다(캐시만 — 빠르게).

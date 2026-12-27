@@ -22,6 +22,12 @@
 //     GET …/Grid_20150827000000000227_1/{start}/{end}                                        (재료 6,104)
 //     응답: { Grid_…: { totalCnt, startRow, endRow, result:{code:'INFO-000',message}, row:[…] } }
 //     평문 HTTP + IP 주소 — 서버 배치 수집만. 기능별 1,000회/일.
+// (4) 식약처 식품영양성분DB정보 — data.go.kr 15127578 (음식·가공식품·원재료성 약 35만 행, 가공식품은 제품별 표시 영양)
+//     GET https://apis.data.go.kr/1471000/FoodNtrCpntDbInfo03/getFoodNtrCpntDbInq03?serviceKey=…&pageNo=1&numOfRows=500&type=json
+//     응답(실측 2026-12-27): (1)과 같은 최상위 { header, body:{ items, totalCount } }, 행은 FOOD_CD·FOOD_NM_KR·DB_GRP_NM·
+//     AMT_NUM1(에너지)…·Z10500(식품중량)·NUTRI_AMOUNT_SERVING(1회 섭취참고량). numOfRows 최대 500 — 넘기면 resultCode 11
+//     ('numOfRows maximum is =[500]'). 옛 경로 FoodNtrCpntDbInfo02 는 게이트웨이 12(NO_OPENAPI_SERVICE_ERROR). 쪽당 0.3~34초.
+//     개발계정 10,000/일(전체 약 707쪽).
 //
 // 공통 규율(에어코리아·버스 어댑터 이식): fetchUrl/requestUrl 이중 빌드(키 마스킹), 자체 20초
 // 타임아웃(clearTimeout 은 text() 뒤), 응답 본문 코드로 에러 분류, 키 평문은 예외 메시지에서 scrub.
@@ -45,6 +51,10 @@ export const MAFRA_RECIPE_GRID = 'Grid_20150827000000000226_1';
 export const MAFRA_INGREDIENT_GRID = 'Grid_20150827000000000227_1';
 export const MAFRA_PAGE_SIZE = 1000;
 export const MAFRA_MAX_PAGES = 10;
+
+export const MFDS_FOOD_DB_BASE_URL =
+  'https://apis.data.go.kr/1471000/FoodNtrCpntDbInfo03/getFoodNtrCpntDbInq03';
+export const MFDS_FOOD_DB_PAGE_SIZE = 500;
 
 const FETCH_TIMEOUT_MS = 20_000;
 const RETRY_DELAY_MS = 700;
@@ -192,9 +202,10 @@ const callWithRetry = async (
 const buildMfdsNutritionUrls = (
   params: Record<string, string>,
   serviceKey: string,
+  baseUrl: string = MFDS_NUTRITION_BASE_URL,
 ): { fetchUrl: string; requestUrl: string } => {
   const qs = new URLSearchParams({ type: 'json', ...params }).toString();
-  const prefix = `${MFDS_NUTRITION_BASE_URL}?serviceKey=`;
+  const prefix = `${baseUrl}?serviceKey=`;
   const suffix = qs ? `&${qs}` : '';
   return {
     fetchUrl: `${prefix}${toServiceKeyPart(serviceKey)}${suffix}`,
@@ -250,8 +261,9 @@ const readStandardResponse = (
 const interpretMfdsNutrition = (
   http: RawHttpResult,
   requestUrl: string,
+  label = '식약처 영양성분',
 ): { result: FoodApiPage } | { error: FoodApiError; retryable: boolean } => {
-  const parsed = parseJson(http, requestUrl, '식약처 영양성분');
+  const parsed = parseJson(http, requestUrl, label);
   if ('error' in parsed) return parsed;
   const json = parsed.json;
 
@@ -260,7 +272,7 @@ const interpretMfdsNutrition = (
     const detail = `${gw.reasonCode ?? '?'}: ${gw.authMsg ?? gw.errMsg ?? '알 수 없는 게이트웨이 오류'}`;
     if (gw.reasonCode && AUTH_REASON_CODES.has(gw.reasonCode)) {
       return {
-        error: new FoodApiAuthError(`식약처 영양성분 api 인증 실패(${detail})`, {
+        error: new FoodApiAuthError(`${label} api 인증 실패(${detail})`, {
           code: gw.reasonCode,
           requestUrl,
           responseText: http.rawText.slice(0, 2000),
@@ -269,7 +281,7 @@ const interpretMfdsNutrition = (
       };
     }
     return {
-      error: new FoodApiError(`식약처 영양성분 api 게이트웨이 오류(${detail})`, {
+      error: new FoodApiError(`${label} api 게이트웨이 오류(${detail})`, {
         code: gw.reasonCode,
         requestUrl,
         responseText: http.rawText.slice(0, 2000),
@@ -281,7 +293,7 @@ const interpretMfdsNutrition = (
   const std = readStandardResponse(json);
   if (!std) {
     return {
-      error: new FoodApiError(`식약처 영양성분 api 응답 형식 불일치(HTTP ${http.status})`, {
+      error: new FoodApiError(`${label} api 응답 형식 불일치(HTTP ${http.status})`, {
         requestUrl,
         responseText: http.rawText.slice(0, 2000),
       }),
@@ -294,7 +306,7 @@ const interpretMfdsNutrition = (
     }
     return {
       error: new FoodApiError(
-        `식약처 영양성분 api 오류(${std.resultCode}: ${std.resultMsg ?? '알 수 없는 응답'})`,
+        `${label} api 오류(${std.resultCode}: ${std.resultMsg ?? '알 수 없는 응답'})`,
         { code: std.resultCode, requestUrl, responseText: http.rawText.slice(0, 2000) },
       ),
       retryable: false,
@@ -320,6 +332,26 @@ export const fetchMfdsNutritionPage = async (
     opts,
     (http) => interpretMfdsNutrition(http, requestUrl),
     '식약처 영양성분 api',
+  );
+};
+
+// (4) 식품영양성분DB 1쪽(최대 500행). 시간이 오래 걸리는 쪽이 있어(30초 넘게) 부르는 쪽이 signal 로 기다릴 시간을 정한다.
+export const fetchMfdsFoodDbPage = async (
+  page: number,
+  opts: FoodApiRequestOptions,
+  numOfRows: number = MFDS_FOOD_DB_PAGE_SIZE,
+): Promise<FoodApiPage> => {
+  const { fetchUrl, requestUrl } = buildMfdsNutritionUrls(
+    { pageNo: String(page), numOfRows: String(numOfRows) },
+    opts.serviceKey,
+    MFDS_FOOD_DB_BASE_URL,
+  );
+  return callWithRetry(
+    fetchUrl,
+    requestUrl,
+    opts,
+    (http) => interpretMfdsNutrition(http, requestUrl, '식약처 식품영양성분DB'),
+    '식약처 식품영양성분DB api',
   );
 };
 

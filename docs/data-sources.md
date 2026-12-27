@@ -21,6 +21,7 @@
 | `food/mfds-nutrition-15100065.csv` | 식약처 전국통합식품영양성분정보(**원재료성식품**) — data.go.kr **15100065** (CSV 배포본) | 2.1MB | `pnpm --filter friendly load:food-catalog --source=raw` | 3,704행 → **867종**(생고기 부위·수산물·채소, 100g당만). 2026-11-07 부터 열량과 같은 행 묶음의 **영양소별 중앙값**도 싣는다(전에는 열량만) |
 | `food/YYYYMMDD_음식DB_*.xlsx` (예: `20260828_음식DB_19617건.xlsx`) | **K-FIND 식품영양성분 DB 전체판 '음식 DB'**(식약처) — [various.foodsafetykorea.go.kr › 영양성분 DB 내려받기 › DB 다운로드 받기](https://various.foodsafetykorea.go.kr/nutrient/general/down/list.do) | 12MB | `load:food-catalog --source=nutrition`(이 파일이 있으면 CSV 보다 **먼저** 쓴다 — 파일명 날짜가 가장 최근 것) | 19,617행 × **160열**. 15100070 CSV 의 열·값을 그대로 갖고(같은 식품코드 19,495행 값 일치, 2026-11-07 대조) **마그네슘·아연·엽산(μg DFE)** 열이 더 있다 → 점검 영양소 12→15 |
 | `food/식품성분표(N개정판).xlsx` (예: `식품성분표(10개정판).xlsx`) | **국가표준식품성분 DB**(농촌진흥청 국립식량과학원) — [nics.go.kr › 국가표준식품성분표](https://www.nics.go.kr/food/kfi/fct/fctIntro/list?menuId=PS03562) '국가표준식품성분 DB (Excel)다운로드' | 13MB | `load:food-catalog --source=raw` 가 있으면 함께 읽는다 | 시트 `국가표준식품성분 Database 10.4`(가장 높은 판) 3,366종 × 약 130성분. 원재료 행에 **마그네슘·아연·엽산**을 식품명으로 짝지어 보탠다(원재료 CSV 905/3,704행) |
+| `food/mfds-api/YYYYMMDD/` (쪽 파일 `p0001.json.gz`… + `meta.json`) | 식약처 **식품영양성분DB정보 API** — data.go.kr **15127578** (`FoodNtrCpntDbInfo03/getFoodNtrCpntDbInq03`, 500행씩 약 707쪽, 하루 10,000번) | 약 15MB | `pnpm --filter friendly fetch:mfds-foods`(이어 받기, `--max-minutes=25`) → `load:mfds-foods` | 전체 약 35만 행 중 **가공식품 약 33만 행** → `mfds_foods`(카탈로그와 따로). 식단 이름이 카탈로그에 없고 그 제품의 이름일 때 제품 값(`food/mfds-food.ts`) |
 | (파일 없음) | 코드 내장 큐레이션 표 `food-curated-seeds.ts` — 주류·음료·공기밥(제조사 표기 기준 근사값)·유제품·흔한 한 끼 바로잡기·가공식품 대표값(`food-processed-seeds.ts`, 가공식품 DB 제품 중앙값) | — | `pnpm --filter friendly load:food-catalog --source=curated` | **50종**(브랜드 별칭 포함) |
 | `food/hansik-800.xlsx` | 한식진흥원 한식메뉴 외국어표기 800선 — data.go.kr **15129784** | 0.5MB | `pnpm --filter friendly load:food-catalog --source=hansik800` | 800행 → **452종**(+348종 별칭 보강) |
 | `life/cctv.csv` | 지방행정인허가데이터개방 전국 CCTV 설치현황 (CP949) | 79MB | `pnpm --filter friendly load:life-cctv data/open/life/cctv.csv` | **377,243행** |
@@ -103,6 +104,21 @@ API(`tn_pubr_public_nutri_food_info_api`)도 있지만 **쓰지 않는다** — 
 같은 CSV 에서 `pnpm --filter friendly build:processed-food-seeds` 가 식단 카탈로그의 가공식품 대표값(소시지·햄·베이컨·어묵·두부 —
 제품 100g당 중앙값 + 1회 섭취참고량)을 `apps/friendly/src/modules/food/food-processed-seeds.ts` 로 적는다(2026-12-07). 결과 파일을
 커밋하고 `load:food-catalog --source=curated` 로 넣는다 — 운영에는 CSV 가 없어도 된다.
+
+**가공식품 제품 값(2026-12-27)** — 위 전체판 엑셀은 사람이 받아야 해 운영에서 갱신할 수 없다. 같은 DB 를 식약처 API(15127578)가
+준다(키 `DATA_GO_KR_API_KEY`, 같은 계정에서 활용신청 — 2026-12-27 확인. 옛 경로 `FoodNtrCpntDbInfo02` 는 게이트웨이 12 로 막혔다).
+`fetch:mfds-foods` 가 쪽마다 쓰는 열만 `food/mfds-api/<받은 날>/` 에 남기고(쪽당 0.3~34초 — 끊겨도 다시 돌리면 이어 받는다),
+`load:mfds-foods` 가 가공식품 행만 `mfds_foods` 로 통째로 바꾼다(섀도 표 — 서버가 켜져 있어도 된다). 식단이 이 값을 쓰는 것은
+카탈로그가 그 이름의 영양을 모를 때(비슷한 이름뿐이거나, 없거나, 외식 어휘 '신라면'·'새우깡'처럼 영양 없는 행), 그리고 **그 제품의
+이름일 때**뿐이다 — 한 업체가 여러 번 실었거나(신라면 6행 모두 농심, 이름을 바꾼 업체는 한 업체 — 롯데제과·롯데웰푸드) 이름에 업체가
+들었거나 사용자가 업체를 붙여 적은 경우('농심 신라면', 'CJ 햇반'). 찾는 순서는 똑같은 이름 → 괄호를 지운 이름('진라면' ← 진라면(매운맛)·
+(순한맛)) → 그 이름으로 시작하는 한 업체의 제품군(서로 다른 이름 3가지 이상 — '꼬북칩' ← 콘스프맛·초코츄러스맛…). 같은 DB 에
+'제육볶음'·'스파게티' 같은 흔한 음식 이름의 가정간편식·건면이 많아(실제 식단 이름 172개 중 122개가 제품명과 같다) 이름만 같다고
+쓰면 스파게티가 건면 500g 1,755kcal 가 된다 — 위 판정으로 172개 중 제품으로 보는 이름은 2개(토스트·우유)이고 둘 다 카탈로그가
+영양과 함께 알아 실제로는 바뀌지 않는다. 한 번 먹는 양은 한 포장이 1회 섭취참고량의 3배 이하(또는 150 이하)면 한 포장, 넘으면
+1회 섭취참고량. 한 포장으로 정해지는 행이 있으면 그것만 본다(새우깡 한 봉 90g 465kcal 와 대용량 봉지의 1회 30g 을 섞지 않는다).
+실측(2026-12-27, 707쪽 11분·가공식품 330,111행 적재 8초): 신라면 500 · 햇반 315 · 새우깡 465 · 바나나맛우유 160 · 불닭볶음면 531 ·
+빼빼로 270 · 메로나 120 · 포카칩(9종) 368kcal.
 
 판정 규칙·골든셋·어휘 편집은 [menu-calorie-engine.md](menu-calorie-engine.md).
 

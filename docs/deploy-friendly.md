@@ -192,6 +192,12 @@ food_items WHERE name='치킨'` 이 `300.0|301.0`, `SELECT kcal FROM meal_items 
   김치·절임·채소로 바로잡는다(바로잡기가 열로 는다, 영양 값은 그대로. 로컬 사본: 바로잡기 갱신 10). `SELECT dishType, mainIngredient
   FROM food_items WHERE name='치킨무'` 가 `kimchi|vegetable` 이면 된 것이다. 이미 적은 기록(운영 1건 — 2026-11-03 저녁)은 저장된 분류라
   그대로다.
+- **식약처 가공식품 제품 값(2026-12-27)** — 마이그레이션 `20261227120000_mfds_foods`(새 표 하나를 더하는 추가형)라 `./deploy.sh 4`.
+  배포 뒤 제품 표를 채운다: `pnpm --filter friendly fetch:mfds-foods --max-minutes=25`(data.go.kr 15127578 을 500행씩 약 707번 —
+  10~40분, 다 못 받고 끝나면 다시 돌리면 이어 받는다. 하루 10,000번 한도) → `pnpm --filter friendly load:mfds-foods`(서버가 켜져 있어도
+  된다 — 섀도 표 교체, 식단 저장은 10분 안에 새 값을 본다). 표가 비어 있으면 그 단계만 건너뛰어 식단 저장은 예전 그대로다. 이미 적은
+  기록 중 제품 값이 붙는 것만 다시 계산하려면 `pnpm --filter friendly backfill:meal-nutrition --products --dry-run` 으로 본 뒤 빼고 다시.
+  키는 `DATA_GO_KR_API_KEY`(같은 계정에서 15127578 활용신청 — 2026-12-27 확인). 받은 쪽 파일은 `data/open/food/mfds-api/`(git 밖).
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다

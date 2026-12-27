@@ -1966,6 +1966,47 @@ model FoodWebEstimate {
   @@map("food_web_estimates")
 }
 
+// 식약처 식품영양성분DB정보(data.go.kr 15127578) 중 가공식품 — 제품마다 표시한 영양(약 33만 행). 식단에 적은 이름이
+// 카탈로그에 없고 그 제품의 이름일 때(신라면·햇반) 제품 값을 쓴다(food/mfds-food.ts). FoodItem 카탈로그·메뉴 칼로리
+// 색인과 섞지 않는다 — 같은 이름의 가정간편식이 흔한 음식 이름(제육볶음·스파게티)과 겹친다.
+// 적재: fetch:mfds-foods(쪽 단위로 받아 data/open/food/mfds-api/ 에 둔다) → load:mfds-foods(받은 것으로 통째 교체).
+// 영양은 basisUnit(g·ml) 100 당. 숫자는 받은 그대로 — 1회 양은 읽을 때 packAmount·refAmount 로 정한다.
+model MfdsFood {
+  // FOOD_CD(예: P101-418000400-0013).
+  foodCd     String   @id
+  name       String
+  // normalizeTerm(name), 괄호까지 지운 것 — 식단 이름과 견준다.
+  nameNorm   String
+  baseNorm   String
+  // 상용제품 | 품목대표
+  dbClass    String
+  // 대표식품명·식품대분류명·업체명
+  repName    String?
+  category   String?
+  maker      String?
+  // 'g' | 'ml' — SERVING_SIZE(영양성분함량기준량 100g·100mL)의 단위.
+  basisUnit  String
+  kcal       Float
+  carbG      Float?
+  proteinG   Float?
+  fatG       Float?
+  sugarG     Float?
+  sodiumMg   Float?
+  // 식품중량(한 포장, basisUnit 단위)·1회 섭취참고량(숫자로 읽힌 것만, 원문은 refText).
+  packAmount Float?
+  refAmount  Float?
+  refText    String?
+  reportNo   String?
+  // 식약처 데이터수정일자(YYYY-MM-DD).
+  updatedOn  String?
+  // 적재한 묶음(받은 날짜 폴더 이름) — 다음 적재가 이번 묶음에 없는 행을 지울 때 쓴다.
+  loadRun    String
+
+  @@index([nameNorm])
+  @@index([baseNorm])
+  @@map("mfds_foods")
+}
+
 // 영양 기준 음식 — 비타민·무기질(nutrientsPer100gJson)이 없는 음식 이름(외식 어휘·레시피·800선 행, 카탈로그 밖 식단
 // 이름)을 영양소가 있는 표준 음식(식약처 음식·원재료 행)에 잇는 어휘 단위 영구 캐시. 영양소 점검이 "먹은 열량 × 기준
 // 음식의 열량당 영양소"로 계산한다(docs/PLAN-meal-nutrition.md A). 숫자는 늘 기준 음식 행에서 오고, 규칙·LLM 은
