@@ -378,7 +378,7 @@ npm run poster -- out/<slug>.json --browser-executable=<크롬 헤드리스 경�
   '동작 줄이기'면 글로 보기가 기본이고, 바다로 보기를 고르면 움직이지 않는 바다를 스크롤한다. WebGL 이 없는 기기는 물이 같은 물빛의
   그러데이션으로 보인다. 바다 안의 글은 읽기 프로그램에 숨기고 '글로 보기'를 알린다(글로 보기는 얕은 것부터 한 줄씩 — 같은 값·같은 말).
   틀을 고칠 때: `MealStorySea.tsx`(글과 단추) · `motion/sea/`(자리 계산 `seaLayout.ts` — 겹치지 않게 놓는 규칙은 모두 여기 · 돌리는
-  부분 `seaEngine.ts` — 글도 그림과 같은 프레임에 옮긴다 · 물 `seaWater.ts` · 생물 `seaCreatures.ts` · 나머지 `seaLife.ts`), 말은
+  부분 `seaEngine.ts` — 글과 그림판을 문서에 놓고 스크롤은 브라우저가 한다(창에 붙여 두고 옮겨 그리면 손가락보다 늦는다) · 물 `seaWater.ts` · 생물 `seaCreatures.ts` · 나머지 `seaLife.ts`), 말은
   `motion/layout.ts` 의 `diveSays`·`diveSwapText`. 테스트는 `motion/sea/sea.test.ts`(화면 크기 일곱에서 겹침·넘침, 하루 평균이 어디에
   와도)와 `MealStorySea.test.tsx`. 영상 도구(`tools/meal-motion`)로 이 편을 그리면 깊이 내려가기는 줄 세우기로 대신 나온다 — 그림 표지만
   만들고 MP4 는 만들지 않는다. 그리는 장면 목록은 서버 `MEAL_STORY_LOOK_SCENES` 한 곳.

@@ -1,27 +1,36 @@
 import { face, scatter, type Brush } from './seaBrush';
-import { LIMIT_DEPTH, SUBMARINE, clamp, depthY, titleY, type SeaFrame, type SeaPlan } from './seaLayout';
+import { LIMIT_DEPTH, SPARE, SUBMARINE, clamp, depthY, titleY, type Film, type SeaFrame, type SeaPlan } from './seaLayout';
 
 // 바다의 나머지 — 떠다니는 알갱이와 물방울, 멀리 지나가는 멸치 떼, 기준선, 눈금, 수면 위의 소금통, 소금이 쌓인 바닥, 내 잠수함.
-// 모두 (붓, 자리, 시간, 스크롤)만 받는 함수 — 같은 값이면 같은 그림이다.
+// 모두 (붓, 자리, 시간, 그리는 부분)만 받는 함수 — 같은 값이면 같은 그림이다. 그림판은 창보다 크고 스크롤을 따라 옮겨 다닌다(seaEngine).
 
-const SNOW = Array.from({ length: 110 }, (_, i) => ({ x: scatter(i), y: scatter(i + 200), z: 0.35 + scatter(i + 400) * 0.9, r: 0.6 + scatter(i + 600) * 1.7 }));
+const SNOW = Array.from({ length: 320 }, (_, i) => ({ x: scatter(i), y: scatter(i + 200), z: 0.35 + scatter(i + 400) * 0.9, r: 0.6 + scatter(i + 600) * 1.7 }));
+/** 창 하나에 떠 있는 알갱이의 수. */
+const SNOW_IN_VIEW = 100;
 
-/** 물속 알갱이 — 가까운 것은 빨리, 먼 것은 천천히 지나가 내려가는 느낌을 준다. 얕은 곳에는 물방울이 오른다. */
-export const drawDrift = (b: Brush, f: SeaFrame, t: number, scroll: number, depth: number): void => {
+/**
+ * 물속 알갱이 — 가까운 것은 빨리, 먼 것은 천천히 지나가 내려가는 느낌을 준다. 얕은 곳에는 물방울이 오른다. 알갱이는 물과 다른 빠르기로
+ * 지나가니 자리를 창에서 센다(view = 창의 위 끝) — 그림판의 자리로 세면 그림판이 옮겨 갈 때마다 튄다.
+ */
+export const drawDrift = (b: Brush, f: SeaFrame, t: number, film: Film, view: number, depth: number): void => {
   const { c } = b;
   const alpha = 0.16 + 0.34 * clamp(depth / 2600, 0, 1);
-  const span = f.h * 1.1;
-  for (const p of SNOW) {
-    const y = ((((p.y * f.h * 1.4 - scroll * p.z * 0.55 + t * 7 * p.z) % span) + span) % span) - f.h * 0.05;
-    if (y + scroll < f.surface + 24) continue;
+  // 그림판이 닿을 수 있는 가장 먼 곳까지 뿌려 두고, 그림판에 드는 것만 그린다.
+  const span = f.h + SPARE * 4;
+  const count = Math.min(SNOW.length, Math.round((SNOW_IN_VIEW * span) / f.h));
+  for (let i = 0; i < count; i += 1) {
+    const p = SNOW[i]!;
+    const seen = ((((p.y * span - view * p.z * 0.55 + t * 7 * p.z) % span) + span) % span) - SPARE * 2;
+    const y = view + seen - film.top;
+    if (y < -4 || y > film.h + 4 || y + film.top < f.surface + 24) continue;
     b.dot((p.x * f.w + Math.sin(t * 0.3 + p.y * 9) * 16 + f.w) % f.w, y, p.r * p.z, p.r * p.z, `rgba(222,246,255,${alpha * (0.35 + p.z * 0.5)})`);
   }
   if (depth > 900) return;
   c.lineWidth = 1.3;
   for (let i = 0; i < 16; i += 1) {
     const u = (t * (0.05 + scatter(i) * 0.05) + scatter(i + 9)) % 1;
-    const y = f.surface + 640 * (1 - u) - scroll;
-    if (y < -20 || y > f.h + 20) continue;
+    const y = f.surface + 640 * (1 - u) - film.top;
+    if (y < -20 || y > film.h + 20) continue;
     const r = 2 + scatter(i + 4) * 6;
     const x = scatter(i + 30) * f.w + Math.sin(t * 1.4 + i) * 9;
     b.oval(x, y, r, r);
@@ -34,11 +43,11 @@ export const drawDrift = (b: Brush, f: SeaFrame, t: number, scroll: number, dept
 /** 멸치 떼가 사는 깊이 — 빛이 드는 곳까지만. */
 const SCHOOLS = [230, 610, 1040, 1450, 1860] as const;
 
-export const drawSchools = (b: Brush, f: SeaFrame, t: number, scroll: number): void => {
+export const drawSchools = (b: Brush, f: SeaFrame, t: number, film: Film): void => {
   const { c } = b;
   SCHOOLS.forEach((depth, g) => {
-    const y0 = depthY(f, depth) - scroll;
-    if (y0 < -140 || y0 > f.h + 140) return;
+    const y0 = depthY(f, depth) - film.top;
+    if (y0 < -140 || y0 > film.h + 140) return;
     const dir = g % 2 ? 1 : -1;
     const x0 = ((t * (15 + g * 3) + g * 311) % (f.w + 420)) - 210;
     for (let i = 0; i < 17; i += 1) {
@@ -72,11 +81,11 @@ const wavyLine = (b: Brush, f: SeaFrame, y: number, t: number, amp: number): voi
 };
 
 /** 기준선 — 여기부터 어두워진다. */
-export const drawLimit = (b: Brush, plan: SeaPlan, t: number, scroll: number): void => {
+export const drawLimit = (b: Brush, plan: SeaPlan, t: number, film: Film): void => {
   const { c } = b;
   const f = plan.frame;
-  const y = plan.limitY - scroll;
-  if (y < -80 || y > f.h + 80) return;
+  const y = plan.limitY - film.top;
+  if (y < -80 || y > film.h + 80) return;
   c.globalCompositeOperation = 'lighter';
   c.fillStyle = b.lin(0, y - 60, 0, y + 60, [0, 'rgba(255,110,84,0)'], [0.5, 'rgba(255,110,84,.26)'], [1, 'rgba(255,110,84,0)']);
   c.fillRect(0, y - 60, f.w, 120);
@@ -90,12 +99,12 @@ export const drawLimit = (b: Brush, plan: SeaPlan, t: number, scroll: number): v
 };
 
 /** 왼쪽 가장자리의 눈금 — 기준의 23분의 1(나트륨 100mg)마다 짧게, 그 다섯마다 길게. 숫자는 위의 깊이 표시가 말한다. */
-export const drawRuler = (b: Brush, f: SeaFrame, scroll: number): void => {
+export const drawRuler = (b: Brush, f: SeaFrame, film: Film): void => {
   const { c } = b;
   const step = LIMIT_DEPTH / 46;
-  for (let i = Math.max(0, Math.floor((scroll - f.surface) / f.k / step)); ; i += 1) {
-    const y = depthY(f, i * step) - scroll;
-    if (y > f.h + 10) break;
+  for (let i = Math.max(0, Math.floor((film.top - f.surface) / f.k / step)); ; i += 1) {
+    const y = depthY(f, i * step) - film.top;
+    if (y > film.h + 10) break;
     if (y < -10) continue;
     const long = i % 10 === 0;
     c.fillStyle = `rgba(255,255,255,${long ? 0.6 : i % 2 ? 0.14 : 0.28})`;
@@ -104,12 +113,12 @@ export const drawRuler = (b: Brush, f: SeaFrame, scroll: number): void => {
 };
 
 /** 수면 위에서 소금통이 바다에 소금을 뿌린다. */
-export const drawShaker = (b: Brush, f: SeaFrame, t: number, scroll: number): void => {
+export const drawShaker = (b: Brush, f: SeaFrame, t: number, film: Film): void => {
   const { c } = b;
   // 제목의 위 — 낮은 창에서는 제목 끝 글자에 닿지 않게 조금 더 올린다.
   const top = Math.min(f.surface * 0.245, titleY(f) - 40);
-  const y = top - scroll;
-  if (f.surface - scroll < -40) return;
+  const y = top - film.top;
+  if (f.surface - film.top < -40) return;
   const k = Math.min(1, f.w / 520) * 0.9 + 0.12;
   c.save();
   c.translate(f.cx + Math.min(f.w * 0.3, 190), y);
@@ -178,25 +187,25 @@ const crystal = (b: Brush, x: number, y: number, r: number, rot: number): void =
 /** 모래의 색 — 아래 바닥 이야기(글과 단추)의 바탕이 이 색에서 이어진다. */
 export const SAND = ['#26546f', '#386f8f', '#4d86a6'] as const;
 
-export const drawFloor = (b: Brush, plan: SeaPlan, t: number, scroll: number, salt: boolean): void => {
+export const drawFloor = (b: Brush, plan: SeaPlan, t: number, film: Film, salt: boolean): void => {
   const { c } = b;
   const f = plan.frame;
-  const y0 = plan.sandY - scroll;
-  if (y0 > f.h + 80) return;
+  const y0 = plan.sandY - film.top;
+  if (y0 > film.h + 80) return;
   const wave = (x: number, l: number) => Math.sin(x * 0.011 + l * 2.2) * 16 + Math.sin(x * 0.031 + l) * 6;
   SAND.forEach((color, l) => {
     const y = y0 + l * 36 - 30;
     c.beginPath();
-    c.moveTo(0, f.h + 400);
+    c.moveTo(0, film.h + 400);
     for (let x = 0; x <= f.w + 12; x += 12) c.lineTo(x, y + wave(x, l));
-    c.lineTo(f.w + 12, f.h + 400);
+    c.lineTo(f.w + 12, film.h + 400);
     c.closePath();
     c.fillStyle = color;
     c.fill();
   });
   b.glow(f.cx, y0 + 40, Math.max(f.w * 0.5, 260), '150,220,255', 0.3);
   // 아래 끝은 모래 색 그대로로 — 이어지는 바닥 이야기(글과 단추)의 바탕과 이음매가 보이지 않게.
-  const end = plan.height - scroll;
+  const end = plan.height - film.top;
   c.fillStyle = b.lin(0, end - 80, 0, end - 4, [0, 'rgba(77,134,166,0)'], [1, SAND[2]]);
   c.fillRect(0, end - 80, f.w, 400);
   if (!salt) return;
@@ -212,12 +221,12 @@ export const drawFloor = (b: Brush, plan: SeaPlan, t: number, scroll: number, sa
 };
 
 /** 내 잠수함 — 내 하루 평균의 깊이에 그은 금 위를 천천히 오간다. 글 뒤로 지나갈 때는 옅어진다. */
-export const drawSubmarine = (b: Brush, plan: SeaPlan, t: number, scroll: number): void => {
+export const drawSubmarine = (b: Brush, plan: SeaPlan, t: number, film: Film): void => {
   if (!plan.mine) return;
   const { c } = b;
   const f = plan.frame;
-  const y = plan.mine.y - scroll;
-  if (y < -160 || y > f.h + 160) return;
+  const y = plan.mine.y - film.top;
+  if (y < -160 || y > film.h + 160) return;
   c.strokeStyle = 'rgba(255,214,102,.72)';
   c.lineWidth = 2;
   c.setLineDash([3, 9]);

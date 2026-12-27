@@ -34,9 +34,10 @@ const RAMP = STOPS.slice(1)
   .join('');
 
 const VERTEX = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
-// R 창 크기(px) · T 시간(초) · S 스크롤 · K 깊이 1 의 px · F 수면의 y · L 깊은 곳의 등불(0~1) · D 캔버스 배율
+// R 창 크기(px) · T 시간(초) · S 스크롤 · K 깊이 1 의 px · F 수면의 y · L 깊은 곳의 등불(0~1) · D 캔버스 배율 · C 캔버스의 높이(그린 점)
+// · O 캔버스가 창 위로 더 나온 만큼(px). p 는 창 안의 자리라, 캔버스가 어디에 놓여도 같은 물이다.
 const FRAGMENT = `precision highp float;
-uniform vec2 R;uniform float T,S,K,F,L,D;
+uniform vec2 R;uniform float T,S,K,F,L,D,C,O;
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
@@ -48,7 +49,7 @@ float caustic(vec2 p,float t){vec2 q=mod(p*6.2832,6.2832)-250.,i=q;float c=1.;
   c+=1./length(vec2(q.x/(sin(i.x+s)/.005),q.y/(cos(i.y+s)/.005)));}
  c/=4.;c=1.17-pow(c,1.4);return pow(abs(c),8.);}
 void main(){
- vec2 p=vec2(gl_FragCoord.x,R.y*D-gl_FragCoord.y)/D;
+ vec2 p=vec2(gl_FragCoord.x,C-gl_FragCoord.y)/D-vec2(0.,O);
  float line=F-S;
  float w=5.*sin(p.x*.016+T*.9)+3.*sin(p.x*.037-T*1.25)+1.6*sin(p.x*.083+T*2.1);
  float w2=6.*sin(p.x*.012-T*.7+2.)+3.*sin(p.x*.031+T*1.1);
@@ -89,9 +90,12 @@ export interface WaterView {
   surface: number;
   /** 깊은 곳의 등불(0~1) — 어두워진 뒤 가운데가 은은하게 보이게. */
   lamp: number;
+  /** 캔버스가 창 위로 더 나온 만큼(px) — 없으면 캔버스가 곧 창이다. */
+  above?: number;
 }
 
 export interface Water {
+  /** 캔버스의 크기(px) — 창보다 클 수 있다. */
   resize: (w: number, h: number, ratio: number) => void;
   draw: (t: number, view: WaterView) => void;
   dispose: () => void;
@@ -126,16 +130,18 @@ export const createWater = (canvas: HTMLCanvasElement, keep = false): Water | nu
   gl.enableVertexAttribArray(at);
   gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
   const uniform = (name: string) => gl.getUniformLocation(program, name);
-  const u = { R: uniform('R'), T: uniform('T'), S: uniform('S'), K: uniform('K'), F: uniform('F'), L: uniform('L'), D: uniform('D') };
+  const u = { R: uniform('R'), T: uniform('T'), S: uniform('S'), K: uniform('K'), F: uniform('F'), L: uniform('L'), D: uniform('D'), C: uniform('C'), O: uniform('O') };
   return {
     resize: (w, h, ratio) => {
       canvas.width = Math.max(1, Math.round(w * ratio));
       canvas.height = Math.max(1, Math.round(h * ratio));
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(u.R, w, h);
+      gl.uniform1f(u.C, canvas.height);
       gl.uniform1f(u.D, ratio);
     },
     draw: (t, view) => {
+      gl.uniform2f(u.R, view.w, view.h);
+      gl.uniform1f(u.O, view.above ?? 0);
       gl.uniform1f(u.T, t);
       gl.uniform1f(u.S, view.scroll);
       gl.uniform1f(u.K, view.k);

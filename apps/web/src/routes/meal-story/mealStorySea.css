@@ -1,5 +1,6 @@
 /* 바다로 보기(MealStorySea, 2026-12-23) — 스크롤해 내려가는 화면. 물과 생물은 캔버스가 그리고(motion/sea), 여기는 글·단추의 모양만.
- * 글의 자리(transform)와 나타남(opacity·visibility)은 엔진이 매 프레임 정한다. 바다의 색은 밝은·어두운 테마와 무관하다. */
+ * 글의 자리(transform)와 나타남(opacity·visibility)은 엔진이 정한다. 그림판(film)과 글은 문서에 놓여 브라우저가 스크롤한다 — sticky 로 창에
+ * 붙이지 않는다(까닭은 seaEngine 머리말). 바다의 색은 밝은·어두운 테마와 무관하다. */
 
 @layer components {
   /* ── 틀 ── 영상처럼 세로 카드에 가두지 않고 놓인 자리를 다 쓴다(로그인 전은 화면 가득, 식단 셸 안은 본문 가득) */
@@ -52,9 +53,12 @@
   .meal-app .msd :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .meal-app .msd .msd-climbed :focus-visible { outline-color: #0b4a6b; }
   .meal-app .msd .msd-scroll:focus-visible { outline: none; }
-  .msd-stage { position: sticky; top: 0; height: 100%; overflow: hidden; background: linear-gradient(#bfe4ea, #fff1d6 70%, #7fe0dc 70%, #21b3c7); }
-  .msd-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .msd-body { position: relative; }
+  .msd-film { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; background: #21b3c7; will-change: transform; }
+  .msd-film canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .msd-words { position: absolute; inset: 0; pointer-events: none; }
+  /* 창에 붙어 있는 것(바꿔 보기로 올라온 뒤의 알림)의 자리 */
+  .msd-stage { position: sticky; top: 0; height: 100%; overflow: hidden; pointer-events: none; }
   .msd-words > * { position: absolute; top: 0; left: 0; visibility: hidden; will-change: transform; }
 
   .msd-title { width: 100%; padding: 0 1.5rem; text-align: center; color: #0b3d4f; }
@@ -92,7 +96,7 @@
   .msd-pin span { font-variant-numeric: tabular-nums; }
 
   /* 바꿔 보기로 올라온 뒤 — 얼마나 얕아졌는지와 돌아가는 단추 */
-  .msd-climbed { position: absolute; right: 0.85rem; bottom: calc(0.85rem + env(safe-area-inset-bottom)); left: 0.85rem; z-index: 2; display: flex; align-items: center; gap: 0.5rem; max-width: 30rem; margin: 0 auto; padding: 0.7rem 0.55rem 0.7rem 1rem; border-radius: 1.1rem; color: #0b2c3d; background: rgb(255 255 255 / 0.95); box-shadow: 0 10px 30px rgb(0 10 30 / 0.35); animation: msp-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .msd-climbed { pointer-events: auto; position: absolute; right: 0.85rem; bottom: calc(0.85rem + env(safe-area-inset-bottom)); left: 0.85rem; z-index: 2; display: flex; align-items: center; gap: 0.5rem; max-width: 30rem; margin: 0 auto; padding: 0.7rem 0.55rem 0.7rem 1rem; border-radius: 1.1rem; color: #0b2c3d; background: rgb(255 255 255 / 0.95); box-shadow: 0 10px 30px rgb(0 10 30 / 0.35); animation: msp-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .msd-climbed p { flex: 1; min-width: 0; font-size: 1rem; line-height: 1.35; font-weight: 800; font-variant-numeric: tabular-nums; }
   .msd-climbed p b { display: block; font-size: 0.82rem; font-weight: 700; opacity: 0.75; }
   .msd-climbed button { flex: none; min-height: 2.75rem; padding: 0 0.85rem; border-radius: 999px; font-size: 0.88rem; font-weight: 800; color: #fff; background: #0b4a6b; }

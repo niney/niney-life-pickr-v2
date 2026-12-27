@@ -7,9 +7,12 @@ import {
   LABEL,
   LIMIT_DEPTH,
   MINE,
+  SPARE,
   SUBMARINE,
   depthAt,
   depthY,
+  filmHeight,
+  filmTop,
   gaugeText,
   posterFoods,
   reachY,
@@ -274,6 +277,28 @@ describe('바다의 자리 계산(seaLayout)', () => {
     expect(seen).toBeGreaterThan(5000);
   });
 
+  it('그림판 — 어디를 어떤 빠르기로 지나도 창을 덮고 바다를 벗어나지 않는다. 멈추면 위아래로 고르게, 움직이면 가는 쪽으로 더 나온다', () => {
+    for (const [w, h] of SCREENS) {
+      const plan = seaPlan(seaFrame(w, h), model());
+      const size = filmHeight(plan);
+      const end = plan.height - h;
+      for (let i = 0; i <= 40; i += 1)
+        for (const moved of [0, 12, -12, 95, -95, 4000, -4000]) {
+          const view = (end * i) / 40;
+          const top = filmTop(plan, view, moved);
+          expect(top).toBeGreaterThanOrEqual(0);
+          expect(top + size).toBeLessThanOrEqual(Math.ceil(plan.height));
+          expect(top).toBeLessThanOrEqual(view + 0.5);
+          expect(top + size).toBeGreaterThanOrEqual(view + h - 0.5);
+        }
+      const middle = end / 2;
+      expect(middle - filmTop(plan, middle, 0)).toBeCloseTo(SPARE, -1);
+      // 내려가는 중이면 아래가, 올라가는 중이면 위가 더 넉넉하다.
+      expect(filmTop(plan, middle, 50)).toBeGreaterThan(filmTop(plan, middle, 0));
+      expect(filmTop(plan, middle, -50)).toBeLessThan(filmTop(plan, middle, 0));
+    }
+  });
+
   it('위의 깊이 표시 — 물 위에서는 안내, 물속에서는 지금 깊이와 기준 대비 %. 고리는 기준에서 꽉 차고 넘으면 색이 바뀐다', () => {
     const limit = { value: 2300, unit: 'mg', label: '하루 기준' };
     expect(gaugeText(0, limit)).toEqual({ main: '수면', note: '아래로 내려가 봐요', ratio: 0, over: false });
@@ -343,22 +368,23 @@ describe('바다의 그림(가짜 캔버스)', () => {
       const f = plan.frame;
       const drawn = new Map<string, number>();
       const end = plan.height - h;
-      for (const scroll of [...Array.from({ length: Math.ceil(end / (h / 2)) }, (_, i) => (i * h) / 2), end]) {
-        const depth = depthAt(f, scroll);
+      for (const view of [...Array.from({ length: Math.ceil(end / (h / 2)) }, (_, i) => (i * h) / 2), end]) {
+        const depth = depthAt(f, view);
+        const film = { top: filmTop(plan, view, 0), h: filmHeight(plan) };
         const parts: Record<string, (b: Brush) => void> = {
-          알갱이: (b) => drawDrift(b, f, 3.3, scroll, depth),
-          '멸치 떼': (b) => drawSchools(b, f, 3.3, scroll),
-          눈금: (b) => drawRuler(b, f, scroll),
-          소금통: (b) => drawShaker(b, f, 3.3, scroll),
-          기준선: (b) => drawLimit(b, plan, 3.3, scroll),
-          바닥: (b) => drawFloor(b, plan, 3.3, scroll, true),
-          잠수함: (b) => drawSubmarine(b, plan, 3.3, scroll),
-          등불: (b) => plan.pins.forEach((p) => drawPin(b, f, p.y - scroll, p.labelY - scroll, p.side, 3.3)),
+          알갱이: (b) => drawDrift(b, f, 3.3, film, view, depth),
+          '멸치 떼': (b) => drawSchools(b, f, 3.3, film),
+          눈금: (b) => drawRuler(b, f, film),
+          소금통: (b) => drawShaker(b, f, 3.3, film),
+          기준선: (b) => drawLimit(b, plan, 3.3, film),
+          바닥: (b) => drawFloor(b, plan, 3.3, film, true),
+          잠수함: (b) => drawSubmarine(b, plan, 3.3, film),
+          등불: (b) => plan.pins.forEach((p) => drawPin(b, f, p.y - film.top, p.labelY - film.top, p.side, 3.3)),
         };
         for (const [name, draw] of Object.entries(parts)) {
           const c = fakeCanvas();
           draw(c.brush);
-          expect(c.bad, `${name} ${scroll}`).toEqual([]);
+          expect(c.bad, `${name} ${view}`).toEqual([]);
           expect(c.open(), name).toBe(0);
           if (c.calls.length > 0) drawn.set(name, (drawn.get(name) ?? 0) + 1);
         }
@@ -369,14 +395,31 @@ describe('바다의 그림(가짜 캔버스)', () => {
     }
   });
 
+  it('알갱이는 창에서 센 자리에 뜬다 — 그림판이 어디에 놓여도 보이는 자리는 같다(그림판이 옮겨 갈 때 튀지 않는다)', () => {
+    const plan = seaPlan(seaFrame(390, 780), model());
+    const view = 4000;
+    /** 창 안에 그려진 알갱이의 y(창의 위 끝에서). */
+    const seen = (film: { top: number; h: number }): number[] => {
+      const ys: number[] = [];
+      const c = fakeCanvas();
+      drawDrift({ ...c.brush, dot: (_x, y) => void ys.push(y + film.top - view) }, plan.frame, 5, film, view, 1200);
+      return ys.filter((y) => y > 0 && y < 780).map((y) => Math.round(y * 100) / 100);
+    };
+    const h = filmHeight(plan);
+    const still = seen({ top: filmTop(plan, view, 0), h });
+    expect(still.length).toBeGreaterThan(60);
+    expect(seen({ top: filmTop(plan, view, 60), h })).toEqual(still);
+    expect(seen({ top: filmTop(plan, view, -60), h })).toEqual(still);
+  });
+
   it('내 평균을 모르면 잠수함이 없고, 소금 이야기가 아니면 바닥에 소금 결정이 없다', () => {
     const plan = seaPlan(seaFrame(390, 780), model());
     const none = fakeCanvas();
-    drawSubmarine(none.brush, plan, 1, plan.limitY);
+    drawSubmarine(none.brush, plan, 1, { top: plan.limitY, h: 780 });
     expect(none.calls).toEqual([]);
     const count = (salt: boolean) => {
       const c = fakeCanvas();
-      drawFloor(c.brush, plan, 1, plan.sandY - 300, salt);
+      drawFloor(c.brush, plan, 1, { top: plan.sandY - 300, h: 780 }, salt);
       return c.calls.length;
     };
     expect(count(true)).toBeGreaterThan(count(false) * 1.5);

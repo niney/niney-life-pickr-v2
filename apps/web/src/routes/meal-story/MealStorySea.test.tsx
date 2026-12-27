@@ -107,6 +107,8 @@ const findSea = () => waitFor(() => expect(sea('scroller')).toHaveLength(1));
 const scrollTo = (depth: number) => {
   scroller().scrollTop = depthY(FRAME, depth) - VIEW.h / 2;
 };
+/** translate3d 의 y. */
+const yOf = (transform: string): number => Number.parseFloat(transform.split(',')[1] ?? '');
 const food = (label: string): HTMLElement => sea('food').find((el) => el.querySelector('b')?.textContent === label)!;
 
 const restore: (() => void)[] = [];
@@ -176,8 +178,12 @@ describe('바다로 보기', () => {
     expect(sea('gauge')[0]).not.toHaveAttribute('data-over');
     expect(food('김밥').style.visibility).toBe('visible');
     expect(food('현미밥').style.visibility).toBe('hidden');
-    // 이름표는 창 가운데(깊이 706) 바로 위에서 시작한다 — 글도 그림과 같은 순간에 엔진이 옮긴다.
-    expect(food('김밥').style.transform).toMatch(/^translate3d\([\d.]+px, 332(\.\d+)?px, 0\)$/);
+    // 이름표는 문서의 제자리(그 깊이 바로 위)에 놓여 있다 — 옮기는 것은 브라우저의 스크롤이라 손가락에서 떨어지지 않는다.
+    const spot = food('김밥').style.transform;
+    expect(yOf(spot)).toBeCloseTo(depthY(FRAME, 706) - 58, 0);
+    scroller().scrollTop += 40;
+    await waitFor(() => expect(gauge()).not.toMatch(/^706mg/));
+    expect(food('김밥').style.transform).toBe(spot);
 
     scrollTo(2300);
     await waitFor(() => expect(gauge()).toBe('2,300mg / 하루 기준의 100%'));
@@ -283,6 +289,27 @@ describe('바다로 보기', () => {
     expect(scroller()).toHaveFocus();
   });
 
+  it('그림판은 창보다 크고 스크롤을 따라 문서 위를 옮겨 다닌다 — 늘 창을 덮고, 바다의 끝에서 멈춘다', async () => {
+    renderAt(`/meal/stories/${story.slug}`);
+    await findSea();
+    const film = sea('film')[0]!;
+    const covers = () => {
+      const top = yOf(film.style.transform);
+      return top <= scroller().scrollTop && top + Number.parseFloat(film.style.height) >= scroller().scrollTop + VIEW.h;
+    };
+    await waitFor(() => expect(film.style.transform).toBe('translate3d(0, 0px, 0)'));
+    expect(Number.parseFloat(film.style.height)).toBeGreaterThan(VIEW.h);
+    for (const depth of [706, 2300, 1044]) {
+      scrollTo(depth);
+      await waitFor(() => expect(yOf(film.style.transform)).toBeGreaterThan(0));
+      await waitFor(() => expect(covers()).toBe(true));
+    }
+    // 바닥 이야기를 읽는 동안에는 바다의 끝에 놓인 채 함께 밀려 올라간다.
+    scroller().scrollTop = 29_000;
+    const sandEnd = Number.parseFloat(sea('body')[0]!.style.height);
+    await waitFor(() => expect(yOf(film.style.transform) + Number.parseFloat(film.style.height)).toBeCloseTo(sandEnd, -1));
+  });
+
   it('헤엄쳐 가는 길 — 동작 줄이기가 아니면 천천히 가고, 가는 길에 손을 대면 거기서 멈춘다', async () => {
     renderAt(`/meal/stories/${story.slug}`);
     await findSea();
@@ -349,15 +376,36 @@ describe('바다로 보기', () => {
     const water = sea('water')[0]!;
     await waitFor(() => expect(drawn).toBeGreaterThan(0));
     expect(water.style.display).toBe('');
-    expect(sea('stage')[0]!.style.background).toBe('');
+    expect(sea('film')[0]!.style.background).toBe('');
 
     fireEvent(water, new Event('webglcontextlost', { cancelable: true }));
     expect(water.style.display).toBe('none');
-    await waitFor(() => expect(sea('stage')[0]!.style.background).toContain('linear-gradient'));
+    await waitFor(() => expect(sea('film')[0]!.style.background).toContain('linear-gradient'));
     const lost = drawn;
     fireEvent(water, new Event('webglcontextrestored'));
     expect(water.style.display).toBe('');
     await waitFor(() => expect(drawn).toBeGreaterThan(lost));
+  });
+
+  it('생물 — 그래픽 기억을 잃었다 되살아난 캔버스(배율이 1 로 돌아간다)도 제 배율로 다시 그린다', async () => {
+    reduceMotion();
+    const scales: number[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (own, name: string) => (name in own ? own[name] : (...args: number[]) => (name === 'setTransform' ? void scales.push(args[0]!) : name.startsWith('create') ? { addColorStop: () => {} } : undefined)),
+      set: (own, name: string, value) => ((own[name] = value), true),
+    });
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(((type: string) => (type === '2d' ? ctx : null)) as never);
+    vi.stubGlobal('devicePixelRatio', 2);
+    restore.push(() => vi.unstubAllGlobals());
+    // 동작 줄이기면 스스로 다시 그리지 않으니, 되살아났다는 알림만으로 그려야 한다.
+    renderAt(`/meal/stories/${story.slug}?view=motion`);
+    await findSea();
+    await waitFor(() => expect(scales.length).toBeGreaterThan(0));
+    await act(() => new Promise((r) => setTimeout(r, 80)));
+    const before = scales.length;
+    fireEvent(sea('life')[0]!, new Event('contextrestored'));
+    await waitFor(() => expect(scales.length).toBeGreaterThan(before));
+    expect(new Set(scales)).toEqual(new Set([2]));
   });
 
   it('마무리·목록에서 돌아왔으면(?s=4) 바닥에서 시작한다', async () => {

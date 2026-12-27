@@ -58,6 +58,26 @@ export const depthY = (f: SeaFrame, depth: number): number => f.surface + depth 
 /** 창 가운데의 깊이 — 위의 깊이 표시가 읽는 값. 물 위면 0. */
 export const depthAt = (f: SeaFrame, scroll: number): number => Math.max(0, (scroll + f.h * 0.5 - f.surface) / f.k);
 
+/** 그림판 — 바다에서 지금 그려 둔 부분: 위 끝의 y(바다 맨 위에서)와 높이. */
+export interface Film {
+  top: number;
+  h: number;
+}
+
+/**
+ * 그림판이 창의 위아래로 더 나온 만큼(px). 스크롤은 브라우저가 먼저 하고 그림은 한두 프레임 뒤에 따라오니, 그사이 드러나는 자리를 미리
+ * 그려 둔다. 아이폰에서 세게 튕기면 약 140px 앞서 간다(움직이는 중에는 가는 쪽으로 몰아 340px 까지 — filmTop).
+ */
+export const SPARE = 180;
+
+export const filmHeight = (plan: Pick<SeaPlan, 'frame' | 'height'>): number => Math.min(Math.ceil(plan.height), Math.round(plan.frame.h) + SPARE * 2);
+
+/** 그림판의 위 끝 — view(창의 위 끝)에서 위아래로 고르게, 움직이는 중이면(moved = 지난 프레임에서 움직인 만큼) 가는 쪽으로 더. 창은 늘 덮는다. */
+export const filmTop = (plan: Pick<SeaPlan, 'frame' | 'height'>, view: number, moved: number): number => {
+  const lead = clamp(moved * 2, -SPARE * 0.9, SPARE * 0.9);
+  return clamp(Math.round(view - SPARE + lead), 0, Math.max(0, Math.ceil(plan.height) - filmHeight(plan)));
+};
+
 export interface Box {
   x: number;
   y: number;

@@ -224,67 +224,70 @@ const Sea = ({ story, dive, index }: { story: MealStoryType; dive: DiveScene; in
         <p className="sr-only">스크롤해 내려가며 보는 화면이에요. 음식마다의 값을 읽으려면 ‘글로 보기’를 눌러 주세요.</p>
         <div ref={focusOnMount} className="msd-scroll" data-sea="scroller" tabIndex={0} role="group" aria-label="아래로 스크롤해 내려가요">
           <div className="msd-body" data-sea="body">
-            <div className="msd-stage" data-sea="stage">
-              <canvas data-sea="water" aria-hidden />
-              <canvas data-sea="life" aria-hidden />
-              <div className="msd-words" aria-hidden>
-                <div className="msd-title" data-sea="title">
-                  {cover?.kicker ? <small>{cover.kicker}</small> : null}
-                  <h1>{cover?.title ?? story.title}</h1>
-                  {cover?.subtitle ? <p>{cover.subtitle}</p> : null}
-                  <ChevronDown className="msd-down" />
-                </div>
-                {dive.items.map((it, i) => {
-                  const badge = eaten.find((e) => e.spot.kind === 'badge' && e.spot.food === i);
-                  const share = shareText(limitLabel, it.percent);
-                  return (
-                    <div key={i} data-sea="food" className={cn('msd-food', it.over && 'is-over', toDepth(it.figure.value ?? 0, limitValue) < SHORE && 'is-shore')}>
-                      <b>{it.label}</b>
-                      <strong>
-                        {formatAmount(it.figure.value ?? 0, unit)}
-                        <i>{unit}</i>
-                      </strong>
-                      {it.sub ? <span>{it.sub}</span> : null}
-                      {share ? <span>{share}</span> : null}
-                      {badge ? <em>{dayText(badge.date)}에 먹었어요</em> : null}
-                    </div>
-                  );
-                })}
-                {dive.zones.map((z, i) => (
-                  <div key={i} data-sea="zone" className="msd-zone">
-                    <b>{z.label}</b>
-                    {z.text ? <span>{z.text}</span> : null}
-                  </div>
-                ))}
-                <div data-sea="limit" className="msd-zone msd-limit">
-                  <em>{limitLabel}</em>
-                  <b>{amount(limitValue)}</b>
-                  <span>{says.limit}</span>
-                </div>
-                {mine ? (
-                  <div data-sea="mine" className={cn('msd-mine', toDepth(mine.value, limitValue) < MINE_SHORE && 'is-shore')}>
-                    <b>내 하루 평균</b>
-                    <strong>{amount(mine.value)}</strong>
-                    {mine.percent !== null ? (
-                      <span>
-                        {ownStandardText(mine.percent, mine.standard, mine.standard === null ? null : amount(mine.standard), [limitValue])}
-                        {mine.statusLabel ? ` · ${mine.statusLabel}` : ''}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-                {pins.map((e) => (
-                  <div key={e.name} data-sea="pin" className={cn('msd-pin', e.pin.side < 0 ? 'is-left' : 'is-right')}>
-                    <i>내가 먹은</i>
-                    <b>{e.name}</b>
-                    <span>{amount(e.value)}</span>
-                  </div>
-                ))}
-                <div data-sea="floor-text" className="msd-zone">
-                  <b>바닥에 닿았어요</b>
-                  {says.census ? <span>{says.census}</span> : null}
-                </div>
+            <div className="msd-film" data-sea="film" aria-hidden>
+              <canvas data-sea="water" />
+              <canvas data-sea="life" />
+            </div>
+            <div className="msd-words" aria-hidden>
+              <div className="msd-title" data-sea="title">
+                {cover?.kicker ? <small>{cover.kicker}</small> : null}
+                <h1>{cover?.title ?? story.title}</h1>
+                {cover?.subtitle ? <p>{cover.subtitle}</p> : null}
+                <ChevronDown className="msd-down" />
               </div>
+              {dive.items.map((it, i) => {
+                const badge = eaten.find((e) => e.spot.kind === 'badge' && e.spot.food === i);
+                const share = shareText(limitLabel, it.percent);
+                return (
+                  <div key={i} data-sea="food" className={cn('msd-food', it.over && 'is-over', toDepth(it.figure.value ?? 0, limitValue) < SHORE && 'is-shore')}>
+                    <b>{it.label}</b>
+                    <strong>
+                      {formatAmount(it.figure.value ?? 0, unit)}
+                      <i>{unit}</i>
+                    </strong>
+                    {it.sub ? <span>{it.sub}</span> : null}
+                    {share ? <span>{share}</span> : null}
+                    {badge ? <em>{dayText(badge.date)}에 먹었어요</em> : null}
+                  </div>
+                );
+              })}
+              {dive.zones.map((z, i) => (
+                <div key={i} data-sea="zone" className="msd-zone">
+                  <b>{z.label}</b>
+                  {z.text ? <span>{z.text}</span> : null}
+                </div>
+              ))}
+              <div data-sea="limit" className="msd-zone msd-limit">
+                <em>{limitLabel}</em>
+                <b>{amount(limitValue)}</b>
+                <span>{says.limit}</span>
+              </div>
+              {mine ? (
+                <div data-sea="mine" className={cn('msd-mine', toDepth(mine.value, limitValue) < MINE_SHORE && 'is-shore')}>
+                  <b>내 하루 평균</b>
+                  <strong>{amount(mine.value)}</strong>
+                  {mine.percent !== null ? (
+                    <span>
+                      {ownStandardText(mine.percent, mine.standard, mine.standard === null ? null : amount(mine.standard), [limitValue])}
+                      {mine.statusLabel ? ` · ${mine.statusLabel}` : ''}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {pins.map((e) => (
+                <div key={e.name} data-sea="pin" className={cn('msd-pin', e.pin.side < 0 ? 'is-left' : 'is-right')}>
+                  <i>내가 먹은</i>
+                  <b>{e.name}</b>
+                  <span>{amount(e.value)}</span>
+                </div>
+              ))}
+              <div data-sea="floor-text" className="msd-zone">
+                <b>바닥에 닿았어요</b>
+                {says.census ? <span>{says.census}</span> : null}
+              </div>
+            </div>
+            {/* 창에 붙어 있는 것 — 바다가 밀려 올라가도 제자리에 있다. */}
+            <div className="msd-stage" data-sea="stage">
               {climbedText ? (
                 <div className="msd-climbed" role="status">
                   <p>
