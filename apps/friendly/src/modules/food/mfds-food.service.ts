@@ -32,23 +32,38 @@ const SELECT = {
   refAmount: true,
 } as const;
 
+export interface MfdsFoodServiceOptions {
+  logger?: { warn: (obj: object, msg: string) => void };
+}
+
 export class MfdsFoodService {
   private readonly cache = new LRUCache<string, { value: MealServingNutrition | null }>({
     max: 5000,
     ttl: CACHE_TTL_MS,
   });
 
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly opts: MfdsFoodServiceOptions = {},
+  ) {}
 
-  /** 그 제품의 한 번 먹는 양 영양(근거 direct). 제품 이름이 아니거나 표가 비었으면 null. */
+  /**
+   * 그 제품의 한 번 먹는 양 영양(근거 direct). 제품 이름이 아니거나 표가 비었으면 null.
+   * 찾다가 오류가 나면(표가 아직 없는 DB 등) null — 식단 저장은 제품 값 없이 예전처럼 된다. 오류는 기억하지 않는다.
+   */
   async lookup(name: string): Promise<MealServingNutrition | null> {
     const norm = normalizeTerm(name);
     if (norm.length < 2) return null;
     const hit = this.cache.get(norm);
     if (hit) return hit.value;
-    const value = await this.find(name, norm);
-    this.cache.set(norm, { value });
-    return value;
+    try {
+      const value = await this.find(name, norm);
+      this.cache.set(norm, { value });
+      return value;
+    } catch (err) {
+      this.opts.logger?.warn({ err, name }, '가공식품 제품 값 찾기 실패 — 건너뛴다');
+      return null;
+    }
   }
 
   private async find(name: string, norm: string): Promise<MealServingNutrition | null> {

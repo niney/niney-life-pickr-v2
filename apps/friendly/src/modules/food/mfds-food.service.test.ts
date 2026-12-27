@@ -140,6 +140,16 @@ describe('mfds_foods 적재·찾기 (스키마 임시 DB)', () => {
     await replaceMfdsFoods(prisma, rows, '20261230');
   });
 
+  it('찾다가 오류가 나면(표가 없는 DB) 없음으로 — 식단 저장을 막지 않는다', async () => {
+    const warned: string[] = [];
+    const broken = {
+      mfdsFood: { findMany: () => Promise.reject(new Error('no such table: mfds_foods')) },
+    } as unknown as PrismaClient;
+    const products = new MfdsFoodService(broken, { logger: { warn: (_obj, msg) => warned.push(msg) } });
+    expect(await products.lookup('신라면')).toBeNull();
+    expect(warned).toHaveLength(1);
+  });
+
   it("업체를 붙여 적으면('농심 신라면') 그 업체 제품 중에서, 다른 업체면 없다", async () => {
     const products = new MfdsFoodService(prisma);
     expect(await products.lookup('농심 신라면')).toMatchObject({ kcal: 500.4 });

@@ -68,7 +68,7 @@ const mealRoutes: FastifyPluginAsync = async (app) => {
     photos,
     estimator: app.mealNutritionEstimator,
     menuServing: getMenuServingResolver(),
-    products: new MfdsFoodService(app.prisma),
+    products: new MfdsFoodService(app.prisma, { logger: app.log }),
     nutrientRefs: app.foodNutrientRefs,
   });
   const mealData = new MealDataService(app.prisma, { photos });
