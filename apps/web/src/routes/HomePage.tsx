@@ -6,7 +6,15 @@ import { cn } from '~/lib/utils';
 import { RetryButton } from '~/components/restaurant/RetryButton';
 import { SmartPickSection } from '~/components/restaurant/SmartPickSection';
 import { RestaurantFavoritesStrip } from '~/components/restaurant/RestaurantFavoritesStrip';
+import { HomeFunCards } from '~/components/home/HomeFunCards';
+import { HomeMenuGrid } from '~/components/home/HomeMenuGrid';
+import { HomeToday } from '~/components/home/HomeToday';
 import { loadSerifFont } from '~/lib/serifFont';
+
+// 홈(2026-12-27 개편) — 위에서부터: ① '오늘'(내 위치 날씨·대기, 즐겨찾는 정류장·역, 오늘 식단 — HomeToday) ② 맛집 '오늘 뭐
+// 먹지?'·친구들과 투표·즐겨찾는 맛집 ③ 전체 메뉴 격자(사이트 메뉴 설정 그대로 — HomeMenuGrid) ④ 타로·사주(C)·사주(G) 작은 카드 줄
+// (HomeFunCards — 메뉴의 '재미·운세'를 맡는다) ⑤ 맛집 랭킹. 예전엔 맛집 뽑기 다음에 큰 카드 셋이 끼어 있었고 날씨·대기·버스
+// 즐겨찾기·식단으로 가는 입구가 없었다. 홈은 첫 로드 번들이라 '오늘'의 대중교통·식단 칸은 따로 늦게 받는다(HomeToday).
 
 const PAGE_SIZE = 20;
 
@@ -29,7 +37,7 @@ const readRankingParams = (params: URLSearchParams): RankingParams => {
 };
 
 export const HomePage = () => {
-  // 아래 타로·사주 안내 카드의 제목이 세리프(font-serif-kr)다 — 글꼴 CSS 는 쓰는 화면에서만 받는다.
+  // 아래 타로·사주 카드 줄(HomeFunCards)의 제목이 세리프(font-serif-kr)다 — 글꼴 CSS 는 쓰는 화면에서만 받는다.
   loadSerifFont();
   const [searchParams, setSearchParams] = useSearchParams();
   const { sort, excludeNeutral, page } = readRankingParams(searchParams);
@@ -81,6 +89,8 @@ export const HomePage = () => {
 
   return (
     <div className="container mx-auto max-w-3xl px-4 py-8">
+      <HomeToday className="mb-8" />
+
       <SmartPickSection favorites={favorites} />
 
       {/* 그룹 투표 진입 — 혼자 뽑기(위 슬롯) 옆의 소셜 갈래. 생성은 로그인 필요
@@ -94,66 +104,10 @@ export const HomePage = () => {
         </Link>
       </div>
 
-      {/* 타로 진입 — 맛집 밖의 "선택" 갈래. 로그인 없이 무료. */}
-      <Link
-        to="/tarot"
-        className="mb-10 block rounded-2xl border border-[#d9b65b]/30 bg-[radial-gradient(ellipse_at_15%_20%,#22306a,#05071a_70%)] p-5 text-[#ece6d6] shadow-lg transition hover:border-[#d9b65b]/70"
-      >
-        <div className="flex items-center gap-4">
-          <span className="text-3xl" aria-hidden>
-            🔮
-          </span>
-          <div className="min-w-0">
-            <div className="font-serif-kr text-lg font-bold text-[#f3e9c6]">타로로 골라 보기</div>
-            <div className="text-sm text-[#ece6d6]/70">
-              오늘의 카드, 세 장 리딩, 선택 타로, 오늘 뭐 먹지 메뉴 타로. 로그인 없이 무료.
-            </div>
-          </div>
-          <span className="ml-auto shrink-0 text-[#d9b65b]" aria-hidden>
-            →
-          </span>
-        </div>
-      </Link>
-
-      {/* 사주 진입 — 타로와 나란한 "선택" 갈래. 생년월일로 사주팔자·오늘의 운세·택일·궁합·오행 음식. */}
-      <Link
-        to="/saju-c"
-        className="-mt-6 mb-10 block rounded-2xl border border-[#b8322a]/30 bg-[radial-gradient(ellipse_at_85%_20%,#2a1a1c,#0b0b0f_70%)] p-5 text-[#e9e2d2] shadow-lg transition hover:border-[#d9b65b]/70"
-      >
-        <div className="flex items-center gap-4">
-          <span className="text-3xl" aria-hidden>
-            🧧
-          </span>
-          <div className="min-w-0">
-            <div className="font-serif-kr text-lg font-bold text-[#f3e9c6]">사주(C)로 나를 읽기</div>
-            <div className="text-sm text-[#e9e2d2]/70">
-              생년월일로 세우는 사주팔자, 인연·재물·직업 테마, "만약에 이랬다면" 묻기, 궁합, 오늘의 운세. 로그인 없이 무료.
-            </div>
-          </div>
-          <span className="ml-auto shrink-0 text-[#d9b65b]" aria-hidden>
-            →
-          </span>
-        </div>
-      </Link>
-
       <RestaurantFavoritesStrip items={favorites.items} onToggle={favorites.toggle} />
-      <Link
-        to="/saju-g"
-        className="mb-10 flex items-center gap-4 rounded-xl border border-[#819b88]/40 bg-[#102c30] p-5 text-[#eee8da] transition hover:border-[#b7cdb2]"
-      >
-        <span className="text-3xl text-[#d1b680]" aria-hidden>
-          命
-        </span>
-        <div>
-          <div className="font-serif-kr text-lg">나를 알아가는 사주(G)</div>
-          <p className="text-sm text-[#b5c9c2]">
-            나의 오행 지도, 올해와 오늘의 흐름. 태어난 순간을 펼쳐 보세요.
-          </p>
-        </div>
-        <span className="ml-auto text-[#d1b680]" aria-hidden>
-          →
-        </span>
-      </Link>
+
+      <HomeMenuGrid className="mb-6" />
+      <HomeFunCards className="mb-10" />
 
       <header className="mb-6 flex flex-col gap-2">
         <h2 className="text-2xl font-bold tracking-tight">맛집 랭킹</h2>

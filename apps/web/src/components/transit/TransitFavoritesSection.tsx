@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Bus, ChevronDown, Loader2 } from 'lucide-react';
 import type {
   BusArrivalItemType,
@@ -22,7 +22,8 @@ import { useTransitFavExpandStore } from '~/stores/transitFavExpandStore';
 
 // 통합 즐겨찾기 섹션 — 버스·지하철 양 탭의 초기화면 최상단 공용. 4종(버스 정류장 /
 // 버스 정류장×노선 / 지하철 역 / 지하철 역×호선)을 한 목록으로 보여준다. 도메인은
-// 아이콘·호선색 뱃지로 구분한다(별도 섹션 헤더 없음).
+// 아이콘·호선색 뱃지로 구분한다(별도 섹션 헤더 없음). 홈 '오늘' 묶음도 이 섹션을 그대로
+// 쓴다(2026-12-27 — 제목만 바꾸고, 펼침은 홈 안에만: title·localExpand).
 //
 // 데이터·토글은 두 즐겨찾기 훅에서 props 로 받는다 — 이 훅들은 로그인 직후 게스트
 // 병합 부수효과를 갖고 "페이지당 1회만" 호출해야 하므로(hook 주석) 섹션이 직접
@@ -47,6 +48,14 @@ export interface TransitFavoritesSectionProps {
   bus: BusFavoritesApi;
   subway: SubwayFavoritesApi;
   onNavigate(target: TransitFavTarget): void;
+  /** 머리 제목 — 기본 '즐겨찾기'(버스·지하철 화면). */
+  title?: string;
+  /**
+   * 펼침을 이 섹션 안에만 둔다(홈 '오늘' — 2026-12-27). 기본은 버스·지하철 화면이 나눠 쓰는 스토어(아래 주석)인데, 홈이 그
+   * 스토어를 쓰면 버스 화면에서 펼쳐 둔 항목이 홈에 들어올 때마다 펼쳐진 채로 떠 도착 조회가 저절로 돈다. 켜면 늘 접힌 채로
+   * 시작하고 누를 때만 조회한다(한 번에 하나만 펼치는 규칙은 같다).
+   */
+  localExpand?: boolean;
 }
 
 // 병합 행 — 4종 판별 유니온. key 는 도메인+식별자 합성(펼침 스토어의 단일 키).
@@ -137,9 +146,16 @@ export const TransitFavoritesSection = ({
   bus,
   subway,
   onNavigate,
+  title = '즐겨찾기',
+  localExpand = false,
 }: TransitFavoritesSectionProps) => {
-  const expandedKey = useTransitFavExpandStore((s) => s.expandedKey);
-  const toggle = useTransitFavExpandStore((s) => s.toggle);
+  const storeExpandedKey = useTransitFavExpandStore((s) => s.expandedKey);
+  const storeToggle = useTransitFavExpandStore((s) => s.toggle);
+  const [localExpandedKey, setLocalExpandedKey] = useState<string | null>(null);
+  const expandedKey = localExpand ? localExpandedKey : storeExpandedKey;
+  const toggle = localExpand
+    ? (key: string) => setLocalExpandedKey((prev) => (prev === key ? null : key))
+    : storeToggle;
 
   // 병합 — 각 도메인 목록은 서버가 createdAt 오름차순으로 내려주므로 그 순서를
   // 보존한 채 도메인 단위로 이어 붙인다(항목별 createdAt 이 계약에 노출되지 않아
@@ -259,7 +275,7 @@ export const TransitFavoritesSection = ({
 
   return (
     <div>
-      <h3 className="mb-1.5 px-1 text-xs font-semibold text-muted-foreground">즐겨찾기</h3>
+      <h3 className="mb-1.5 px-1 text-xs font-semibold text-muted-foreground">{title}</h3>
       <ul className="flex flex-col gap-0.5">
         {rows.map((row) => {
           const isOpen = row.key === expandedKey;

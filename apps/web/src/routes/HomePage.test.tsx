@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { useAuthStore } from '@repo/shared';
+import {
+  useAirLocationStore,
+  useAuthStore,
+  useBusFavoriteStore,
+  useSubwayFavoriteStore,
+} from '@repo/shared';
 import { server } from '~/test/msw';
+import { useTransitFavExpandStore } from '~/stores/transitFavExpandStore';
 import { HomePage } from './HomePage';
 
 // 홈 맛집 랭킹 — 정렬·중립·쪽 번호를 주소에 둔다(가게 상세에 갔다가 뒤로 오면 보던 쪽 그대로). 기본값은 주소에
 // 남기지 않는다. 조회 실패엔 '다시 시도'. (위쪽 '오늘 뭐 먹지'·즐겨찾기는 이 테스트의 관심사가 아니다.)
+// 2026-12-27 개편 — 순서(오늘 → 오늘 뭐 먹지 → 전체 메뉴 → 재미·운세 → 랭킹), 전체 메뉴 격자, 재미·운세 카드 줄도 본다.
+// '오늘' 묶음의 칸별 동작은 components/home/HomeToday.test.tsx.
 
 const rankingItem = (rank: number) => ({
   rank,
@@ -28,6 +36,11 @@ let rankingFailures = 0;
 beforeEach(() => {
   useAuthStore.setState({ token: null, user: null, isGuest: false });
   window.localStorage.clear();
+  // '오늘' 묶음이 읽는 저장 위치·대중교통 즐겨찾기 — 게스트 스토어는 시험 사이에 메모리에 남는다.
+  useAirLocationStore.setState({ location: null });
+  useBusFavoriteStore.setState({ stations: [], routes: [] });
+  useSubwayFavoriteStore.setState({ stations: [], lines: [] });
+  useTransitFavExpandStore.setState({ expandedKey: null });
   rankingQueries = [];
   rankingFailures = 0;
   server.use(
@@ -136,5 +149,115 @@ describe('HomePage — 맛집 랭킹', () => {
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await screen.findByText('가게1')).toBeInTheDocument();
     expect(rankingQueries).toHaveLength(2);
+  });
+});
+
+// ── 2026-12-27 개편 ──────────────────────────────────────────────────────────
+const signIn = () =>
+  useAuthStore.setState({
+    token: 't',
+    user: {
+      id: 'u1',
+      email: 'u@x.com',
+      role: 'USER',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    isGuest: false,
+  });
+
+// 로그인하면 서버에서 받는 것 — 맛집·버스·지하철 즐겨찾기, 저장 위치, '오늘' 식단 칸의 조회 셋.
+const useSignedInHandlers = () =>
+  server.use(
+    http.get('/api/v1/restaurants/favorites', () => HttpResponse.json({ items: [] })),
+    http.get('/api/v1/bus/favorites', () => HttpResponse.json({ stations: [], routes: [] })),
+    http.get('/api/v1/subway/favorites', () => HttpResponse.json({ stations: [], lines: [] })),
+    http.get('/api/v1/air/location', () => HttpResponse.json({ location: null })),
+    http.get('/api/v1/meals', () => HttpResponse.json({ items: [], nextCursor: null })),
+    http.get('/api/v1/meals/skips', () => HttpResponse.json({ skips: [] })),
+    http.get('/api/v1/meals/time-presets', () => HttpResponse.json({ presets: [] })),
+  );
+
+const linksOf = (el: HTMLElement) =>
+  within(el)
+    .getAllByRole('link')
+    .map((a) => [a.textContent, a.getAttribute('href')]);
+
+describe('HomePage — 개편 순서(2026-12-27)', () => {
+  it('오늘 → 오늘 뭐 먹지 → 전체 메뉴 → 재미·운세 → 맛집 랭킹, 예전 큰 카드는 없다', async () => {
+    renderHome('/');
+    expect(await screen.findByText('가게1')).toBeInTheDocument();
+    const order = [
+      screen.getByRole('region', { name: '오늘' }),
+      screen.getByRole('heading', { name: /오늘 뭐 먹지/ }),
+      screen.getByRole('navigation', { name: '전체 메뉴' }),
+      screen.getByRole('region', { name: '재미·운세' }),
+      screen.getByRole('heading', { name: '맛집 랭킹' }),
+    ];
+    for (let i = 1; i < order.length; i += 1) {
+      expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // 저장 위치가 없는 게스트 — '오늘'은 내 위치 안내 한 줄만(즐겨찾기·식단 칸 없음).
+    expect(
+      within(screen.getByRole('region', { name: '오늘' })).getByText('내 위치를 정하면 날씨·대기를 여기 보여 드려요'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('타로로 골라 보기')).toBeNull();
+    expect(screen.queryByText('사주(C)로 나를 읽기')).toBeNull();
+  });
+});
+
+describe('HomePage — 전체 메뉴 격자', () => {
+  const menu = () => screen.getByRole('navigation', { name: '전체 메뉴' });
+
+  it("메인(홈 빼고)과 '생활'·'여행·야외' 묶음 — '재미·운세'는 아래 카드 줄이 맡아 격자엔 없다, 로그인 전 식단은 건강식단 목록", () => {
+    renderHome('/');
+    const nav = menu();
+    expect(linksOf(nav)).toEqual([
+      ['맛집', '/restaurants-v2'],
+      ['식단', '/meal/stories'],
+      ['대중교통', '/bus'],
+      ['일상지도', '/life-map'],
+      ['날씨', '/weather'],
+      ['주차', '/parking'],
+      ['대기질', '/air'],
+      ['집값', '/housing'],
+      ['여행', '/travel/jeju'],
+      ['등산', '/hiking'],
+      ['바다', '/sea'],
+    ]);
+    expect(linksOf(within(nav).getByRole('group', { name: '생활' }))).toEqual([
+      ['주차', '/parking'],
+      ['대기질', '/air'],
+      ['집값', '/housing'],
+    ]);
+    expect(linksOf(within(nav).getByRole('group', { name: '여행·야외' }))).toEqual([
+      ['여행', '/travel/jeju'],
+      ['등산', '/hiking'],
+      ['바다', '/sea'],
+    ]);
+    expect(within(nav).queryByRole('group', { name: '재미·운세' })).toBeNull();
+  });
+
+  it('로그인하면 식단은 식단 홈(/meal) — 오늘 식단 칸도 생긴다', async () => {
+    signIn();
+    useSignedInHandlers();
+    renderHome('/');
+    expect(within(menu()).getByRole('link', { name: '식단' })).toHaveAttribute('href', '/meal');
+    expect(await screen.findByRole('list', { name: '오늘 끼니' })).toBeInTheDocument();
+  });
+});
+
+describe('HomePage — 재미·운세 카드 줄', () => {
+  it('타로·사주(C)·사주(G) 작은 카드 셋 — 사주 둘은 서로 다른 점을 한 줄씩', () => {
+    renderHome('/');
+    const fun = screen.getByRole('region', { name: '재미·운세' });
+    const links = within(fun).getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/tarot', '/saju-c', '/saju-g']);
+    expect(links[0]).toHaveTextContent('타로');
+    expect(links[0]).toHaveTextContent('카드로 골라 보기 — 오늘의 카드, 세 장 리딩, 선택·메뉴 타로');
+    expect(links[1]).toHaveTextContent('사주(C)');
+    expect(links[1]).toHaveTextContent("묻는 사주 — 인연·재물·직업 테마, '만약에' 묻기, 궁합·택일");
+    expect(links[2]).toHaveTextContent('사주(G)');
+    expect(links[2]).toHaveTextContent('나를 알아가는 사주 — 오행 지도, 올해·오늘의 흐름');
   });
 });
