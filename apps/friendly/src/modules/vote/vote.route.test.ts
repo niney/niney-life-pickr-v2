@@ -268,7 +268,7 @@ describe('vote routes', () => {
       expect([ids[0], ids[1]]).toContain(body.winnerOptionId);
     });
 
-    it('동점 + smartPick 성공 → decidedBy=smart-pick, 동점 placeIds 만 전달', async () => {
+    it('동점 + smartPick 성공 → decidedBy=smart-pick, 동점 placeIds 만 전달, 여행로그 점수는 빼고', async () => {
       const session = await createVote(ownerId);
       const ids = session.options.map((o) => o.id);
       await putBallot(session.token, 'voter-aaaa-0001', 'A', [ids[0]!]);
@@ -295,10 +295,7 @@ describe('vote routes', () => {
       const body = res.json() as VoteSessionType;
       expect(body.decidedBy).toBe('smart-pick');
       expect(body.winnerOptionId).toBe(ids[1]);
-      expect(spy).toHaveBeenCalledWith({
-        candidatePlaceIds: tiedPlaceIds,
-        strategy: 'balanced',
-      });
+      expect(spy).toHaveBeenCalledWith({ candidatePlaceIds: tiedPlaceIds, strategy: 'balanced' }, { tour: false });
     });
 
     it('재호출 멱등 — 같은 winner 유지', async () => {

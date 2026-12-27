@@ -310,6 +310,8 @@ export class VoteService {
 
   // 단독 최다 → votes. 동점(0표 전원 포함) → 동점 후보만 대상으로 smartPick
   // (분석 가중 랜덤), 전부 분석 없음(picked null)이면 균등 랜덤.
+  // 여행로그(AI 허브) 여행자 점수는 넣지 않는다 — 투표는 관리자 아닌 사람도 보고 쓰고, 여행로그는 AI 허브 서면 확인 전까지
+  // 관리자에게만 쓴다(2026-12-27·28, docs/PLAN-tour-log.md).
   private async decideWinner(
     row: SessionRow,
     tally: Tally,
@@ -322,10 +324,10 @@ export class VoteService {
       return { winnerOptionId: tied[0]!.id, decidedBy: 'votes' };
     }
 
-    const picked = await this.restaurants.smartPick({
-      candidatePlaceIds: tied.map((t) => t.placeId),
-      strategy: 'balanced',
-    });
+    const picked = await this.restaurants.smartPick(
+      { candidatePlaceIds: tied.map((t) => t.placeId), strategy: 'balanced' },
+      { tour: false },
+    );
     if (picked.picked) {
       const match = tied.find((t) => t.placeId === picked.picked!.placeId);
       if (match) return { winnerOptionId: match.id, decidedBy: 'smart-pick' };
