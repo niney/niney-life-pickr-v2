@@ -103,7 +103,12 @@ API(`tn_pubr_public_nutri_food_info_api`)도 있지만 **쓰지 않는다** — 
 (`apps/friendly/src/lib/xlsx-stream.ts`). 받을 때 K-FIND 음식 DB 와 같은 활용정보 입력이 필요하다(사람이 받는다).
 같은 CSV 에서 `pnpm --filter friendly build:processed-food-seeds` 가 식단 카탈로그의 가공식품 대표값(소시지·햄·베이컨·어묵·두부 —
 제품 100g당 중앙값 + 1회 섭취참고량)을 `apps/friendly/src/modules/food/food-processed-seeds.ts` 로 적는다(2026-12-07). 결과 파일을
-커밋하고 `load:food-catalog --source=curated` 로 넣는다 — 운영에는 CSV 가 없어도 된다.
+커밋하고 `load:food-catalog --source=curated` 로 넣는다 — 운영에는 CSV 가 없어도 된다. 2026-12-27 에 식단에 흔히 적는 **포장 제품 종류**
+(호빵·컵라면·그래놀라 — 카탈로그에 없던 이름)를 더했다. 이름 끝말로 고르고(대표식품명 '호빵/찐빵' 에 찐빵이 섞인다), 한 개씩 먹는 것은
+1인분을 **한 개 포장 중량의 중앙값**으로 한다(호빵 95g — 1회 섭취참고량 70g 보다 실제 한 개에 가깝다, 컵라면 100g). 카탈로그 값은 맞는데
+1인분만 틀리던 삼각김밥(94.5g → 밥 통상 350g 648kcal)·아이스크림(유제품 통상 150g)은 값은 두고 어휘 portion 으로 한 개 무게만 정했다
+(`engine/lexicon.ts` — 삼각김밥 110g·아이스크림 100·호빵 95·컵라면 100, 같은 전체판의 한 개 포장 중앙값). 실행 예:
+`pnpm --filter friendly build:processed-food-seeds --file=<전체판 CSV>`(worktree 처럼 data/ 가 없는 곳에서).
 
 **가공식품 제품 값(2026-12-27)** — 위 전체판 엑셀은 사람이 받아야 해 운영에서 갱신할 수 없다. 같은 DB 를 식약처 API(15127578)가
 준다(키 `DATA_GO_KR_API_KEY`, 같은 계정에서 활용신청 — 2026-12-27 확인. 옛 경로 `FoodNtrCpntDbInfo02` 는 게이트웨이 12 로 막혔다).

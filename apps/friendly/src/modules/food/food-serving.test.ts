@@ -107,6 +107,19 @@ describe('mealServingNutrition', () => {
     expect(r.kcal).toBeCloseTo(178);
   });
 
+  it('포장 제품 종류는 한 개 무게 — 삼각김밥 110g·아이스크림 100mL·호빵 95g·컵라면 100g(종류 통상 1인분으로 늘지 않는다)', () => {
+    // 카탈로그 삼각김밥(음식 DB 94.5g)이 밥 통상 1인분 350g 으로 환산돼 648kcal 가 됐다.
+    const samgak = { ...jeyuk, name: '삼각김밥', dishType: 'rice', servingG: 94.5, kcal: 174.8, kcalPer100g: 185, proteinG: 4, sodiumMg: 400 };
+    expect(mealServingNutrition(samgak, { isMain: true }, lex)).toMatchObject({ basis: 'direct', nutritionFrom: null });
+    expect(mealServingNutrition(samgak, { isMain: true }, lex).kcal).toBeCloseTo(203.5);
+    const icecream = { ...jeyuk, name: '아이스크림', dishType: 'dairy', servingG: 100, kcal: 196, kcalPer100g: 196, proteinG: 4, sodiumMg: 80 };
+    expect(mealServingNutrition(icecream, { isMain: true }, lex).kcal).toBeCloseTo(196);
+    const bun = { ...jeyuk, name: '호빵', dishType: 'bakery', servingG: 95, kcal: 242, kcalPer100g: 255, proteinG: 7, sodiumMg: 290 };
+    expect(mealServingNutrition(bun, { isMain: true }, lex).kcal).toBeCloseTo(242.25);
+    const cup = { ...jeyuk, name: '컵라면', dishType: 'noodle', servingG: 100, kcal: 438, kcalPer100g: 438, proteinG: 8, sodiumMg: 1657 };
+    expect(mealServingNutrition(cup, { isMain: true }, lex).kcal).toBeCloseTo(438);
+  });
+
   it('1인분 중량 없이 100g당만 아는 주식(생재료 등)도 통상 1인분으로 열량을 채운다', () => {
     const raw: ServingCatalogRow = {
       name: '삼겹살',

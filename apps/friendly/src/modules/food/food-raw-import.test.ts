@@ -216,13 +216,20 @@ describe('curatedSeeds', () => {
       ['베이컨', 30],
       ['어묵', 30],
       ['두부', 80],
+      // 포장 제품 종류(2026-12-27) — 호빵·컵라면은 한 개 포장 중량의 중앙값, 그래놀라는 1회 섭취참고량.
+      ['호빵', 95],
+      ['컵라면', 100],
+      ['그래놀라', 30],
     ]);
     for (const s of processed) {
-      // 조리형태 '기타' — 통상 1인분 키가 없어 식단은 1회 섭취참고량, 메뉴 칼로리는 100g당으로만 보인다.
-      expect(s.dishType, s.name).toBe('other');
+      // 곁들이는 가공식품은 조리형태 '기타' — 통상 1인분 키가 없어 식단은 1회 섭취참고량, 메뉴 칼로리는 100g당으로만 보인다.
+      // 포장 제품 종류는 제 종류(빵·면)이고 식단의 1인분은 어휘 portion(호빵 95g·컵라면 100g·그래놀라 40g)이 정한다.
+      const kinds: Record<string, string> = { 호빵: 'bakery', 컵라면: 'noodle', 그래놀라: 'bakery' };
+      expect(s.dishType, s.name).toBe(kinds[s.name] ?? 'other');
       // 1인분 열량 = 100g당 × 1회 섭취참고량. 탄단지·나트륨도 같은 환산.
       expect(s.nutrition?.kcal, s.name).toBe(Math.round((s.kcalPer100g! * s.servingG!) / 100));
-      expect(s.nutrition?.sodiumMg, s.name).toBeCloseTo((s.nutrientsPer100g!.sodiumMg! * s.servingG!) / 100, 1);
+      // 소수 한 자리로 둥근 값(그래놀라 27.45 → 27.5) — 반올림 경계의 부동소수 오차까지 0.05 안.
+      expect(Math.abs(s.nutrition!.sodiumMg! - (s.nutrientsPer100g!.sodiumMg! * s.servingG!) / 100), s.name).toBeLessThanOrEqual(0.05 + 1e-9);
       // 적은 제품이 드문 성분(칼슘·칼륨 …)은 싣지 않는다 — 빈 칸이면 다른 출처가 채운다.
       expect(Object.keys(s.nutrientsPer100g!).sort(), s.name).toEqual(['carbG', 'fatG', 'proteinG', 'sodiumMg', 'sugarG']);
     }

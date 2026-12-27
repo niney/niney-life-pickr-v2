@@ -157,6 +157,13 @@ export const DEFAULT_LEXICON_SOURCE: LexiconSource = {
     뱅어포튀김: 10,
     건새우볶음: 20,
     땅콩조림: 20,
+    // 포장 제품 한 개 — 식약처 가공식품 DB 그 이름의 제품들(2026-12-27, data/open/food/mfds-processed-full.csv)의 한 개 포장
+    // 중량 중앙값. 카탈로그 1인분이 100g 이하라 종류의 통상 1인분으로 환산되면 삼각김밥이 밥 350g 648kcal, 아이스크림이
+    // 유제품 150g, 컵라면이 면 500g 이 됐다. 호빵·컵라면은 가공식품 대표값(food-processed-seeds.ts)과 같은 무게.
+    삼각김밥: 110,
+    아이스크림: 100,
+    호빵: 95,
+    컵라면: 100,
   },
 };
 

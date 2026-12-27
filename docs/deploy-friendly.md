@@ -198,6 +198,9 @@ food_items WHERE name='치킨'` 이 `300.0|301.0`, `SELECT kcal FROM meal_items 
   된다 — 섀도 표 교체, 식단 저장은 10분 안에 새 값을 본다). 표가 비어 있으면 그 단계만 건너뛰어 식단 저장은 예전 그대로다. 이미 적은
   기록 중 제품 값이 붙는 것만 다시 계산하려면 `pnpm --filter friendly backfill:meal-nutrition --products --dry-run` 으로 본 뒤 빼고 다시.
   키는 `DATA_GO_KR_API_KEY`(같은 계정에서 15127578 활용신청 — 2026-12-27 확인). 받은 쪽 파일은 `data/open/food/mfds-api/`(git 밖).
+  같은 날 포장 제품 종류(호빵·컵라면·그래놀라 대표값, 삼각김밥·아이스크림 한 개 무게)도 더해 배포 뒤 `pnpm --filter friendly
+  load:food-catalog --source=curated` 를 한 번 — 새 이름 3개가 카탈로그에 들어간다(1인분 무게는 코드 어휘라 배포만으로 된다). 이미 적은
+  기록은 저장된 값이라 그대로다 — 바로잡으려면 `backfill:meal-nutrition --refresh --name=삼각김밥,호빵,아이스크림,컵라면,그래놀라 --dry-run` 으로 본 뒤.
 - **건강식단 스토리(2026-11-09)** — 마이그레이션·적재 없음. 원고·사진은 git(`apps/friendly/content/meal-stories/`)으로 올라가고
   서버가 몇 초마다 다시 읽는다(`MEAL_STORY_DIR` 로 폴더를 바꿀 수 있다 — 기본은 friendly 작업 폴더의 `content/meal-stories`).
   `build:meal-stories`(재료 값·사진 만들기)는 원본 CSV 가 있는 작업 컴퓨터에서만 돌리고 결과(`foods.json`·`images/`)를 커밋한다
