@@ -70,7 +70,7 @@ const main = async (): Promise<void> => {
       entry: { select: { placeName: true } },
     },
   });
-  console.log(`${REFRESH ? '재계산 대상' : '영양이 빈 항목'} ${items.length}건`);
+  console.log(`${REFRESH || PRODUCTS ? '재계산 대상' : '영양이 빈 항목'} ${items.length}건`);
 
   // 이름 추정(--refresh 의 추정 항목용) — 처음 필요할 때 만든다. lookup 은 캐시만 읽는다(LLM·웹에 묻지 않는다).
   let estimator: MealNutritionEstimator | null = null;
@@ -132,7 +132,8 @@ const main = async (): Promise<void> => {
     changed += 1;
     filledByCatalog.add(item.id);
     const before = item.kcal === null ? '' : `${Math.round(item.kcal)} → `;
-    const note = next.nutritionFrom ? `, ${next.nutritionFrom} 기준 추정` : '';
+    // 제품·업체가 표시한 값(근거 direct)은 '추정'이 아니다.
+    const note = next.nutritionFrom ? `, ${next.nutritionFrom}${next.nutritionBasis === 'direct' ? '' : ' 기준 추정'}` : '';
     console.log(`  ${item.name}${item.isMain ? '' : '(반찬)'} ← ${row?.name ?? '?'} (${before}${next.kcal ?? '?'}kcal${note})`);
   }
   console.log(`\n${DRY_RUN ? '바뀔' : '바꾼'} 항목 ${changed} / ${items.length}건. 나머지는 그대로이거나 카탈로그에 영양이 없다.`);
