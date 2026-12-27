@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TourPlanResultType } from '@repo/api-contract';
 import { weatherPlaceById } from '@repo/utils';
 import errorHandlerPlugin from '../../plugins/error-handler.js';
+import jwtPlugin from '../../plugins/jwt.js';
 import prismaPlugin from '../../plugins/prisma.js';
 import sensiblePlugin from '../../plugins/sensible.js';
+import { seedAdminAuth } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import { TourPlanService } from './tour-plan.service.js';
 import tourPublicRoutes from './tour-public.route.js';
@@ -122,6 +124,7 @@ describe('tour plan — 제주 밖 지역의 일정표(격리 DB)', () => {
     fastify.setSerializerCompiler(serializerCompiler);
     await fastify.register(sensiblePlugin);
     await fastify.register(errorHandlerPlugin);
+    await fastify.register(jwtPlugin);
     await fastify.register(prismaPlugin);
     await fastify.register(tourPublicRoutes);
     await fastify.ready();
@@ -393,7 +396,7 @@ describe('tour plan — 제주 밖 지역의 일정표(격리 DB)', () => {
   });
 
   it('라우트 — 식별자·좌표 키 없이 거점·예보 지점만 나간다', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload: { region: 'gangwon', nights: 1 } });
+    const res = await app.inject({ method: 'POST', headers: await seedAdminAuth(app), url: '/api/v1/tour/public/plan', payload: { region: 'gangwon', nights: 1 } });
     expect(res.statusCode).toBe(200);
     const body = res.json() as TourPlanResultType;
     expect(scanKeys(body)).toEqual([]);

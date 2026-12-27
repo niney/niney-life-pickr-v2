@@ -221,7 +221,6 @@ describe('HomePage — 전체 메뉴 격자', () => {
       ['주차', '/parking'],
       ['대기질', '/air'],
       ['집값', '/housing'],
-      ['여행', '/travel/jeju'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);
@@ -230,12 +229,27 @@ describe('HomePage — 전체 메뉴 격자', () => {
       ['대기질', '/air'],
       ['집값', '/housing'],
     ]);
+    // '여행'(AI 허브 여행로그)은 관리자에게만(2026-12-27, 서면 확인 전까지).
     expect(linksOf(within(nav).getByRole('group', { name: '여행·야외' }))).toEqual([
-      ['여행', '/travel/jeju'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);
     expect(within(nav).queryByRole('group', { name: '재미·운세' })).toBeNull();
+  });
+
+  it("관리자에게는 '여행·야외'에 여행도", () => {
+    useAuthStore.setState({
+      token: 't',
+      user: { id: 'a1', email: 'a@x.com', role: 'ADMIN', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+      isGuest: false,
+    });
+    useSignedInHandlers();
+    renderHome('/');
+    expect(linksOf(within(menu()).getByRole('group', { name: '여행·야외' }))).toEqual([
+      ['여행', '/travel/jeju'],
+      ['등산', '/hiking'],
+      ['바다', '/sea'],
+    ]);
   });
 
   it('로그인하면 식단은 식단 홈(/meal) — 오늘 식단 칸도 생긴다', async () => {

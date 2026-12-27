@@ -9,11 +9,13 @@ import {
   useLifeMapPoints,
   useLifeMapStatus,
   useLoadState,
+  useAuthStore,
   useTourDensity,
   useUserLocation,
 } from '@repo/shared';
 import type { LifeCrimeRegionType, LifeMapCellType, LifeMapNearbyItemType, TourDensityCellType } from '@repo/api-contract';
 import {
+  LIFE_MAP_OVERLAYS,
   LIFE_MAP_POINT_MIN_ZOOM,
   TOUR_REGIONS,
   approxDistanceM,
@@ -76,6 +78,8 @@ const NEARBY_RADIUS_M: Record<LifeMapLayer, number> = { toilet: 1000, cctv: 500,
 const NEARBY_LIMIT = 15;
 // 주변 목록이 없을 때의 빈 배열 — 지도 라벨 메모가 렌더마다 새 배열에 흔들리지 않게 하나를 쓴다.
 const NO_NEARBY: LifeMapNearbyItemType[] = [];
+// 관리자가 아닌 사람에게 보일 배경 레이어 — '여행자 밀도'(여행로그)를 뺀다.
+const NON_ADMIN_OVERLAYS: readonly LifeMapOverlay[] = LIFE_MAP_OVERLAYS.filter((o) => o !== 'tour');
 // 뷰포트 → 조회 디바운스. 패닝 중 중간 프레임 bbox 로 요청이 연달아 나가지 않게.
 const VIEWPORT_DEBOUNCE_MS = 250;
 
@@ -134,7 +138,12 @@ export const LifeMapPage = () => {
   const storeKinds = useLifeMapPrefsStore((s) => s.storeKinds);
   const toggleStoreKind = useLifeMapPrefsStore((s) => s.toggleStoreKind);
   const setStoreKinds = useLifeMapPrefsStore((s) => s.setStoreKinds);
-  const overlay = useLifeMapPrefsStore((s) => s.overlay);
+  // 배경 '여행자 밀도'(AI 허브 여행로그)는 관리자에게만(2026-12-27, 서면 확인 전까지 — 서버 /tour/public/* 도 관리자만).
+  // 저장된 선택이 'tour' 여도 관리자가 아니면 끈 것으로 본다(선택 자체는 그대로 둔다).
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
+  const storedOverlay = useLifeMapPrefsStore((s) => s.overlay);
+  const overlay = storedOverlay === 'tour' && !isAdmin ? null : storedOverlay;
+  const overlays = isAdmin ? LIFE_MAP_OVERLAYS : NON_ADMIN_OVERLAYS;
   const crimeMetric = useLifeMapPrefsStore((s) => s.crimeMetric);
   const toggleOverlay = useLifeMapPrefsStore((s) => s.toggleOverlay);
   const setCrimeMetric = useLifeMapPrefsStore((s) => s.setCrimeMetric);
@@ -484,6 +493,7 @@ export const LifeMapPage = () => {
             hospitalCategories={hospitalCategories}
             storeKinds={storeKinds}
             overlay={overlay}
+            overlays={overlays}
             status={statusQ.data}
             onToggleLayer={toggleLayer}
             onTogglePurpose={togglePurpose}
@@ -498,7 +508,7 @@ export const LifeMapPage = () => {
         </div>
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savedForGoTo 는 saved 에서만 파생
-    [isDesktop, goToOpen, saved, handleGo, layers, purposes, toiletFilters, hospitalCategories, storeKinds, overlay, statusQ.data, toggleLayer, togglePurpose, clearPurposes, toggleToiletFilter, toggleHospitalCategory, clearHospitalCategories, toggleStoreKind, clearStoreKinds, handleToggleOverlay],
+    [isDesktop, goToOpen, saved, handleGo, layers, purposes, toiletFilters, hospitalCategories, storeKinds, overlay, overlays, statusQ.data, toggleLayer, togglePurpose, clearPurposes, toggleToiletFilter, toggleHospitalCategory, clearHospitalCategories, toggleStoreKind, clearStoreKinds, handleToggleOverlay],
   );
   useLayoutEffect(() => {
     setSubBar(subBarContent);
@@ -513,6 +523,7 @@ export const LifeMapPage = () => {
     hospitalCategories,
     storeKinds,
     overlay,
+    overlays,
     status: statusQ.data,
     onToggleLayer: toggleLayer,
     onTogglePurpose: togglePurpose,

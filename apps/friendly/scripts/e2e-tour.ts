@@ -7,7 +7,11 @@
 //   ④ /life-map — 배경 "여행자 밀도" 토글 → 제주로 이동·요약 카드·푸터 출처, 칸 클릭 → 선택 칸 카드, 종류 칩, 범죄 통계와 배타
 // 페이지 JS 오류·콘솔 error 는 전부 모아 마지막에 보고한다(리소스 404 는 따로).
 //
-//   pnpm --filter friendly e2e:tour [--web=http://localhost:5173] [--api=http://localhost:3000] [--shots=<dir>] [--headed]
+//   pnpm --filter friendly e2e:tour --token=<관리자 JWT> [--web=http://localhost:5173] [--api=http://localhost:3000] [--shots=<dir>] [--headed]
+//
+// 2026-12-27 부터 여행로그 화면·집계 API 는 관리자 전용이다(AI 허브 서면 확인 전까지 — tour-public.route.ts 머리말). 그래서 관리자
+// 토큰이 있어야 돈다: API 호출에는 Authorization 으로, 브라우저에는 웹이 세션을 되살리는 localStorage 'lp:token' 으로 넣는다.
+// 토큰은 로그인 응답의 token(또는 웹에서 관리자로 로그인한 뒤 localStorage 의 lp:token).
 /* eslint-disable no-console */
 
 import { mkdirSync } from 'node:fs';
@@ -23,6 +27,8 @@ const WEB = arg('web', 'http://localhost:5173');
 const API = arg('api', 'http://localhost:3000');
 const SHOTS = arg('shots', join(process.cwd(), 'data', 'e2e-shots'));
 const HEADED = process.argv.includes('--headed');
+const TOKEN = arg('token', '');
+const AUTH: Record<string, string> = TOKEN ? { authorization: `Bearer ${TOKEN}` } : {};
 mkdirSync(SHOTS, { recursive: true });
 
 // ── 결과 수집 ─────────────────────────────────────────────────────────────────
@@ -52,10 +58,13 @@ const scanKeys = (v: unknown, path: string[] = [], out: string[] = []): string[]
   }
   return out;
 };
-const getJson = async <T>(path: string): Promise<{ status: number; body: T }> => {
-  const res = await fetch(`${API}${path}`);
+const getJsonWith = async <T>(path: string, headers: Record<string, string>): Promise<{ status: number; body: T }> => {
+  const res = await fetch(`${API}${path}`, { headers });
   return { status: res.status, body: (await res.json().catch(() => null)) as T };
 };
+// 관리자 토큰으로 / 토큰 없이.
+const getJson = <T>(path: string) => getJsonWith<T>(path, AUTH);
+const getJsonAnon = <T>(path: string) => getJsonWith<T>(path, {});
 
 // ── ① API ─────────────────────────────────────────────────────────────────────
 interface Insights {
@@ -120,7 +129,7 @@ const apiChecks = async (): Promise<void> => {
     areas: Array<{ label: string; n: number }>;
   }
   const postPlan = async (payload: object): Promise<{ status: number; body: Plan }> => {
-    const res = await fetch(`${API}/api/v1/tour/public/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+    const res = await fetch(`${API}/api/v1/tour/public/plan`, { method: 'POST', headers: { 'content-type': 'application/json', ...AUTH }, body: JSON.stringify(payload) });
     return { status: res.status, body: (await res.json()) as Plan };
   };
   await step('API plan — 추천 장소 n ≥ 5·비슷한 여행 5건 미만은 null·식별자·좌표 없음', async () => {
@@ -288,11 +297,18 @@ const apiChecks = async (): Promise<void> => {
     return `seoul 여행 ${ins.body.scale?.trips ?? 0} · capital 여행 ${cap.body.scale?.trips ?? 0} · "${ins.body.hubLabel}" · 집단 ${reg.body.groups.map((g) => g.key).join('/') || '없음(미적재)'}`;
   });
   await step('API 관리자 라우트 무인증 — status·원본 열람 401, 사진은 존재를 숨기는 404', async () => {
-    const a = await getJson('/api/v1/admin/tour/status');
-    const b = await getJson('/api/v1/admin/tour/places/x/visits');
-    const c = await getJson('/api/v1/admin/tour/photos/x/s');
+    const a = await getJsonAnon('/api/v1/admin/tour/status');
+    const b = await getJsonAnon('/api/v1/admin/tour/places/x/visits');
+    const c = await getJsonAnon('/api/v1/admin/tour/photos/x/s');
     if (a.status !== 401 || b.status !== 401 || c.status !== 404) throw new Error(`${a.status}/${b.status}/${c.status}`);
     return `${a.status}/${b.status}/${c.status}`;
+  });
+  await step('API 여행 집계 무인증 — 관리자 전용(2026-12-27): 집계 401, 맛집 공개 목록은 tour 없이', async () => {
+    const ins = await getJsonAnon('/api/v1/tour/public/insights');
+    const list = await getJsonAnon<{ items: Array<{ tour: unknown }> }>('/api/v1/restaurants/public?sort=tourTravelers&limit=20');
+    if (ins.status !== 401) throw new Error(`insights ${ins.status}`);
+    if (list.status !== 200 || list.body.items.some((i) => i.tour !== null)) throw new Error('공개 목록에 tour 가 있다');
+    return `insights ${ins.status} · 목록 tour 0/${list.body.items.length}`;
   });
   await step('API 맛집 공개 목록 sort=tourTravelers — 200', async () => {
     const { status, body } = await getJson<{ items: Array<{ tour: { nTravelers: number } | null }>; total: number }>('/api/v1/restaurants/public?sort=tourTravelers&limit=5');
@@ -583,10 +599,15 @@ const mobileChecks = async (page: Page): Promise<void> => {
 // ── 실행 ──────────────────────────────────────────────────────────────────────
 const main = async (): Promise<void> => {
   console.log(`e2e 여행로그 — web ${WEB} · api ${API} · shots ${SHOTS}`);
+  if (!TOKEN) {
+    console.error('관리자 토큰이 없다 — 여행로그 화면·API 는 관리자 전용이다(2026-12-27). --token=<관리자 JWT> 로 다시 돌린다.');
+    process.exit(1);
+  }
   await apiChecks();
   const browser = await chromium.launch({ headless: !HEADED });
   try {
     const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR' });
+    await desktop.addInitScript((t) => localStorage.setItem('lp:token', t), TOKEN);
     const page = await desktop.newPage();
     attachConsole(page, 'desktop');
     await insightsPage(page);
@@ -595,6 +616,7 @@ const main = async (): Promise<void> => {
     await desktop.close();
 
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+    await mobile.addInitScript((t) => localStorage.setItem('lp:token', t), TOKEN);
     const mpage = await mobile.newPage();
     attachConsole(mpage, 'mobile');
     await mobileChecks(mpage);

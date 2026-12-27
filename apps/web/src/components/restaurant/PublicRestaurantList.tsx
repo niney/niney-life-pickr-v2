@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Loader2, PanelLeftOpen, PanelRightOpen, Search, XCircle } from 'lucide-react';
+import { useAuthStore } from '@repo/shared';
 import type {
   RestaurantPublicListItemType,
   RestaurantPublicListQueryType,
@@ -13,19 +14,22 @@ import { RetryButton } from './RetryButton';
 
 type SortKey = NonNullable<RestaurantPublicListQueryType['sort']>;
 
-const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
+const SORT_OPTIONS: Array<{ value: SortKey; label: string; adminOnly?: boolean }> = [
   { value: 'recent', label: '최신 등록순' },
   { value: 'satisfaction', label: '만족도순' },
   { value: 'positive', label: '긍정 점수순' },
   { value: 'rating', label: '별점순' },
-  // 여행로그(2023 제주 여행자 표본) — 매칭된 가게만 앞에, 나머지는 뒤로.
-  { value: 'tourTravelers', label: '여행자 방문순' },
-  { value: 'tourScore', label: '여행자 만족순' },
+  // 여행로그(2023 제주 여행자 표본) — 매칭된 가게만 앞에, 나머지는 뒤로. 관리자에게만(2026-12-27, AI 허브 서면 확인 전까지 —
+  // 서버도 관리자가 아니면 최신순으로 바꾼다).
+  { value: 'tourTravelers', label: '여행자 방문순', adminOnly: true },
+  { value: 'tourScore', label: '여행자 만족순', adminOnly: true },
 ];
 
-// URL 의 sort 값 검사 — 고를 수 있는 정렬과 어긋나지 않게 위 목록에서 바로 만든다.
-export const isRestaurantSortKey = (s: string | null): s is SortKey =>
-  s !== null && SORT_OPTIONS.some((o) => o.value === s);
+const sortOptionsFor = (isAdmin: boolean) => (isAdmin ? SORT_OPTIONS : SORT_OPTIONS.filter((o) => !o.adminOnly));
+
+// URL 의 sort 값 검사 — 고를 수 있는 정렬과 어긋나지 않게 위 목록에서 바로 만든다(관리자가 아니면 여행자 정렬은 없는 값).
+export const isRestaurantSortKey = (s: string | null, isAdmin: boolean): s is SortKey =>
+  s !== null && sortOptionsFor(isAdmin).some((o) => o.value === s);
 
 // 정적 카테고리 칩. 백엔드는 category contains 매칭이라 정확한 일치까진 강요
 // 안 함 — 한식/일식 같은 일반 단어가 식당 카테고리 텍스트에 포함되면 잡힌다.
@@ -66,6 +70,7 @@ export const PublicRestaurantListHeader = ({
   panelSide,
   onTogglePanelSide,
 }: PublicRestaurantListHeaderProps) => {
+  const isAdmin = useAuthStore((st) => st.user?.role === 'ADMIN');
   // 한글 IME 대응 — input 은 로컬 draft 로 즉시 반영하고, composition 중에는
   // 상위 state(URL searchParams) 업데이트를 보류한다. controlled input + onChange
   // 마다 setParam → URL → re-render 가 미완성 한글을 덮어써 "ㅇ으음" 중복 입력이
@@ -163,7 +168,7 @@ export const PublicRestaurantListHeader = ({
             onChange={(e) => onChangeSort(e.target.value as SortKey)}
             className="h-7 rounded border bg-background px-1.5 text-xs"
           >
-            {SORT_OPTIONS.map((o) => (
+            {sortOptionsFor(isAdmin).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

@@ -68,8 +68,15 @@ describe('PublicSidebar', () => {
         .map((a) => a.textContent),
     ).toEqual(['홈', '맛집', '식단', '대중교통', '일상지도', '날씨']);
     expect(groupLinks('생활')).toEqual(['주차', '대기질', '집값']);
-    expect(groupLinks('여행·야외')).toEqual(['여행', '등산', '바다']);
+    // '여행'(AI 허브 여행로그)은 관리자에게만(2026-12-27, 서면 확인 전까지).
+    expect(groupLinks('여행·야외')).toEqual(['등산', '바다']);
     expect(groupLinks('재미·운세')).toEqual(['타로', '사주(C)', '사주(G)']);
+  });
+
+  it("관리자에게는 '여행·야외'에 여행도", () => {
+    useAuthStore.setState({ token: 't', user: admin, isGuest: false });
+    renderSidebar();
+    expect(groupLinks('여행·야외')).toEqual(['여행', '등산', '바다']);
   });
 
   it('지금 화면의 메뉴를 현재로 표시 — 대중교통은 /bus·/subway 둘 다', () => {

@@ -340,7 +340,8 @@ export type RestaurantAnalyticsBackfillResultType = z.infer<
 
 // 가중 랜덤 픽 입력. candidatePlaceIds 가 비면 등록된 모든 식당 대상.
 // strategy: balanced(만족도·긍정·여행자 점수 중 있는 것의 평균), satisfaction(만족도만), positive(긍정만),
-// traveler(여행로그 보정 만족도만 — 리뷰 분석이 없어도 여행자 통계가 있는 가게가 후보에 든다).
+// traveler(여행로그 보정 만족도만 — 리뷰 분석이 없어도 여행자 통계가 있는 가게가 후보에 든다). 공개 픽에서 여행자 점수는
+// 관리자 요청에만 쓴다(2026-12-27) — 그 밖에는 traveler 도 balanced 로, 여행자 항 없이 고른다.
 export const RestaurantSmartPickStrategy = z.enum(['balanced', 'satisfaction', 'positive', 'traveler']);
 export type RestaurantSmartPickStrategyType = z.infer<typeof RestaurantSmartPickStrategy>;
 
@@ -479,6 +480,7 @@ export const RestaurantPublicListQuery = z.object({
     )
     .optional(),
   // tourTravelers/tourScore = 여행로그(AI 허브 71780) 매칭 장소의 방문자 수 / 보정 만족도 — 매칭 없는 행은 뒤로.
+  // 관리자 요청에만 그렇게 정렬한다(2026-12-27) — 그 밖에는 recent.
   sort: z.enum(['recent', 'satisfaction', 'positive', 'rating', 'tourTravelers', 'tourScore']).default('recent'),
   limit: z.coerce.number().int().min(1).max(200).default(60),
   offset: z.coerce.number().int().min(0).default(0),
@@ -513,6 +515,7 @@ export const RestaurantPublicListItem = z.object({
   negativeCount: z.number().int(),
   neutralCount: z.number().int(),
   // 여행로그 매칭 요약(방문자 수·보정 만족도·1인 지출·재방문율) — 매칭 없으면 null. 카드 메타·정렬용.
+  // 관리자 요청에만 채운다(2026-12-27, AI 허브 서면 확인 전까지) — 그 밖에는 늘 null.
   tour: RestaurantPublicListTour.nullable(),
 });
 export type RestaurantPublicListItemType = z.infer<typeof RestaurantPublicListItem>;
@@ -735,7 +738,7 @@ export const RestaurantPublicDetail = z.object({
   tabling: PublicTablingAddon.nullable(),
   // 상가업소 매칭(업종·폐업 의심) — 매칭 없으면 null.
   store: RestaurantStoreInfo.nullable(),
-  // 여행로그(AI 허브 71780) 공개 요약 — 매칭 없으면 null. 상세는 GET .../tour-stats.
+  // 여행로그(AI 허브 71780) 요약 — 매칭 없으면 null. 상세는 GET .../tour-stats(관리자). 관리자 요청에만 채운다(2026-12-27) — 그 밖에는 null.
   tour: RestaurantTourSummary.nullable(),
 });
 export type RestaurantPublicDetailType = z.infer<typeof RestaurantPublicDetail>;

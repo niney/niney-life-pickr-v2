@@ -214,9 +214,24 @@ export const App = () => {
               <Route path="/hiking" element={<HikingPage />} />
               {/* 집값(아파트 실거래가·단지) — 공개 페이지, 일상지도와 같은 지도·시트 골격이라 lazy. */}
               <Route path="/housing" element={<HousingPage />} />
-              {/* 여행로그 인사이트·코스 추천 — 공개 페이지, 집계만(docs/PLAN-tour-log.md). */}
-              <Route path="/travel/jeju" element={<TravelInsightsPage />} />
-              <Route path="/travel/plan" element={<TravelPlanPage />} />
+              {/* 여행로그 인사이트·코스 추천 — 집계만(docs/PLAN-tour-log.md). 관리자 전용(2026-12-27) — AI 허브 서면 확인 전까지
+                  공개하지 않는다(서버 /tour/public/* 도 관리자만). 비로그인은 로그인 화면, 관리자가 아니면 홈으로. */}
+              <Route
+                path="/travel/jeju"
+                element={
+                  <RequireAdmin>
+                    <TravelInsightsPage />
+                  </RequireAdmin>
+                }
+              />
+              <Route
+                path="/travel/plan"
+                element={
+                  <RequireAdmin>
+                    <TravelPlanPage />
+                  </RequireAdmin>
+                }
+              />
               {/* 타로 — 로그인 없이 공개. 3D(three) 가 무거워 lazy, ?embed=1 이면 레이아웃 크롬 없이(앱 WebView). */}
               <Route path="/tarot" element={<TarotPage />} />
               <Route path="/saju-c" element={<SajuPage />} />

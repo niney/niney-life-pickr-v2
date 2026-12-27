@@ -12,6 +12,7 @@ import {
   shuffle,
 } from '@repo/utils';
 import {
+  useAuthStore,
   useRestaurantSmartPick,
   useRestaurantsPublic,
   useUserLocation,
@@ -68,7 +69,10 @@ export const SmartPickSection = ({
   const [fromFavorites, setFromFavorites] = useState(false);
   const [nearMe, setNearMe] = useState(false);
   // 여행자 만족 기준 — 여행로그(AI 허브 71780) 보정 만족도만 가중치로. 기본은 balanced(리뷰 AI + 여행자 점수 평균).
-  const [travelerMode, setTravelerMode] = useState(false);
+  // 여행로그는 관리자에게만(2026-12-27, AI 허브 서면 확인 전까지) — 서버도 관리자가 아니면 여행자 점수를 쓰지 않는다.
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
+  const [travelerChoice, setTravelerMode] = useState(false);
+  const travelerMode = isAdmin && travelerChoice;
   const [phase, setPhase] = useState<Phase>('idle');
   const [reel, setReel] = useState<ReelState>(IDLE_REEL);
   const [outcome, setOutcome] = useState<PickOutcome | null>(null);
@@ -211,7 +215,9 @@ export const SmartPickSection = ({
         <p className="text-sm text-muted-foreground">
           {travelerMode
             ? '2023년 제주 여행자들이 직접 매긴 만족도(여행로그)를 가중치로 하나를 골라 드립니다.'
-            : '등록된 맛집 중에서 AI 분석 점수(만족도·긍정 비율)와 여행자 만족도를 가중치로 하나를 골라 드립니다.'}
+            : isAdmin
+              ? '등록된 맛집 중에서 AI 분석 점수(만족도·긍정 비율)와 여행자 만족도를 가중치로 하나를 골라 드립니다.'
+              : '등록된 맛집 중에서 AI 분석 점수(만족도·긍정 비율)를 가중치로 하나를 골라 드립니다.'}
         </p>
       </header>
 
@@ -237,12 +243,14 @@ export const SmartPickSection = ({
           disabled={busy || useFavPool}
           onClick={onToggleNearMe}
         />
-        <CategoryChip
-          label="🧭 여행자 만족 기준"
-          active={travelerMode}
-          disabled={busy}
-          onClick={onToggleTraveler}
-        />
+        {isAdmin && (
+          <CategoryChip
+            label="🧭 여행자 만족 기준"
+            active={travelerMode}
+            disabled={busy}
+            onClick={onToggleTraveler}
+          />
+        )}
         {favoritesAvailable && (
           <>
             <span className="mx-1 h-4 w-px bg-border" aria-hidden />

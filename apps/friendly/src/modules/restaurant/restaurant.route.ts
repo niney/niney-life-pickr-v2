@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
@@ -46,6 +46,7 @@ import { FoodWebEstimateService } from '../food/food-web-estimate.service.js';
 import { MenuLlmDecomposeService } from '../food/menu-llm-decompose.service.js';
 import { env } from '../../config/env.js';
 import { RATE } from '../../plugins/rate-limit.js';
+import { OPTIONAL_BEARER } from '../../plugins/swagger.js';
 import { jobRegistry } from '../crawl/job-registry.js';
 import { summaryEventsBus, type SummarySignal } from '../summary/summary-events-bus.js';
 import { summaryChannelKey } from '../summary/summary.service.js';
@@ -95,6 +96,12 @@ const restaurantRoutes: FastifyPluginAsync = async (app) => {
   // Cloudflare 는 JSON 을 기본 캐시하지 않아 엣지까지 쓰려면 Cache Rule 이 함께 필요하다(배포 문서).
   const PUBLIC_LIST_CACHE = 'public, max-age=30, stale-while-revalidate=300';
   const PUBLIC_DETAIL_CACHE = 'public, max-age=60, stale-while-revalidate=300';
+  // 여행로그(AI 허브) 값 — 목록·상세의 tour, 여행자 정렬, 골라줘의 여행자 점수 — 은 관리자 요청에만 싣는다(2026-12-27, AI 허브
+  // 서면 확인 전까지. tour-public.route.ts 머리말). 응답이 보는 사람에 따라 달라지므로 관리자 응답은 어디에도 저장하지 않고,
+  // 그 밖의 응답만 공개 캐시에 남는다. 토큰이 없으면 resolveOptionalUser 는 DB 를 읽지 않는다.
+  const ADMIN_RESPONSE_CACHE = 'private, no-store';
+  const isAdminRequest = async (req: FastifyRequest): Promise<boolean> =>
+    (await app.resolveOptionalUser(req))?.role === 'ADMIN';
 
   // 공개 식당 랭킹 — 인증 불필요. 루트 페이지에서 게스트도 본다.
   typed.get(Routes.Restaurant.ranking, {
@@ -115,12 +122,20 @@ const restaurantRoutes: FastifyPluginAsync = async (app) => {
     schema: {
       tags: ['public'],
       summary: '공개 맛집 목록 — 검색어·카테고리·지도 bbox 필터, 좌표·대표 사진·AI 통계 포함',
+      description: '여행로그 값(items[].tour)과 여행자 정렬(sort=tourTravelers·tourScore)은 관리자 요청에만 — 그 밖에는 tour 가 null 이고 여행자 정렬은 최신순으로 바뀐다.',
+      security: OPTIONAL_BEARER,
       querystring: RestaurantPublicListQuery,
       response: { 200: RestaurantPublicListResult },
     },
     handler: async (req, reply) => {
+      if (await isAdminRequest(req)) {
+        reply.header('Cache-Control', ADMIN_RESPONSE_CACHE);
+        return service.getPublicList(req.query);
+      }
       reply.header('Cache-Control', PUBLIC_LIST_CACHE);
-      return service.getPublicList(req.query);
+      const tourSort = req.query.sort === 'tourTravelers' || req.query.sort === 'tourScore';
+      const result = await service.getPublicList(tourSort ? { ...req.query, sort: 'recent' } : req.query);
+      return { ...result, items: result.items.map((item) => ({ ...item, tour: null })) };
     },
   });
 
@@ -130,14 +145,20 @@ const restaurantRoutes: FastifyPluginAsync = async (app) => {
     schema: {
       tags: ['public'],
       summary: '공개 맛집 상세 — 네이버·다이닝코드·테이블링 병합 정보 + 리뷰 첫 10건',
+      description: '여행로그 요약(tour)은 관리자 요청에만 — 그 밖에는 null.',
+      security: OPTIONAL_BEARER,
       params: z.object({ placeId: z.string() }),
       response: { 200: RestaurantPublicDetail },
     },
     handler: async (req, reply) => {
       const detail = await service.getPublicDetail(req.params.placeId);
       if (!detail) throw app.httpErrors.notFound('Restaurant not found');
+      if (await isAdminRequest(req)) {
+        reply.header('Cache-Control', ADMIN_RESPONSE_CACHE);
+        return detail;
+      }
       reply.header('Cache-Control', PUBLIC_DETAIL_CACHE);
-      return detail;
+      return { ...detail, tour: null };
     },
   });
 
@@ -216,11 +237,15 @@ const restaurantRoutes: FastifyPluginAsync = async (app) => {
     config: { rateLimit: RATE.publicPick },
     schema: {
       tags: ['public'],
-      summary: '맛집 가중 랜덤 픽("오늘 뭐 먹지?") — AI 분석·여행자 점수 가중, 후보 없으면 picked null',
+      summary: '맛집 가중 랜덤 픽("오늘 뭐 먹지?") — AI 분석 점수 가중, 후보 없으면 picked null',
+      description:
+        '여행자 점수(strategy=traveler, balanced 의 여행자 항)는 관리자 요청에만 — 그 밖에는 traveler 도 balanced 로 고르고 ' +
+        'avgTravelerScore 는 null 이다.',
+      security: OPTIONAL_BEARER,
       body: RestaurantPublicSmartPickInput,
       response: { 200: RestaurantSmartPickResult },
     },
-    handler: async (req) => service.smartPick(req.body),
+    handler: async (req) => service.smartPick(req.body, { tour: await isAdminRequest(req) }),
   });
 
   typed.get(Routes.Restaurant.list, {

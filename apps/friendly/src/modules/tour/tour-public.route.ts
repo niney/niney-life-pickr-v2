@@ -20,13 +20,16 @@ import { TourPlanService } from './tour-plan.service.js';
 import { getRestaurantTourStats } from './tour-public.service.js';
 import { TourRegionService } from './tour-region.service.js';
 
-// 여행로그 공개 라우트(4~6차·10~14차) — 맛집 상세 "여행자" 탭 집계, 인사이트(필터), 코스 추천(+일정표), 밀도 격자·숙소·지역 비교. 인증 없음,
+// 여행로그 집계 라우트(4~6차·10~14차) — 맛집 상세 "여행자" 탭 집계, 인사이트(필터), 코스 추천(+일정표), 밀도 격자·숙소·지역 비교.
 // 로컬 DB 뿐. 응답 스키마에 여행·방문·여행자 식별자가 없고 집단 분해는 소셀 억제(서비스). 매칭 없는 식당의 tour-stats 는 404.
 //
-// GET 응답은 사용자와 무관하고 재적재 때만 바뀐다 → 성공 응답에만 공개 캐시 헤더(브라우저·Cloudflare 가 같은 URL 반복을 흡수 —
-// 서버 집계 캐시 앞의 2차 방어선, PLAN-perf-2 D-10). 등록 맛집 링크가 길어야 5분 늦게 바뀐다. POST(코스 추천)는 엣지 캐시 대상이 아니다.
+// **관리자 전용(2026-12-27)** — AI 허브 이용정책의 "인공지능 학습모델의 학습용으로만" 조항과 FAQ 의 "2차 저작물 자유" 사이에서
+// 집계 게시가 허용되는지 서면으로 확인하기 전까지 관리자에게만 보인다(docs/PLAN-tour-log.md §이용조건). 경로는 그대로 둔다
+// (/tour/public/* — 회신을 받으면 onRequest 만 걷어 다시 연다). 관리자 훅이 있어 외부 API 문서에서는 빠진다(plugins/swagger.ts).
+//
+// GET 응답은 재적재 때만 바뀌어 브라우저가 5분 다시 쓴다 — 관리자 응답이라 공용 캐시(Cloudflare)에는 남기지 않는다(private).
 // 적재·제거 뒤 서버 집계는 곧바로 바뀌지만(tour-data-version.ts) 클라이언트가 이미 받은 사본은 길어야 5분 남는다.
-const PUBLIC_CACHE_CONTROL = 'public, max-age=300';
+const CACHE_CONTROL = 'private, max-age=300';
 
 const PlaceParams = z.object({ placeId: z.string().min(1).max(64) });
 
@@ -35,9 +38,11 @@ const tourPublicRoutes: FastifyPluginAsync = async (app) => {
   const insights = new TourInsightsService(app.prisma);
   const plans = new TourPlanService(app.prisma);
   const regions = new TourRegionService(app.prisma);
+  const adminOnly = [app.authenticate, app.requireAdmin];
 
   // 6차 — 일상지도 배경 레이어(격자) / 인사이트 페이지 숙소·지역 비교 섹션.
   typed.get(Routes.Tour.publicDensity, {
+    onRequest: adminOnly,
     config: { rateLimit: RATE.tourRead },
     schema: {
       tags: ['tour'],
@@ -47,11 +52,12 @@ const tourPublicRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async (req, reply) => {
       const out = await regions.density(req.query);
-      reply.header('cache-control', PUBLIC_CACHE_CONTROL);
+      reply.header('cache-control', CACHE_CONTROL);
       return out;
     },
   });
   typed.get(Routes.Tour.publicLodging, {
+    onRequest: adminOnly,
     config: { rateLimit: RATE.tourRead },
     schema: {
       tags: ['tour'],
@@ -61,11 +67,12 @@ const tourPublicRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async (req, reply) => {
       const out = await regions.lodging(req.query);
-      reply.header('cache-control', PUBLIC_CACHE_CONTROL);
+      reply.header('cache-control', CACHE_CONTROL);
       return out;
     },
   });
   typed.get(Routes.Tour.publicRegions, {
+    onRequest: adminOnly,
     config: { rateLimit: RATE.tourRead },
     schema: {
       tags: ['tour'],
@@ -75,12 +82,13 @@ const tourPublicRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async (req, reply) => {
       const out = await regions.regions(req.query);
-      reply.header('cache-control', PUBLIC_CACHE_CONTROL);
+      reply.header('cache-control', CACHE_CONTROL);
       return out;
     },
   });
 
   typed.get(decodeURIComponent(Routes.Tour.publicRestaurantStats(':placeId')), {
+    onRequest: adminOnly,
     config: { rateLimit: RATE.tourRead },
     schema: {
       tags: ['tour'],
@@ -94,12 +102,13 @@ const tourPublicRoutes: FastifyPluginAsync = async (app) => {
     handler: async (req, reply) => {
       const stats = await getRestaurantTourStats(app.prisma, req.params.placeId);
       if (!stats) throw app.httpErrors.notFound('여행로그 통계가 없는 식당입니다');
-      reply.header('cache-control', PUBLIC_CACHE_CONTROL);
+      reply.header('cache-control', CACHE_CONTROL);
       return stats;
     },
   });
 
   typed.get(Routes.Tour.publicInsights, {
+    onRequest: adminOnly,
     config: { rateLimit: RATE.tourRead },
     schema: {
       tags: ['tour'],
@@ -109,12 +118,13 @@ const tourPublicRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async (req, reply) => {
       const out = await insights.insights(req.query);
-      reply.header('cache-control', PUBLIC_CACHE_CONTROL);
+      reply.header('cache-control', CACHE_CONTROL);
       return out;
     },
   });
 
   typed.post(Routes.Tour.publicPlan, {
+    onRequest: adminOnly,
     config: { rateLimit: RATE.tourRead },
     schema: {
       tags: ['tour'],

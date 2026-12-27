@@ -4,7 +4,7 @@ import { useAuthStore } from '@repo/shared';
 import {
   MAIN_MENU,
   menuItemHref,
-  MORE_MENU,
+  moreMenuFor,
   type SiteMenuGroup,
   type SiteMenuItem,
 } from '~/components/siteMenu';
@@ -17,10 +17,11 @@ import { HOME_FUN_PATHS } from './funCards';
 // 칸 크기는 폭마다 한 벌: 휴대폰 4칸, sm 부터 6칸(메인) = 3칸 묶음 둘을 한 줄에 — 묶음 사이 간격을 칸 간격과 같게 둬 한 격자로 읽힌다.
 
 const MAIN_ITEMS: readonly SiteMenuItem[] = MAIN_MENU.filter((item) => item.to !== '/');
-const MORE_GROUPS: readonly SiteMenuGroup[] = MORE_MENU.map((group) => ({
-  ...group,
-  items: group.items.filter((item) => !HOME_FUN_PATHS.has(item.to)),
-})).filter((group) => group.items.length > 0);
+// 관리자 전용 메뉴('여행')는 관리자에게만 — 상단바·드로어와 같은 moreMenuFor.
+const moreGroups = (isAdmin: boolean): SiteMenuGroup[] =>
+  moreMenuFor(isAdmin)
+    .map((group) => ({ ...group, items: group.items.filter((item) => !HOME_FUN_PATHS.has(item.to)) }))
+    .filter((group) => group.items.length > 0);
 
 const MenuTile = ({ item, signedIn }: { item: SiteMenuItem; signedIn: boolean }) => {
   const Icon = item.icon;
@@ -55,6 +56,7 @@ const MenuGroup = ({ group, signedIn }: { group: SiteMenuGroup; signedIn: boolea
 
 export const HomeMenuGrid = ({ className }: { className?: string }) => {
   const signedIn = useAuthStore((s) => !!s.user);
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
   const titleId = useId();
   return (
     <nav aria-labelledby={titleId} className={className}>
@@ -67,7 +69,7 @@ export const HomeMenuGrid = ({ className }: { className?: string }) => {
         ))}
       </ul>
       <div className="mt-4 grid gap-x-2 gap-y-4 sm:grid-cols-2">
-        {MORE_GROUPS.map((group) => (
+        {moreGroups(isAdmin).map((group) => (
           <MenuGroup key={group.title} group={group} signedIn={signedIn} />
         ))}
       </div>

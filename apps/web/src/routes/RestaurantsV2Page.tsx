@@ -13,6 +13,7 @@ import type {
   RestaurantPublicListItemType,
 } from '@repo/api-contract';
 import {
+  useAuthStore,
   useRestaurantFavorites,
   useRestaurantMapFit,
   useRestaurantPublic,
@@ -115,7 +116,9 @@ export const RestaurantsV2Page = () => {
   const q = searchParams.get('q') ?? '';
   const category = searchParams.get('category');
   const sortRaw = searchParams.get('sort');
-  const sort = isRestaurantSortKey(sortRaw) ? sortRaw : 'recent';
+  // 여행자 정렬은 관리자에게만(PublicRestaurantList) — 관리자가 아니면 주소의 sort=tourTravelers 도 최신순.
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
+  const sort = isRestaurantSortKey(sortRaw, isAdmin) ? sortRaw : 'recent';
   const bbox = searchParams.get('bbox');
 
   // ── 검색 범위 ────────────────────────────────────────────────────────────────

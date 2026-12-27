@@ -483,7 +483,18 @@ describe('LifeMapPage', () => {
     expect(screen.queryByTestId('life-map-footer-crime')).toBeNull();
   });
 
-  it('배경 레이어(여행자 밀도) 토글 → 격자 요약 카드·범례·푸터 출처, 종류 칩(식당만)이 요청에 반영, 범죄 통계와 배타', async () => {
+  it('배경 레이어 여행자 밀도는 관리자에게만 — 아니면 단추가 없고, 저장된 선택이 여행자 밀도여도 격자를 받지 않는다', async () => {
+    useLifeMapPrefsStore.setState({ overlay: 'tour' });
+    renderPage();
+    expect(await screen.findByTestId('map-canvas')).toBeInTheDocument();
+    expect(screen.queryByTestId('life-overlay-tour')).toBeNull();
+    expect(screen.getByTestId('life-overlay-crime')).toBeInTheDocument();
+    expect(screen.queryByTestId('life-tour-card')).toBeNull();
+    expect(seen.density).toEqual([]);
+  });
+
+  it('배경 레이어(여행자 밀도, 관리자) 토글 → 격자 요약 카드·범례·푸터 출처, 종류 칩(식당만)이 요청에 반영, 범죄 통계와 배타', async () => {
+    useAuthStore.setState({ token: 't', user: { id: 'a1', email: 'a@x.com', role: 'ADMIN', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }, isGuest: false });
     renderPage();
     expect(await screen.findByTestId('map-canvas')).toBeInTheDocument();
     const chip = screen.getByTestId('life-overlay-tour');

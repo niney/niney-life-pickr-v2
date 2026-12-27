@@ -63,6 +63,8 @@ interface Props {
   onToggleStoreKind: (kind: LifeStoreLayerKind) => void;
   onClearStoreKinds: () => void;
   onToggleOverlay: (overlay: LifeMapOverlay) => void;
+  /** 보일 배경 레이어 — 없으면 전부. '여행자 밀도'는 관리자에게만(LifeMapPage). */
+  overlays?: readonly LifeMapOverlay[];
   section?: 'all' | 'layers' | 'filters';
   className?: string;
 }
@@ -95,6 +97,7 @@ export const LifeLayerBar = ({
   onToggleStoreKind,
   onClearStoreKinds,
   onToggleOverlay,
+  overlays = LIFE_MAP_OVERLAYS,
   section = 'all',
   className,
 }: Props) => {
@@ -142,7 +145,7 @@ export const LifeLayerBar = ({
           );
         })}
         <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-        {LIFE_MAP_OVERLAYS.map((o) => {
+        {overlays.map((o) => {
           const on = overlay === o;
           const OverlayIcon = OVERLAY_ICON[o];
           return (

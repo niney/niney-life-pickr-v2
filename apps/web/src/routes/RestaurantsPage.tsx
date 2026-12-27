@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { List, MapIcon } from 'lucide-react';
 import type { RestaurantPublicListItemType } from '@repo/api-contract';
-import { useRestaurantFavorites, useRestaurantsPublicPages } from '@repo/shared';
+import { useAuthStore, useRestaurantFavorites, useRestaurantsPublicPages } from '@repo/shared';
 import { isRestaurantSortKey, PublicRestaurantList } from '~/components/restaurant/PublicRestaurantList';
 import { RestaurantDetailWarmup } from '~/components/restaurant/RestaurantDetailWarmup';
 import { listSearchOf, nextDetailNavState } from '~/components/restaurant/detailNav';
@@ -33,7 +33,8 @@ export const RestaurantsPage = () => {
   const debouncedQ = useDebounced(q.trim(), 300);
   const category = searchParams.get('category');
   const sortRaw = searchParams.get('sort');
-  const sort = isRestaurantSortKey(sortRaw) ? sortRaw : 'recent';
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
+  const sort = isRestaurantSortKey(sortRaw, isAdmin) ? sortRaw : 'recent';
   const bbox = searchParams.get('bbox');
 
   // 상세 활성 여부는 nested route path 로 판단 (URL 의 단일 source-of-truth).

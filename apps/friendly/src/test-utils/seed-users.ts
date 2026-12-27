@@ -21,3 +21,9 @@ export async function seedAuthUsers(
     });
   }
 }
+
+/** 관리자 한 명을 심고 그 토큰의 Authorization 헤더를 돌려준다 — 관리자 전용 라우트 테스트용(앱에 jwt 플러그인이 있어야 한다). */
+export async function seedAdminAuth(app: FastifyInstance, id = 'test-admin'): Promise<{ authorization: string }> {
+  await seedAuthUsers(app, [{ id, role: 'ADMIN' }]);
+  return { authorization: `Bearer ${app.jwt.sign({ userId: id, email: `${id}@seed.local`, role: 'ADMIN' })}` };
+}

@@ -417,7 +417,17 @@ describe('RestaurantsV2Page (데스크톱)', () => {
     expect(mapSpy.fitToCoords).toHaveBeenCalledTimes(1);
   });
 
-  it('여행자 정렬도 고른 그대로 조회한다', async () => {
+  it('여행자 정렬은 관리자에게만 — 아니면 고를 수 없고, 주소의 sort=tourTravelers 도 최신순으로 조회한다', async () => {
+    renderPage(`/restaurants-v2?bbox=${URL_BBOX}&sort=tourTravelers`);
+    await screen.findByText('서울집');
+    expect(seen.list.at(-1)?.searchParams.get('sort')).toBe('recent');
+    const options = Array.from(screen.getByRole('combobox').querySelectorAll('option')).map((o) => o.textContent);
+    expect(options).not.toContain('여행자 방문순');
+    expect(options).not.toContain('여행자 만족순');
+  });
+
+  it('여행자 정렬도 고른 그대로 조회한다(관리자)', async () => {
+    useAuthStore.setState({ token: 't', user: { id: 'a1', email: 'a@x.com', role: 'ADMIN', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }, isGuest: false });
     renderPage(`/restaurants-v2?bbox=${URL_BBOX}`);
     await screen.findByText('서울집');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'tourTravelers' } });

@@ -32,6 +32,8 @@ export interface SiteMenuItem {
   match?: string[];
   /** 로그인 전에 갈 곳 — '식단'은 로그인 전에는 건강식단 목록(식단의 공개 얼굴)으로 간다. */
   guestTo?: string;
+  /** 관리자에게만 보인다 — '여행'(AI 허브 여행로그 — 서면 확인 전까지, 2026-12-27). 메뉴 묶음은 moreMenuFor 로 거른다. */
+  adminOnly?: boolean;
 }
 
 export interface SiteMenuGroup {
@@ -63,7 +65,7 @@ export const MORE_MENU: SiteMenuGroup[] = [
   {
     title: '여행·야외',
     items: [
-      { to: '/travel/jeju', label: '여행', icon: Footprints, match: ['/travel'] },
+      { to: '/travel/jeju', label: '여행', icon: Footprints, match: ['/travel'], adminOnly: true },
       { to: '/hiking', label: '등산', icon: Mountain },
       { to: '/sea', label: '바다', icon: Waves },
     ],
@@ -88,6 +90,14 @@ export const MY_RECORDS: SiteMenuGroup = {
     { to: '/me/saju-g', label: '내 사주(G) 보관함', icon: Sparkles },
   ],
 };
+
+/** 그 사람에게 보일 '더보기' 묶음 — 관리자 전용 메뉴를 빼고, 비는 묶음은 통째로. 상단바 더보기·드로어·홈 메뉴 격자가 같이 쓴다. */
+export const moreMenuFor = (isAdmin: boolean): SiteMenuGroup[] =>
+  isAdmin
+    ? MORE_MENU
+    : MORE_MENU.map((group) => ({ ...group, items: group.items.filter((item) => !item.adminOnly) })).filter(
+        (group) => group.items.length > 0,
+      );
 
 const isUnder = (pathname: string, base: string): boolean =>
   pathname === base || pathname.startsWith(`${base}/`);

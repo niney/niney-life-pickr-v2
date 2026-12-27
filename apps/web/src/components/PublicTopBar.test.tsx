@@ -110,8 +110,8 @@ describe('PublicTopBar', () => {
       ['대기질', '/air'],
       ['집값', '/housing'],
     ]);
+    // '여행'(AI 허브 여행로그)은 관리자에게만(2026-12-27, 서면 확인 전까지).
     expect(hrefs('여행·야외')).toEqual([
-      ['여행', '/travel/jeju'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);
@@ -132,13 +132,24 @@ describe('PublicTopBar', () => {
   });
 
   it('지금 화면이 더보기 안 메뉴면 처음부터 더보기가 활성 — 펼치면 그 항목도 현재 표시', () => {
-    renderBar('/travel/plan');
+    renderBar('/hiking/course/1');
     expect(moreButton()).toHaveAttribute('aria-current', 'true');
     fireEvent.click(moreButton());
-    expect(within(screen.getByTestId('more-menu')).getByRole('link', { name: '여행' })).toHaveAttribute(
+    expect(within(screen.getByTestId('more-menu')).getByRole('link', { name: '등산' })).toHaveAttribute(
       'aria-current',
       'page',
     );
+  });
+
+  it("관리자에게는 더보기 '여행·야외'에 여행도 — 여행 화면에선 그 항목이 현재", () => {
+    signIn();
+    renderBar('/travel/plan');
+    expect(moreButton()).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(moreButton());
+    const panel = screen.getByTestId('more-menu');
+    const travel = within(within(panel).getByRole('group', { name: '여행·야외' })).getAllByRole('link');
+    expect(travel.map((a) => a.textContent)).toEqual(['여행', '등산', '바다']);
+    expect(within(panel).getByRole('link', { name: '여행' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('더보기 — Esc 로 닫히면 포커스가 더보기 단추로, 바깥을 눌러도 닫힘', () => {

@@ -18,8 +18,10 @@ import {
   tourSyncLayer,
 } from '@repo/utils';
 import errorHandlerPlugin from '../../plugins/error-handler.js';
+import jwtPlugin from '../../plugins/jwt.js';
 import prismaPlugin from '../../plugins/prisma.js';
 import sensiblePlugin from '../../plugins/sensible.js';
+import { seedAdminAuth } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import { TOUR_KTO_SYNC_LAYER } from './tour-kto-info.js';
 import { TourPlanService } from './tour-plan.service.js';
@@ -122,6 +124,7 @@ const MAIN_LEGS: Array<[string, string, number]> = [
 describe('tour plan (격리 DB)', () => {
   let isolated: IsolatedDatabase;
   let app: FastifyInstance;
+  let admin: { authorization: string };
   let service: TourPlanService;
 
   beforeAll(async () => {
@@ -131,10 +134,12 @@ describe('tour plan (격리 DB)', () => {
     fastify.setSerializerCompiler(serializerCompiler);
     await fastify.register(sensiblePlugin);
     await fastify.register(errorHandlerPlugin);
+    await fastify.register(jwtPlugin);
     await fastify.register(prismaPlugin);
     await fastify.register(tourPublicRoutes);
     await fastify.ready();
     app = fastify;
+    admin = await seedAdminAuth(app);
     service = new TourPlanService(app.prisma);
     const p = app.prisma;
 
@@ -640,7 +645,7 @@ describe('tour plan (격리 DB)', () => {
   });
 
   it('라우트 — POST plan 200(식별자·좌표 키 없음), 잘못된 입력 400', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload: { ageGrp: '30', accompany: '2인 여행(가족 외)', nights: 2 } });
+    const res = await app.inject({ method: 'POST', headers: admin, url: '/api/v1/tour/public/plan', payload: { ageGrp: '30', accompany: '2인 여행(가족 외)', nights: 2 } });
     expect(res.statusCode).toBe(200);
     const r = res.json() as TourPlanResultType;
     expect(r.matchedTrips).toBe(24);
@@ -648,10 +653,10 @@ describe('tour plan (격리 DB)', () => {
     expect(place(r, '우진해장국')!.placeId).toBe('n-ujin');
     expect(scanKeys(r)).toEqual([]);
     expect(r.sourceNote).toContain('aihub.or.kr');
-    expect((await app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload: { nights: 9 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', headers: admin, url: '/api/v1/tour/public/plan', payload: { nights: 9 } })).statusCode).toBe(400);
 
     // 11차 입력 — 옵션이 계약대로 검증되고(모르는 속도·꼭 갈 곳 9곳 400) 응답에 반영된다.
-    const post = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload });
+    const post = (payload: object) => app.inject({ method: 'POST', headers: admin, url: '/api/v1/tour/public/plan', payload });
     const opt = (await post({ ageGrp: '30', accompany: '2인 여행(가족 외)', nights: 2, pace: 'relaxed', focus: ['nature'], transport: 'transit', stayArea: '서귀포시 성산읍', must: [{ name: '한림공원' }] })).json() as TourPlanResultType;
     expect(opt.itinerary).toMatchObject({ transport: 'transit', stayArea: '서귀포시 성산읍', unplaced: [] });
     expect(scanKeys(opt)).toEqual([]);

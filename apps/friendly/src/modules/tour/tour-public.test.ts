@@ -12,6 +12,7 @@ import errorHandlerPlugin from '../../plugins/error-handler.js';
 import jwtPlugin from '../../plugins/jwt.js';
 import prismaPlugin from '../../plugins/prisma.js';
 import sensiblePlugin from '../../plugins/sensible.js';
+import { seedAdminAuth, seedAuthUsers } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import restaurantRoutes from '../restaurant/restaurant.route.js';
 import { RestaurantService } from '../restaurant/restaurant.service.js';
@@ -151,10 +152,16 @@ describe('tour public routes (격리 DB)', () => {
   let app: FastifyInstance;
   const MATCHED = 'tp-matched-1';
   const UNMATCHED = 'tp-unmatched-1';
+  // 여행로그 값은 관리자에게만(2026-12-27 — AI 허브 서면 확인 전까지). 비로그인·회원과 견준다.
+  let admin: { authorization: string };
+  let member: { authorization: string };
 
   beforeAll(async () => {
     isolated = await useIsolatedDatabase();
     app = await buildApp();
+    admin = await seedAdminAuth(app);
+    await seedAuthUsers(app, [{ id: 'tp-member', role: 'USER' }]);
+    member = { authorization: `Bearer ${app.jwt.sign({ userId: 'tp-member', email: 'tp-member@seed.local', role: 'USER' })}` };
     const service = new RestaurantService(app.prisma);
     const a = await service.upsertRestaurantFromCrawl(placeData(MATCHED, '우진해장국'));
     await service.upsertRestaurantFromCrawl(placeData(UNMATCHED, '분석없는집'));
@@ -209,33 +216,51 @@ describe('tour public routes (격리 DB)', () => {
     isolated.restore();
   });
 
-  it('공개 상세 — 매칭된 식당은 tour 요약, 아니면 null. 응답에 식별자 없음', async () => {
-    const res = await app.inject({ method: 'GET', url: `/api/v1/restaurants/public/${MATCHED}` });
+  it('공개 상세 — 관리자에게만 매칭된 식당의 tour 요약(아니면 null), 비로그인·회원은 늘 null. 응답에 식별자 없음', async () => {
+    const res = await app.inject({ method: 'GET', headers: admin, url: `/api/v1/restaurants/public/${MATCHED}` });
     expect(res.statusCode).toBe(200);
+    // 보는 사람에 따라 달라지는 응답 — 관리자 것은 어디에도 저장하지 않는다.
+    expect(res.headers['cache-control']).toBe('private, no-store');
     const body = res.json() as RestaurantPublicDetailType;
     expect(body.tour).toMatchObject({ nTravelers: 8, nVisits: 8, bayesScore: 4.4, revisitRate: 0.25, spendPpMedian: 10000 });
     expect(body.tour!.sourceNote).toContain('aihub.or.kr');
     expect(scanKeys(body.tour)).toEqual([]);
-    const other = (await app.inject({ method: 'GET', url: `/api/v1/restaurants/public/${UNMATCHED}` })).json() as RestaurantPublicDetailType;
+    const other = (await app.inject({ method: 'GET', headers: admin, url: `/api/v1/restaurants/public/${UNMATCHED}` })).json() as RestaurantPublicDetailType;
     expect(other.tour).toBeNull();
+    for (const headers of [{}, member]) {
+      const pub = await app.inject({ method: 'GET', headers, url: `/api/v1/restaurants/public/${MATCHED}` });
+      expect(pub.statusCode).toBe(200);
+      expect(pub.headers['cache-control']).toBe('public, max-age=60, stale-while-revalidate=300');
+      expect((pub.json() as RestaurantPublicDetailType).tour).toBeNull();
+    }
   });
 
-  it('공개 목록 — tour 필드 + 여행자 정렬(매칭 없는 행은 뒤로)', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/v1/restaurants/public?sort=tourTravelers' });
+  it('공개 목록 — 관리자에게만 tour 필드 + 여행자 정렬(매칭 없는 행은 뒤로), 그 밖에는 tour null 에 최신순', async () => {
+    const res = await app.inject({ method: 'GET', headers: admin, url: '/api/v1/restaurants/public?sort=tourTravelers' });
     expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
     const body = res.json() as RestaurantPublicListResultType;
     const ids = body.items.map((i) => i.placeId);
     expect(ids.indexOf(MATCHED)).toBeLessThan(ids.indexOf(UNMATCHED));
     expect(body.items.find((i) => i.placeId === MATCHED)!.tour).toMatchObject({ nTravelers: 8, bayesScore: 4.4 });
     expect(body.items.find((i) => i.placeId === UNMATCHED)!.tour).toBeNull();
-    expect((await app.inject({ method: 'GET', url: '/api/v1/restaurants/public?sort=tourScore' })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', headers: admin, url: '/api/v1/restaurants/public?sort=tourScore' })).statusCode).toBe(200);
+    const pub = await app.inject({ method: 'GET', headers: member, url: '/api/v1/restaurants/public?sort=tourTravelers' });
+    expect(pub.headers['cache-control']).toBe('public, max-age=30, stale-while-revalidate=300');
+    const pubItems = (pub.json() as RestaurantPublicListResultType).items;
+    expect(pubItems.every((i) => i.tour === null)).toBe(true);
+    const recent = (await app.inject({ method: 'GET', url: '/api/v1/restaurants/public?sort=recent' })).json() as RestaurantPublicListResultType;
+    expect(pubItems.map((i) => i.placeId)).toEqual(recent.items.map((i) => i.placeId));
   });
 
-  it('tour-stats — 집계만(식별자 없음), 동반 5명 미만 제외, 전후 장소·어절·지출; 매칭 없으면 404', async () => {
-    const res = await app.inject({ method: 'GET', url: `/api/v1/restaurants/public/${MATCHED}/tour-stats` });
+  it('tour-stats — 관리자만(비로그인 401·회원 403). 집계만(식별자 없음), 동반 5명 미만 제외, 전후 장소·어절·지출; 매칭 없으면 404', async () => {
+    const url = `/api/v1/restaurants/public/${MATCHED}/tour-stats`;
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', headers: member, url })).statusCode).toBe(403);
+    const res = await app.inject({ method: 'GET', headers: admin, url });
     expect(res.statusCode).toBe(200);
-    // 사용자와 무관한 집계 — 성공 응답만 공개 캐시(PLAN-perf-2 D-10), 404 엔 없다.
-    expect(res.headers['cache-control']).toBe('public, max-age=300');
+    // 재적재 때만 바뀌는 집계 — 성공 응답만 브라우저가 5분 다시 쓴다(관리자 응답이라 공용 캐시 말고), 404 엔 없다.
+    expect(res.headers['cache-control']).toBe('private, max-age=300');
     const s = res.json() as RestaurantTourStatsType;
     expect(scanKeys(s)).toEqual([]);
     expect(s.summary.nTravelers).toBe(8);
@@ -248,15 +273,15 @@ describe('tour public routes (격리 DB)', () => {
       { label: '몸국', n: 3 },
     ]);
     expect(s.spend).toMatchObject({ n: 4, medianPp: 10000, medianAmount: 20000, avgPayNum: 2 });
-    const missing = await app.inject({ method: 'GET', url: `/api/v1/restaurants/public/${UNMATCHED}/tour-stats` });
+    const missing = await app.inject({ method: 'GET', headers: admin, url: `/api/v1/restaurants/public/${UNMATCHED}/tour-stats` });
     expect(missing.statusCode).toBe(404);
     expect(missing.headers['cache-control']).toBeUndefined();
-    expect((await app.inject({ method: 'GET', url: '/api/v1/restaurants/public/nope/tour-stats' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', headers: admin, url: '/api/v1/restaurants/public/nope/tour-stats' })).statusCode).toBe(404);
   });
 
-  it('골라주기 — traveler 는 여행자 점수만, balanced 도 리뷰 분석 없는 매칭 가게를 후보에 넣는다', async () => {
-    const pick = async (strategy: string) =>
-      (await app.inject({ method: 'POST', url: '/api/v1/restaurants/public/smart-pick', payload: { candidatePlaceIds: [MATCHED, UNMATCHED], strategy } })).json() as RestaurantSmartPickResultType;
+  it('골라주기 — 관리자: traveler 는 여행자 점수만, balanced 도 리뷰 분석 없는 매칭 가게를 후보에 넣는다. 그 밖에는 여행자 점수 없이', async () => {
+    const pick = async (strategy: string, headers: Record<string, string> = admin) =>
+      (await app.inject({ method: 'POST', headers, url: '/api/v1/restaurants/public/smart-pick', payload: { candidatePlaceIds: [MATCHED, UNMATCHED], strategy } })).json() as RestaurantSmartPickResultType;
     for (const strategy of ['traveler', 'balanced']) {
       const r = await pick(strategy);
       expect(r.strategy).toBe(strategy);
@@ -267,6 +292,15 @@ describe('tour public routes (격리 DB)', () => {
     }
     // satisfaction 전략은 리뷰 분석이 없으면 여전히 null.
     expect((await pick('satisfaction')).picked).toBeNull();
+    // 비로그인·회원 — 여행자 점수를 쓰지 않아 traveler 도 balanced 로 고르고, 리뷰 분석이 없는 두 가게는 후보가 되지 못한다.
+    for (const headers of [{}, member]) {
+      for (const strategy of ['traveler', 'balanced']) {
+        const r = await pick(strategy, headers);
+        expect(r.strategy).toBe('balanced');
+        expect(r.candidates).toBe(2);
+        expect(r.picked).toBeNull();
+      }
+    }
     expect((await app.inject({ method: 'POST', url: '/api/v1/restaurants/public/smart-pick', payload: { strategy: 'nope' } })).statusCode).toBe(400);
   });
 });

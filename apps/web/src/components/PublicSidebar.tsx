@@ -8,7 +8,7 @@ import {
   loginHref,
   MAIN_MENU,
   menuItemHref,
-  MORE_MENU,
+  moreMenuFor,
   MY_RECORDS,
   type SiteMenuGroup,
   type SiteMenuItem,
@@ -116,7 +116,7 @@ export const PublicSidebar = ({ open, onClose }: Props) => {
           {MAIN_MENU.map((item) => (
             <MenuRow key={item.to} item={item} {...row} />
           ))}
-          {MORE_MENU.map((group) => (
+          {moreMenuFor(user?.role === 'ADMIN').map((group) => (
             <MenuGroup key={group.title} group={group} {...row} />
           ))}
           {user && <MenuGroup group={MY_RECORDS} className="md:hidden" {...row} />}

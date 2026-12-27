@@ -4,7 +4,7 @@
 > 인증·CORS·에러·한도 설명은 [README.md](README.md), 스키마 전체는 [openapi.json](openapi.json).
 
 - 기준 URL: `https://ninelife.kr` (경로에 `/api/v1` 포함)
-- 엔드포인트 223개 — 공개 93 · 선택 인증 18 · 로그인 112. 어드민(`/api/v1/admin/**`)은 제외.
+- 엔드포인트 217개 — 공개 84 · 선택 인증 21 · 로그인 112. 어드민(`/api/v1/admin/**`)은 제외.
 - 인증: `공개` = 토큰 불필요, `선택` = 토큰 없이도 되고 있으면 회원으로 처리(한도·자동 저장 등), `로그인` = `Authorization: Bearer <token>` 필수.
 - 한도: 라우트별 IP당 요청 수. 빈 칸은 전역 백스톱(IP당 분당 1000). `설정값` = 어드민 설정(usage-quota)에서 결정.
 - 입력: 쿼리 파라미터(`*` 필수), `header` = 요청 헤더, `body` = JSON 본문. 경로 파라미터는 경로에 `:name` 형태로 표시.
@@ -203,9 +203,9 @@
 
 | 메서드 | 경로 | 인증 | 한도 | 입력 | 설명 |
 |---|---|---|---|---|---|
-| GET | `/api/v1/restaurants/public` | 공개 |  | `q`, `includeMenus`, `category`, `bbox`, `sort`, `limit`, `offset` | 공개 맛집 목록 — 검색어·카테고리·지도 bbox 필터, 좌표·대표 사진·AI 통계 포함 |
-| POST | `/api/v1/restaurants/public/smart-pick` | 공개 | 60/분 | body | 맛집 가중 랜덤 픽("오늘 뭐 먹지?") — AI 분석·여행자 점수 가중, 후보 없으면 picked null |
-| GET | `/api/v1/restaurants/public/:placeId` | 공개 |  |  | 공개 맛집 상세 — 네이버·다이닝코드·테이블링 병합 정보 + 리뷰 첫 10건 |
+| GET | `/api/v1/restaurants/public` | 선택 |  | `q`, `includeMenus`, `category`, `bbox`, `sort`, `limit`, `offset` | 공개 맛집 목록 — 검색어·카테고리·지도 bbox 필터, 좌표·대표 사진·AI 통계 포함 |
+| POST | `/api/v1/restaurants/public/smart-pick` | 선택 | 60/분 | body | 맛집 가중 랜덤 픽("오늘 뭐 먹지?") — AI 분석 점수 가중, 후보 없으면 picked null |
+| GET | `/api/v1/restaurants/public/:placeId` | 선택 |  |  | 공개 맛집 상세 — 네이버·다이닝코드·테이블링 병합 정보 + 리뷰 첫 10건 |
 | GET | `/api/v1/restaurants/public/:placeId/category-tree` | 공개 |  |  | 맛집 언급 메뉴의 카테고리 트리 — 전역 메뉴 분류 전이면 빈 배열 |
 | GET | `/api/v1/restaurants/public/:placeId/insights` | 공개 |  |  | 맛집 AI 리뷰 분석 집계 — 감성 분포·만족도·많이 언급된 메뉴·팁·키워드 |
 | GET | `/api/v1/restaurants/public/:placeId/menu-nutrition` | 공개 |  |  | 맛집 메뉴 칼로리 추정 — 등록 메뉴와 메뉴판 사진에서 찾은 메뉴, 식약처 식품영양성분 DB 매칭, 애매한 메뉴는 제외 |
@@ -344,17 +344,6 @@
 | POST | `/api/v1/tarot/readings` | 선택 | 설정값/분 | body | 타로 리딩 생성 — LLM 해석, 선택 인증(회원 자동 저장), 한도 초과 시 정적 해석 |
 | POST | `/api/v1/tarot/shares` | 선택 | 10/분 | body | 타로 공유 링크 발급 — 회원은 readingId, 게스트는 리딩 입력 재전송(서버가 본문 확보) |
 | GET | `/api/v1/tarot/shares/:token` | 공개 | 120/분 |  | 공유된 타로 리딩 조회 — 질문은 공유 시 포함을 고른 경우만 |
-
-## tour
-
-| 메서드 | 경로 | 인증 | 한도 | 입력 | 설명 |
-|---|---|---|---|---|---|
-| GET | `/api/v1/restaurants/public/:placeId/tour-stats` | 공개 | 120/분 |  | 맛집 여행자 방문 통계("여행자" 탭) — 집계만, 여행로그 매칭 없는 식당은 404 |
-| GET | `/api/v1/tour/public/density` | 공개 | 120/분 | `kind`, `bbox` | 여행자 방문 밀도 격자(0.02°) — 여행 5건 미만 칸 제외, bbox 선택(bbox 와 겹치는 칸만, 칸 값은 칸 전체 기준) |
-| GET | `/api/v1/tour/public/insights` | 공개 | 120/분 | `region`, `ageGrp`, `gender`, `accompany`, `month`, `nights` | 여행 인사이트 집계 — 지역·연령·성별·동반·월·박수 필터, 여행 20건 미만이면 insufficient |
-| GET | `/api/v1/tour/public/lodging` | 공개 | 120/분 | `region`, `ageGrp`, `gender`, `accompany`, `month`, `nights` | 여행 숙소 유형별 통계 — 결제액·1박 추정·예약률·만족도, 지역·연령 등 필터 |
-| POST | `/api/v1/tour/public/plan` | 공개 | 120/분 | body | 비슷한 여행자 기반 코스 추천 — 추천 장소 + 일정표('전체' 를 뺀 모든 지역), 조건 부족 시 월→성별→박수→연령 순 완화 |
-| GET | `/api/v1/tour/public/regions` | 공개 | 120/분 | `region`, `ageGrp`, `gender`, `accompany`, `month`, `nights` | 여행 지역 비교 — 시군구(제주는 제주시·서귀포·부속섬) 집단·읍면동 상위 통계 |
 
 ## vote
 

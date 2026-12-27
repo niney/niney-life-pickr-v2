@@ -2530,8 +2530,16 @@ export class RestaurantService {
   // "AI가 평가한 곳" 중에서만 고른다. 후보가 없거나 가중치 합이 0이면
   // picked=null. 단순 랜덤(=PicksService.random)은 picks 도메인이 이미
   // 제공하므로 여기에는 분석 기반 픽만 둔다.
-  async smartPick(input: RestaurantSmartPickInputType): Promise<RestaurantSmartPickResultType> {
-    const strategy = input.strategy;
+  /**
+   * opts.tour 가 false 면 여행로그 값을 쓰지 않는다 — 여행자 점수 항이 빠지고 traveler 는 balanced 로 고른다(공개 픽의 비관리자
+   * 요청, 2026-12-27). 어드민 픽은 기본값(true).
+   */
+  async smartPick(
+    input: RestaurantSmartPickInputType,
+    opts: { tour?: boolean } = {},
+  ): Promise<RestaurantSmartPickResultType> {
+    const withTour = opts.tour ?? true;
+    const strategy = !withTour && input.strategy === 'traveler' ? 'balanced' : input.strategy;
     // 공개 픽도 네이버 전용 — 응답 picked.placeId 가 string. 후보·여행로그·네이버 행 자신의 done
     // 점수 합은 공유 베이스(SQL 집계, TTL 30s)에서 읽는다 — 무인증 경로라 요청마다 전 가게 요약을
     // 읽던 비용(운영형 1.1~1.4s, 동시 10건 RSS 1.5GB)을 없앴다.
@@ -2555,7 +2563,7 @@ export class RestaurantService {
         const sentNorm = sentAvg === null ? null : (sentAvg + 1) / 2;
         const satNorm = satAvg === null ? null : (satAvg - 1) / 4;
         // 여행로그 보정 만족도(매칭된 가게만) — 리뷰 분석이 없는 가게도 이 항으로 후보에 든다.
-        const tourScore = r.item.tour?.bayesScore ?? null;
+        const tourScore = withTour ? (r.item.tour?.bayesScore ?? null) : null;
         const tourNorm = travelerWeight(tourScore);
         let weight: number;
         if (strategy === 'satisfaction') {

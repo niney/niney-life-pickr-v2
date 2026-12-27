@@ -63,6 +63,18 @@ const renderApp = (at: string | InitialEntry[]) => {
 
 const currentPath = () => screen.getByTestId('location').textContent;
 
+const adminUser: User = {
+  id: 'a1',
+  email: 'admin@example.com',
+  role: 'ADMIN',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const signInAs = (user: User) => {
+  server.use(http.get('/api/v1/auth/me', () => HttpResponse.json(user)));
+  useAuthStore.setState({ token: 't', user, isGuest: false });
+};
+
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -120,6 +132,8 @@ describe('화면 오류 경계', () => {
   });
 
   it('레이아웃 안 화면이 던지면 상단바를 둔 채 본문 자리만 — 다른 주소로 가면 걷힌다', async () => {
+    // 여행 화면은 관리자 전용(2026-12-27) — 관리자로 들어가 고장 난 화면을 띄운다.
+    signInAs(adminUser);
     renderApp('/travel/jeju');
     expect(await screen.findByRole('heading', { name: BROKEN_HEADING })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '메뉴 열기' })).toBeInTheDocument();
@@ -135,6 +149,19 @@ describe('화면 오류 경계', () => {
     expect(heading.closest('main')).not.toBeNull();
     expect(screen.queryByRole('button', { name: '메뉴 열기' })).toBeNull();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeInTheDocument();
+  });
+});
+
+describe('여행 화면(AI 허브 여행로그) — 관리자 전용', () => {
+  it('로그아웃이면 로그인으로 — 돌아올 주소(next)는 그 화면', () => {
+    renderApp('/travel/plan?region=jeju');
+    expect(currentPath()).toBe(`/login?next=${encodeURIComponent('/travel/plan?region=jeju')}`);
+  });
+
+  it('관리자가 아닌 회원은 홈으로', () => {
+    signInAs({ ...adminUser, id: 'u9', email: 'u9@example.com', role: 'USER' });
+    renderApp('/travel/plan');
+    expect(currentPath()).toBe('/');
   });
 });
 

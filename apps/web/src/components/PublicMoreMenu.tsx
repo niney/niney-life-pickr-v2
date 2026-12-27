@@ -3,7 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '~/lib/utils';
 import { MENU_ITEM_CLASS, useMenuDisclosure } from './menuDisclosure';
-import { isMenuItemActive, isMoreMenuActive, menuItemHref, MORE_MENU } from './siteMenu';
+import { useAuthStore } from '@repo/shared';
+import { isMenuItemActive, isMoreMenuActive, menuItemHref, moreMenuFor } from './siteMenu';
 
 // 상단바(lg+) '더보기 ▾' — 메인 6개 밖의 메뉴를 세 묶음(생활·여행·야외·재미·운세)으로 펼친다(2026-12-27). 지금 화면이 이 안
 // 메뉴면 '더보기'를 활성으로 보인다. 여닫기·키보드는 계정 메뉴와 같은 디스클로저(menuDisclosure).
@@ -19,6 +20,7 @@ export const PublicMoreMenu = ({ signedIn, className }: Props) => {
   const { open, toggle, close, rootRef, triggerRef, panelRef, onBlur, onKeyDown } = useMenuDisclosure();
   const panelId = useId();
   const active = isMoreMenuActive(pathname);
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
 
   return (
     <div ref={rootRef} className="relative" onBlur={onBlur} onKeyDown={onKeyDown}>
@@ -50,7 +52,7 @@ export const PublicMoreMenu = ({ signedIn, className }: Props) => {
           data-testid="more-menu"
           className="absolute left-0 top-full z-50 mt-1 grid w-max grid-cols-3 gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-md outline-none"
         >
-          {MORE_MENU.map((group, i) => (
+          {moreMenuFor(isAdmin).map((group, i) => (
             <div key={group.title} role="group" aria-labelledby={`${panelId}-g${i}`} className="min-w-32">
               <p id={`${panelId}-g${i}`} className="px-2 pb-1 pt-0.5 text-xs font-medium text-muted-foreground">
                 {group.title}

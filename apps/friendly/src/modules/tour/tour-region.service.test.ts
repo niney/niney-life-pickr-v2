@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TourDensityResultType, TourLodgingResultType, TourRegionsResultType } from '@repo/api-contract';
 import { TOUR_DENSITY_CELL_DEG, tourSyncLayer } from '@repo/utils';
 import errorHandlerPlugin from '../../plugins/error-handler.js';
+import jwtPlugin from '../../plugins/jwt.js';
 import prismaPlugin from '../../plugins/prisma.js';
 import sensiblePlugin from '../../plugins/sensible.js';
+import { seedAdminAuth } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import tourPublicRoutes from './tour-public.route.js';
 import { TourRegionService } from './tour-region.service.js';
@@ -48,6 +50,7 @@ describe('tour density / lodging / regions (격리 DB)', () => {
     fastify.setSerializerCompiler(serializerCompiler);
     await fastify.register(sensiblePlugin);
     await fastify.register(errorHandlerPlugin);
+    await fastify.register(jwtPlugin);
     await fastify.register(prismaPlugin);
     await fastify.register(tourPublicRoutes);
     await fastify.ready();
@@ -254,23 +257,23 @@ describe('tour density / lodging / regions (격리 DB)', () => {
   });
 
   it('라우트 — density/lodging/regions 200(공개 캐시 헤더), 잘못된 kind·동반 400(헤더 없음)', async () => {
-    const den = await app.inject({ method: 'GET', url: '/api/v1/tour/public/density?kind=restaurant' });
+    const den = await app.inject({ method: 'GET', headers: await seedAdminAuth(app), url: '/api/v1/tour/public/density?kind=restaurant' });
     expect(den.statusCode).toBe(200);
-    expect(den.headers['cache-control']).toBe('public, max-age=300');
+    expect(den.headers['cache-control']).toBe('private, max-age=300');
     expect((den.json() as TourDensityResultType).cells).toHaveLength(2);
-    const badKind = await app.inject({ method: 'GET', url: '/api/v1/tour/public/density?kind=hotel' });
+    const badKind = await app.inject({ method: 'GET', headers: await seedAdminAuth(app), url: '/api/v1/tour/public/density?kind=hotel' });
     expect(badKind.statusCode).toBe(400);
     expect(badKind.headers['cache-control']).toBeUndefined();
 
-    const lod = await app.inject({ method: 'GET', url: '/api/v1/tour/public/lodging?ageGrp=30' });
+    const lod = await app.inject({ method: 'GET', headers: await seedAdminAuth(app), url: '/api/v1/tour/public/lodging?ageGrp=30' });
     expect(lod.statusCode).toBe(200);
-    expect(lod.headers['cache-control']).toBe('public, max-age=300');
+    expect(lod.headers['cache-control']).toBe('private, max-age=300');
     expect((lod.json() as TourLodgingResultType).types[0]!.label).toBe('호텔');
-    expect((await app.inject({ method: 'GET', url: `/api/v1/tour/public/lodging?accompany=${encodeURIComponent('가족')}` })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', headers: await seedAdminAuth(app), url: `/api/v1/tour/public/lodging?accompany=${encodeURIComponent('가족')}` })).statusCode).toBe(400);
 
-    const reg = await app.inject({ method: 'GET', url: '/api/v1/tour/public/regions' });
+    const reg = await app.inject({ method: 'GET', headers: await seedAdminAuth(app), url: '/api/v1/tour/public/regions' });
     expect(reg.statusCode).toBe(200);
-    expect(reg.headers['cache-control']).toBe('public, max-age=300');
+    expect(reg.headers['cache-control']).toBe('private, max-age=300');
     const body = reg.json() as TourRegionsResultType;
     expect(body.groups).toHaveLength(3);
     expect(scanKeys(body)).toEqual([]);

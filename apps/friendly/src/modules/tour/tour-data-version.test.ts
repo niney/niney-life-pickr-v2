@@ -5,8 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TourDensityResultType, TourInsightsResultType, TourLodgingResultType, TourPlanResultType, TourRegionsResultType } from '@repo/api-contract';
 import { TOUR_DATASET_KEYS, tourSyncLayer } from '@repo/utils';
 import errorHandlerPlugin from '../../plugins/error-handler.js';
+import jwtPlugin from '../../plugins/jwt.js';
 import prismaPlugin from '../../plugins/prisma.js';
 import sensiblePlugin from '../../plugins/sensible.js';
+import { seedAdminAuth } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import { TourVersionedCache, tourDataVersion } from './tour-data-version.js';
 import { TOUR_KTO_SYNC_LAYER } from './tour-kto-info.js';
@@ -85,6 +87,7 @@ describe('여행로그 데이터 버전 (격리 DB)', () => {
     fastify.setSerializerCompiler(serializerCompiler);
     await fastify.register(sensiblePlugin);
     await fastify.register(errorHandlerPlugin);
+    await fastify.register(jwtPlugin);
     await fastify.register(prismaPlugin);
     await fastify.register(tourPublicRoutes);
     await fastify.ready();
@@ -183,12 +186,12 @@ describe('여행로그 데이터 버전 (격리 DB)', () => {
   // 픽스처를 비우므로 이 파일의 마지막 테스트로 둔다.
   it('제거(unload:tour) 직후 — 떠 있는 라우트가 TTL 을 기다리지 않고 곧바로 빈 결과를 낸다', async () => {
     const get = async <T>(url: string): Promise<T> => {
-      const res = await app.inject({ method: 'GET', url });
+      const res = await app.inject({ method: 'GET', headers: await seedAdminAuth(app), url });
       expect(res.statusCode).toBe(200);
       return res.json() as T;
     };
     const plan = async (): Promise<TourPlanResultType> => {
-      const res = await app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload: {} });
+      const res = await app.inject({ method: 'POST', headers: await seedAdminAuth(app), url: '/api/v1/tour/public/plan', payload: {} });
       expect(res.statusCode).toBe(200);
       return res.json() as TourPlanResultType;
     };

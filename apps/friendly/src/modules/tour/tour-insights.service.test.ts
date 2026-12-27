@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TourInsightsResultType } from '@repo/api-contract';
 import { tourSyncLayer } from '@repo/utils';
 import errorHandlerPlugin from '../../plugins/error-handler.js';
+import jwtPlugin from '../../plugins/jwt.js';
 import prismaPlugin from '../../plugins/prisma.js';
 import sensiblePlugin from '../../plugins/sensible.js';
+import { seedAdminAuth } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import { TourInsightsService } from './tour-insights.service.js';
 import tourPublicRoutes from './tour-public.route.js';
@@ -34,6 +36,7 @@ describe('tour insights (격리 DB)', () => {
   let isolated: IsolatedDatabase;
   let app: FastifyInstance;
   let service: TourInsightsService;
+  let admin: { authorization: string };
 
   beforeAll(async () => {
     isolated = await useIsolatedDatabase();
@@ -42,10 +45,12 @@ describe('tour insights (격리 DB)', () => {
     fastify.setSerializerCompiler(serializerCompiler);
     await fastify.register(sensiblePlugin);
     await fastify.register(errorHandlerPlugin);
+    await fastify.register(jwtPlugin);
     await fastify.register(prismaPlugin);
     await fastify.register(tourPublicRoutes);
     await fastify.ready();
     app = fastify;
+    admin = await seedAdminAuth(app);
     service = new TourInsightsService(app.prisma);
     const p = app.prisma;
 
@@ -230,25 +235,25 @@ describe('tour insights (격리 DB)', () => {
   });
 
   it('라우트 — GET insights 200, 잘못된 필터 400', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/v1/tour/public/insights?ageGrp=30&nights=2' });
+    const res = await app.inject({ method: 'GET', headers: admin, url: '/api/v1/tour/public/insights?ageGrp=30&nights=2' });
     expect(res.statusCode).toBe(200);
     const d = res.json() as TourInsightsResultType;
     expect(d.scale.trips).toBe(20);
     expect(scanKeys(d)).toEqual([]);
-    expect((await app.inject({ method: 'GET', url: '/api/v1/tour/public/insights?ageGrp=70' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', headers: admin, url: '/api/v1/tour/public/insights?ageGrp=70' })).statusCode).toBe(400);
   });
 
   it('라우트 — 동반은 허용 목록만(임의 문자열 400), 공개 캐시 헤더는 GET 성공 응답에만(POST·400 은 없음)', async () => {
-    const bad = await app.inject({ method: 'GET', url: `/api/v1/tour/public/insights?accompany=${encodeURIComponent('친구랑 여행')}` });
+    const bad = await app.inject({ method: 'GET', headers: admin, url: `/api/v1/tour/public/insights?accompany=${encodeURIComponent('친구랑 여행')}` });
     expect(bad.statusCode).toBe(400);
     expect(bad.headers['cache-control']).toBeUndefined();
-    expect((await app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload: { accompany: '친구랑 여행' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', headers: admin, url: '/api/v1/tour/public/plan', payload: { accompany: '친구랑 여행' } })).statusCode).toBe(400);
 
-    const ok = await app.inject({ method: 'GET', url: `/api/v1/tour/public/insights?accompany=${encodeURIComponent('나홀로 여행')}` });
+    const ok = await app.inject({ method: 'GET', headers: admin, url: `/api/v1/tour/public/insights?accompany=${encodeURIComponent('나홀로 여행')}` });
     expect(ok.statusCode).toBe(200);
-    expect(ok.headers['cache-control']).toBe('public, max-age=300');
+    expect(ok.headers['cache-control']).toBe('private, max-age=300');
     expect((ok.json() as TourInsightsResultType).scale.trips).toBe(5);
-    const plan = await app.inject({ method: 'POST', url: '/api/v1/tour/public/plan', payload: { ageGrp: '30' } });
+    const plan = await app.inject({ method: 'POST', headers: admin, url: '/api/v1/tour/public/plan', payload: { ageGrp: '30' } });
     expect(plan.statusCode).toBe(200);
     expect(plan.headers['cache-control']).toBeUndefined();
   });
