@@ -39,6 +39,8 @@ import { AirForecastSection } from '~/components/air/AirForecastSection';
 import { AirWeeklySection } from '~/components/air/AirWeeklySection';
 import { AirLegend } from '~/components/air/AirLegend';
 import { AirNearbySection, AirStationsErrorBlock } from '~/components/air/AirNearbySection';
+import { PlaceLinks } from '~/components/PlaceLinks';
+import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 
 // 대기정보 예시 페이지 — 에어코리아 대기오염정보 API(15073861) 5개 오퍼레이션으로
 // 보여줄 수 있는 것을 한 화면에 모두 펼친다. 선택(시도·측정소·기간·예보항목)은
@@ -179,6 +181,13 @@ export const AirQualityPage = () => {
 
   const latest = dailyQ.data?.latest ?? null;
   const fetchedLabel = sidoQ.data?.fetchedAt ? formatRelativeMin(sidoQ.data.fetchedAt) : null;
+  // 고른 측정소 자리의 날씨로(2026-12-27) — 좌표는 측정소정보(지도·내 주변과 같은 조회, 요청이 늘지 않는다). 좌표가 없거나
+  // 측정소정보를 못 받으면(활용신청 전 503) 링크를 뺀다. 날씨 화면 제목은 '종로구 측정소 · 서울 종로구 기준'.
+  const stationInfo = station ? (stationsQ.data?.items.find((s) => s.stationName === station) ?? null) : null;
+  const stationLinks = coordPlaceLinks(stationInfo, ['weather'], {
+    name: station ? `${station} 측정소` : null,
+    labels: { weather: '이 측정소 날씨' },
+  });
 
   const pageHead = (
     <div>
@@ -261,6 +270,7 @@ export const AirQualityPage = () => {
           op="getMsrstnAcctoRltmMesureDnsty"
           opLabel="측정소별 실시간 측정정보"
           description="통합대기환경지수와 6개 항목 농도·등급, 24시간 평균, 측정 상태. 아래 띠는 최근 24시간의 시간별 등급입니다."
+          aside={stationLinks.length > 0 ? <PlaceLinks links={stationLinks} label="이 측정소 바로가기" /> : undefined}
         >
           {dailyQ.data?.stale && <AirStaleNote fetchedAtLabel={formatRelativeMin(dailyQ.data.fetchedAt)} />}
           {!station && sidoQ.isLoading ? (

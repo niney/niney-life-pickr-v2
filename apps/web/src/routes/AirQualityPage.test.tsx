@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -253,5 +253,18 @@ describe('AirQualityPage', () => {
     renderPage('/air?sido=%EC%84%9C%EC%9A%B8&station=%EC%A2%85%EB%A1%9C%EA%B5%AC');
     await waitFor(() => expect(stationSelect().value).toBe('종로구'));
     await waitFor(() => expect(seen.history).toContain('종로구'));
+  });
+
+  it("고른 측정소 자리의 날씨로 — '이 측정소 날씨'(측정소정보 좌표), 좌표를 모르는 측정소면 뺀다(2026-12-27)", async () => {
+    renderPage(`/air?${new URLSearchParams({ sido: '서울', station: '종로구' }).toString()}`);
+    const now = await screen.findByRole('region', { name: '지금 · 종로구' });
+    const link = await within(now).findByRole('link', { name: /이 측정소 날씨/ });
+    // 날씨 화면 제목은 '종로구 측정소 · …'(n).
+    expect(link).toHaveAttribute('href', `/weather?ll=37.57200,127.00500&n=${encodeURIComponent('종로구 측정소')}`);
+
+    // 측정소정보에 없는 측정소(좌표 모름) — 링크 없음.
+    fireEvent.change(stationSelect(), { target: { value: '강남구' } });
+    const other = await screen.findByRole('region', { name: '지금 · 강남구' });
+    expect(within(other).queryByRole('link', { name: /이 측정소 날씨/ })).toBeNull();
   });
 });

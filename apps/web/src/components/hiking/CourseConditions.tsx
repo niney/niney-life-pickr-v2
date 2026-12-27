@@ -19,11 +19,15 @@ import {
   type HikingDaylightStatus,
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
+import { PlaceLinks } from '~/components/PlaceLinks';
+import { airStationHref, weatherHref, type PlaceLink } from '~/components/placeLinkHrefs';
+import { useNearbyAirPick, type NearbyAirPick } from '~/components/air/useNearbyAirPick';
 import { HIKING_DEFAULT_START_MIN, hikingDayLabel, hikingDefaultPick, hikingStartsFor, isoHm, kstHm, minToHm, startMs } from './hikingFormat';
 
 // 코스 상세의 "산행 조건" 카드(3차) — 오늘·내일·모레 중 날짜와 출발 시각을 고르면 그 산행 시간대(출발 ~ 출발 + 예상 시간)로
 // 날씨(가장 높은 곳 추정 기온·체감)·대기·산불위험·해 지기 전 하산을 접어 주의할 점을 한 줄씩 보인다. 서버는 3일치를 한 번에 주고
 // 날짜·시각을 바꿔도 다시 받지 않는다(@repo/utils hikingConditions). docs/PLAN-hiking.md §3차
+// 제목 옆 '날씨 자세히'·'대기 자세히'(2026-12-27) — 들머리 좌표의 날씨 화면, 이 칸이 보이는 측정소의 대기정보로(같은 탭).
 
 // 예상 시간이 없는 코스(고도 없음)는 날씨만 이만큼 본다.
 const FALLBACK_WINDOW_MIN = 240;
@@ -225,11 +229,35 @@ const ConditionsBody = ({ course, data }: { course: HikingCourseDetailType; data
   );
 };
 
+// '날씨 자세히'는 들머리 좌표(날씨 화면 제목 '○○산 들머리'), '대기 자세히'는 이 칸의 대기 줄이 보이는 측정소(서버가 들머리
+// 30km 안 가까운 3곳 중 값이 있는 곳) — 응답엔 이름뿐이라, 대기 화면이 그 측정소를 찾을 시도는 들머리의 가까운 측정소 조회(칩과
+// 같은 조회 — 가까운 5곳이라 서버의 3곳을 품는다)에서 같은 이름으로 얻는다(못 얻으면 전국에서 찾게). 이름이 없으면(30km 안에
+// 값 있는 곳 없음·대기 조회 실패) 들머리 좌표로 고른 측정소(칩과 같은 고르기), 그것도 없으면 날씨만.
+const conditionLinks = (course: HikingCourseDetailType, data: HikingConditionsType | undefined, near: NearbyAirPick): PlaceLink[] => {
+  const links: PlaceLink[] = [
+    { kind: 'weather', to: weatherHref(course.start, `${course.mountain.name} 들머리`), label: '날씨 자세히' },
+  ];
+  // 좌표를 바꾼 직후의 이전 코스 응답은 쓰지 않는다(다른 산의 측정소·시도).
+  const items = near.placeholder ? [] : near.items;
+  const named = data?.air?.station?.name ?? null;
+  const station = named
+    ? (items.find((s) => s.stationName === named) ?? { stationName: named, sidoName: null })
+    : near.placeholder
+      ? null
+      : near.pick.station;
+  if (station) links.push({ kind: 'air', to: airStationHref(station), label: '대기 자세히' });
+  return links;
+};
+
 export const CourseConditions = ({ course }: { course: HikingCourseDetailType }) => {
   const q = useHikingConditions(course.id);
+  const near = useNearbyAirPick(course.start.lat, course.start.lng);
   return (
     <section className="flex flex-col gap-2 rounded-md border p-3" data-testid="hiking-conditions" aria-label="산행 조건">
-      <h3 className="text-sm font-semibold">산행 조건</h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <h3 className="text-sm font-semibold">산행 조건</h3>
+        <PlaceLinks links={conditionLinks(course, q.data, near)} label="산행 조건 자세히" />
+      </div>
       {q.data ? (
         <ConditionsBody key={course.id} course={course} data={q.data} />
       ) : q.isError ? (

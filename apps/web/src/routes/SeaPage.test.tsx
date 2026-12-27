@@ -199,6 +199,11 @@ describe('SeaPage', () => {
     fireEvent.click(within(screen.getByTestId('sea-list')).getByText('대천해수욕장'));
     const detail = await screen.findByTestId('sea-detail');
     expect(screen.getByTestId('location-search')).toHaveTextContent('sel=%EB%8C%80%EC%B2%9C');
+    // 이름 아래 '이 바다 날씨'(2026-12-27) — 지점 좌표의 날씨 화면으로, 제목은 지점 이름(n).
+    expect(within(detail).getByRole('link', { name: /이 바다 날씨/ })).toHaveAttribute(
+      'href',
+      `/weather?ll=36.30555,126.51601&n=${encodeURIComponent('대천해수욕장')}`,
+    );
     expect(within(detail).getByTestId('sea-detail-slot')).toHaveTextContent('보통');
     expect(within(detail).getByTestId('sea-detail-rip')).toHaveTextContent('이안류관심11:55 관측');
     const tideEl = within(detail).getByTestId('sea-detail-tide');

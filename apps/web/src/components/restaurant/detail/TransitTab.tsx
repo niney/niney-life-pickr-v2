@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Bus, ExternalLink, Loader2, MapPinOff, TrainFront } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Bus, ExternalLink, Loader2, MapPinOff, Navigation, TrainFront } from 'lucide-react';
 import type { RestaurantPublicDetailType } from '@repo/api-contract';
 import {
   useBusNearbyStations,
@@ -13,6 +13,7 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { busRouteShortName } from '~/components/bus/busRouteLabel';
 import { SubwayLineBadge } from '~/components/subway/SubwayLineBadge';
+import { subwayRouteToHref } from '~/components/placeLinkHrefs';
 import { cn } from '~/lib/utils';
 import { ParkingNearbySection } from './ParkingSection';
 
@@ -321,6 +322,19 @@ const SubwayNearbySection = ({ lat, lng }: { lat: number; lng: number }) => {
                     </span>
                   </button>
                   {selected && <SubwayArrivalInline stationId={it.id} />}
+                  {/* 이 역까지 길찾기(2026-12-27) — 지하철 화면에 도착역만 정해 넘기고 출발역은 거기서 고른다(같은 탭).
+                      '지하철 탭에서 보기'는 이 역을 출발로 잡아 정작 여기까지 오는 길은 못 찾았다. */}
+                  {selected && (
+                    <div className="mx-3 mb-1 flex justify-end">
+                      <Link
+                        to={subwayRouteToHref(it.id)}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                      >
+                        <Navigation className="size-3.5" aria-hidden />
+                        이 역까지 길찾기
+                      </Link>
+                    </div>
+                  )}
                 </li>
               );
             })}

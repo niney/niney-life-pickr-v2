@@ -8,6 +8,7 @@ import type {
   SubwayArrivalsResultType,
   SubwayCongestionResultType,
   SubwayNearbyResultType,
+  SubwayPathResultType,
   SubwayStationGroupItemType,
   SubwayStationSearchResultType,
   SubwayTimetableResultType,
@@ -179,6 +180,40 @@ const arrivalPolling = (queryClient: QueryClient, stationId: string): unknown[] 
 
 const stnUrl = (id: string) => `/subway?stn=${encodeURIComponent(id)}`;
 
+// 길찾기 경로(2026-12-27) — 두 역 사이 2호선 한 구간·약 2분. 받은 출발>도착을 차례로 적어 돌려준다.
+const servePath = (): string[] => {
+  const paths: string[] = [];
+  server.use(
+    http.get('/api/v1/subway/path', ({ request }) => {
+      const u = new URL(request.url);
+      const from = u.searchParams.get('from') ?? '';
+      const to = u.searchParams.get('to') ?? '';
+      paths.push(`${from}>${to}`);
+      const st = (id: string) => (id === GANGNAM.id ? GANGNAM : YEOKSAM);
+      const body: SubwayPathResultType = {
+        found: true,
+        from: { stationId: from, name: st(from).name },
+        to: { stationId: to, name: st(to).name },
+        legs: [
+          {
+            lineId: '1002',
+            lineName: '2호선',
+            stations: [st(from), st(to)].map((s) => ({ stationId: s.id, name: s.name, lat: s.lat, lng: s.lng })),
+            rideCount: 1,
+          },
+        ],
+        transferCount: 0,
+        approxMinutes: 2,
+        totalRideStations: 1,
+        fetchedAt: FETCHED_AT,
+        source: 'db',
+      };
+      return HttpResponse.json(body);
+    }),
+  );
+  return paths;
+};
+
 // 위치 실패 흉내(2026-12-27) — 보안 연결이라 Geolocation 을 부르되 그 실패 코드(1 거부·2 못 찾음·3 시간 초과)로 바로 돌려준다.
 const failGeolocation = (code: 1 | 2 | 3) => {
   Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
@@ -300,6 +335,53 @@ describe('SubwayPage (데스크톱 — matchMedia 없음 = xl 이상)', () => {
     expect(mapSpy.flyToZoomIn).toHaveBeenCalledTimes(1);
     expect(mapSpy.fitToMarkers).not.toHaveBeenCalled();
   });
+
+  it('도착역만 정한 주소(?to=) — 출발역을 검색해 고르면 경로, ⇅ 로 출발·도착을 바꾼다(2026-12-27)', async () => {
+    const paths = servePath();
+    renderPage(`/subway?to=${encodeURIComponent(YEOKSAM.id)}`);
+    // 출발역 검색 단계 — 도착은 정해져 있고('다시 선택' 없이), 돌아갈 곳은 목록. 출발이 없어 도착정보·경로 조회도 없다.
+    const origin = await screen.findByRole('searchbox', { name: '출발역 검색' });
+    expect(screen.getByText('길찾기')).toBeInTheDocument();
+    expect(screen.getByText('역삼')).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: '도착역 검색' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '다시 선택' })).toBeNull();
+    expect(screen.getByRole('button', { name: /목록/ })).toBeInTheDocument();
+    expect(screen.getByText('출발역을 검색하세요.')).toBeInTheDocument();
+    expect(seen.arrivals).toEqual([]);
+    expect(paths).toEqual([]);
+
+    // 출발역 검색 결과에서 도착역(역삼)은 빠진다.
+    fireEvent.change(origin, { target: { value: '역' } });
+    expect(await screen.findByText('검색 결과가 없습니다.')).toBeInTheDocument();
+    expect(seen.search).toContain('역');
+    expect(screen.queryByRole('button', { name: /^역삼/ })).toBeNull();
+
+    fireEvent.change(origin, { target: { value: '강남' } });
+    fireEvent.click(await screen.findByRole('button', { name: /^강남/ }));
+    expect(await screen.findByText('약 2분')).toBeInTheDocument();
+    expect(paths).toEqual([`${GANGNAM.id}>${YEOKSAM.id}`]);
+    // 출발이 정해지면 평소 길찾기 — '← 도착정보'·'다시 선택'.
+    expect(screen.getByRole('button', { name: /도착정보/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '다시 선택' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '출발·도착 바꾸기' }));
+    await waitFor(() => expect(paths).toEqual([`${GANGNAM.id}>${YEOKSAM.id}`, `${YEOKSAM.id}>${GANGNAM.id}`]));
+  });
+
+  it('⇅ 는 한쪽만 정했어도 — 출발만이면 도착으로 옮겨 출발역을 검색, 도착만이면 ← 목록으로 나온다', async () => {
+    servePath();
+    renderPage(stnUrl(GANGNAM.id));
+    fireEvent.click(await screen.findByRole('button', { name: '길찾기' }));
+    expect(await screen.findByRole('searchbox', { name: '도착역 검색' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '출발·도착 바꾸기' }));
+    expect(await screen.findByRole('searchbox', { name: '출발역 검색' })).toBeInTheDocument();
+    expect(screen.getByText('강남')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /목록/ }));
+    await waitFor(() => expect(screen.queryByRole('searchbox', { name: '출발역 검색' })).toBeNull());
+    expect(screen.getByText('역 이름을 입력해 검색하세요.')).toBeInTheDocument();
+  });
 });
 
 describe('SubwayPage 위치를 못 받을 때 — 한 줄 안내·지도 중심·저장한 내 위치, 탭을 바꿔도 내 주변(2026-12-27)', () => {
@@ -396,6 +478,16 @@ describe('SubwayPage (모바일 시트)', () => {
     expect(seen.arrivals).toEqual([GANGNAM.id]);
     expect(arrivalPolling(queryClient, GANGNAM.id)).toEqual([30_000]);
     // 선택 중엔 subBar 의 검색행이 접힌다(탭만).
+    expect(within(subbar).queryByRole('searchbox', { name: '역 검색' })).toBeNull();
+  });
+
+  it('도착역만 정한 주소(?to=)도 상세 시트에 길찾기 — subBar 검색행은 접힌다(2026-12-27)', async () => {
+    servePath();
+    renderPage(`/subway?to=${encodeURIComponent(YEOKSAM.id)}`);
+    const detail = await screen.findByTestId('subway-detail-sheet');
+    expect(within(detail).getByRole('searchbox', { name: '출발역 검색' })).toBeInTheDocument();
+    const subbar = screen.getByTestId('layout-subbar');
+    expect(within(subbar).getByRole('link', { name: '지하철' })).toBeInTheDocument();
     expect(within(subbar).queryByRole('searchbox', { name: '역 검색' })).toBeNull();
   });
 });

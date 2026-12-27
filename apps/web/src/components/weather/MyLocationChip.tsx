@@ -3,9 +3,7 @@ import { MapPin, Umbrella } from 'lucide-react';
 import { useMyLocationGlance, type MyLocationGlanceAir } from '@repo/shared';
 import {
   AIR_DISPLAY_GRADE_SOURCE_LABEL,
-  AIR_SIDO_OPTIONS,
   airDisplayGradeBasis,
-  airSidoMatches,
   formatAirValue,
   formatDistanceM,
   formatKmaTemp,
@@ -13,6 +11,7 @@ import {
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
 import { AIR_GRADE_NONE, airGradeStyle } from '~/components/air/airGrade';
+import { airStationHref, weatherHref } from '~/components/placeLinkHrefs';
 import { formatBaseLabel } from './weatherFormat';
 import { WeatherConditionIcon } from './weatherIcons';
 
@@ -33,6 +32,8 @@ import { WeatherConditionIcon } from './weatherIcons';
 // 측정 시각(2026-12-27) — 글자는 늘리지 않고 툴팁(title·aria)에만 "성북구 측정소 · 1.8km · 10시 측정"(가장 가까운 곳 대신
 // 다른 곳을 쓰면 그 사정도). 측정이 90분보다 오래면 대기 칸을 흐리게 + 'n시간 전 측정', 날씨는 서버가 저장본을 줬을 때
 // (stale) 같은 식으로 흐리게 + 'n시간 전 관측'. 등급은 @repo/utils 화면 등급 규칙(통합지수 → PM2.5 → PM10).
+// 링크 주소는 화면끼리 잇는 공용 규칙(~/components/placeLinkHrefs, 2026-12-27) — 날씨 화면의 대기 한 줄·등산 조건 칸과 같다.
+// 측정소의 시도를 못 맞추면 sido=전국(전엔 시도를 빼 서울 목록에서 못 찾고 서울 첫 측정소로 열렸다).
 
 // 받침이 있으면 '은', 없으면 '는' — '인계동은', '종로구는'(shared meal/nutrientChange 와 같은 판정).
 const topic = (word: string): string => {
@@ -50,8 +51,6 @@ const skippedNote = (skipped: MyLocationGlanceAir['skipped']): string => {
 export const MyLocationChip = ({ className }: { className?: string }) => {
   const { location, label, weather: wx, air } = useMyLocationGlance({ refetchOnWindowFocus: true });
   if (!location) return null;
-
-  const ll = `${location.lat.toFixed(5)},${location.lng.toFixed(5)}`;
 
   // ── 날씨 세그먼트 ──
   const temp = wx.loading ? '…' : `${formatKmaTemp(wx.tempC)}°`;
@@ -75,12 +74,7 @@ export const MyLocationChip = ({ className }: { className?: string }) => {
   // 쓰는 측정소(고른 곳 — 쓸 곳이 없으면 가장 가까운 곳).
   const station = air.station;
   const pm25 = formatAirValue('pm25', air.pm25);
-  const sidoOption = station
-    ? (AIR_SIDO_OPTIONS.find((o) => o.value !== '전국' && station.sidoName !== null && airSidoMatches(o.value, station.sidoName))?.value ?? null)
-    : null;
-  const airTo = station
-    ? `/air?${new URLSearchParams({ ...(sidoOption ? { sido: sidoOption } : {}), station: station.stationName }).toString()}`
-    : '/air';
+  const airTo = station ? airStationHref(station) : '/air';
   // 측정이 90분보다 오래면 흐리게 + 'n시간 전 측정'.
   const airDim = !air.loading && air.ok && air.old;
   const measuredNote =
@@ -113,7 +107,7 @@ export const MyLocationChip = ({ className }: { className?: string }) => {
       )}
     >
       <Link
-        to={`/weather?ll=${ll}`}
+        to={weatherHref(location)}
         aria-label={`내 위치(${label}) 날씨 — ${wxSummary}. 날씨 페이지로 이동`}
         data-testid="weather-location-chip"
         data-stale={wxDim ? 'true' : undefined}

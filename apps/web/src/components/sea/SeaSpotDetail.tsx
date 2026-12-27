@@ -11,11 +11,15 @@ import {
   type SeaRipLevel,
 } from '@repo/utils';
 import { cn } from '~/lib/utils';
+import { PlaceLinks } from '~/components/PlaceLinks';
+import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 import { SeaClosedBadge } from './SeaClosedBadge';
 import { SEA_NO_DATA, formatSeaDistance, isSeaSlotClosed, seaSlotFor, seaSlotSummary, seaSlotText, type SeaPeriod } from './seaFormat';
 
 // 선택 지점 상세 — 7일 × 오전/오후 지수 띠(누르면 그 날짜·시간대로) → 선택 슬롯 수치·세부(어종·등급) 지수 칩 →
 // 이안류(해수욕, 6~9월) → 가장 가까운 조석 예보지점의 만조·간조.
+// 이름 아래 '이 바다 날씨'(2026-12-27) — 지점 좌표의 날씨 화면으로, 제목은 지점 이름(같은 탭, 바다 화면은 주소의 sel 로 이
+// 상세가 되살아난다).
 
 interface Props {
   spot: SeaSpotType;
@@ -71,6 +75,11 @@ export const SeaSpotDetail = ({ spot, activity, dates, date, period, today, dist
               {distFrom}에서 {formatSeaDistance(distM)}
             </p>
           )}
+          <PlaceLinks
+            links={coordPlaceLinks(spot, ['weather'], { name: spot.name, labels: { weather: '이 바다 날씨' } })}
+            label="이 바다 바로가기"
+            className="mt-1.5"
+          />
         </div>
         <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" /> 목록

@@ -41,6 +41,8 @@ import { WeatherDailyStrip } from '~/components/weather/WeatherDailyStrip';
 import { WeatherSeaSection } from '~/components/weather/WeatherSeaSection';
 import { WeatherVersions } from '~/components/weather/WeatherVersions';
 import { WeatherLegend } from '~/components/weather/WeatherLegend';
+import { WeatherAirLine } from '~/components/weather/WeatherAirLine';
+import { cleanWeatherPlaceName } from '~/components/placeLinkHrefs';
 
 // 날씨 예시 페이지 — 기상청 단기예보(15084084) 4개 + 중기예보(15059468) 4개 오퍼레이션으로
 // 보여줄 수 있는 것을 한 화면에 모두 펼친다. 지점 선택은 URL 에 동기화(?p=지점 id 또는 ?ll=
@@ -48,9 +50,17 @@ import { WeatherLegend } from '~/components/weather/WeatherLegend';
 // 함수형 업데이터 1회, replace).
 //
 // 지점 해석: 지점(p: 시·군 또는 광역시 구·군) → 청사 좌표 → 격자(nx,ny) + 소속 중기 구역/지점.
-// 임의 좌표(ll: GPS) → 격자는 정확히, 중기예보·표시명은 가장 가까운 지점 기준(거리 표기).
+// 임의 좌표(ll: GPS·다른 화면이 넘긴 그 자리) → 격자는 정확히, 중기예보·표시명은 가장 가까운 지점 기준(거리 표기).
 // URL 에 아무것도 없고 저장한 내 위치(대기정보·상단바 칩과 공유)가 있으면 그 좌표로 연다 —
 // 대기정보 페이지가 저장 위치의 가장 가까운 측정소로 열리는 것과 같은 규율.
+//
+// 좌표 제목(2026-12-27) — 다른 화면이 '이 바다 날씨'처럼 그 자리 이름을 ?n= 으로 들고 오면 "해운대해수욕장 · 부산 해운대구
+// 기준", 이름 없이 저장한 내 위치와 같은 좌표면 '내 위치(라벨)', 그 밖은 '고른 위치 · ○○ 기준'. 이 화면의 '내 위치'(현재 위치)
+// 단추는 n=내 위치 를 함께 적는다(이름이 없으면 고른 위치로 읽히니까). 지점·저장한 내 위치로 옮기면 n 을 지운다. n 은 주소라
+// 누구나 고칠 수 있어 화면 글자로만 쓰고 다듬어 자른다(placeLinkHrefs cleanWeatherPlaceName).
+
+// '내 위치' 단추(현재 위치)가 좌표와 함께 적는 이름.
+const CURRENT_LOCATION_NAME = '내 위치';
 
 // 해역 기본값 — 지점 권역으로 고른다(사용자가 바꾸면 URL ?sea=).
 const DEFAULT_SEA_BY_LAND: Record<string, string> = {
@@ -129,6 +139,8 @@ export const WeatherPage = () => {
   const saved = airLocation.location;
   const pParam = searchParams.get('p');
   const llParam = searchParams.get('ll');
+  // 좌표(ll)와 함께 온 그 자리 이름(n) — 다듬어 자른 글자(제목에만 쓴다).
+  const nParam = cleanWeatherPlaceName(searchParams.get('n'));
 
   // URL 이 유일한 진실 — 없으면 저장 위치, 그것도 없으면 서울.
   const loc = resolveLocation(pParam, llParam, saved);
@@ -169,12 +181,12 @@ export const WeatherPage = () => {
     if (!r) return;
     if (r.status === 'granted') {
       setLocating('idle');
-      setParams({ ll: `${r.coords.lat.toFixed(5)},${r.coords.lng.toFixed(5)}`, p: null });
+      setParams({ ll: `${r.coords.lat.toFixed(5)},${r.coords.lng.toFixed(5)}`, p: null, n: CURRENT_LOCATION_NAME });
     } else {
       setLocating(r.status);
     }
   };
-  const selectPlace = (id: string) => setParams({ p: id, ll: null });
+  const selectPlace = (id: string) => setParams({ p: id, ll: null, n: null });
   const selectSido = (sido: WeatherSido) => {
     const first = weatherDefaultPlaceOfSido(sido);
     if (first) selectPlace(first.id);
@@ -190,12 +202,17 @@ export const WeatherPage = () => {
     });
 
   const nearestLabel = weatherPlaceLabel(loc.place);
+  const coordsBasis = `${nearestLabel} 기준${loc.distM !== null ? ` (${formatDistanceM(loc.distM)})` : ''}`;
+  // 주소의 좌표(ll)에 붙어 온 이름만 — 지점(p)이나 저장 위치로 연 화면에는 쓰지 않는다.
+  const linkedName = loc.kind === 'coords' && !loc.fromSaved ? nParam : null;
   const placeLabel =
     loc.kind === 'place'
       ? nearestLabel
-      : savedHere
-        ? `내 위치(${saved?.label ?? nearestLabel})`
-        : `내 위치 · ${nearestLabel} 기준${loc.distM !== null ? ` (${formatDistanceM(loc.distM)})` : ''}`;
+      : linkedName
+        ? `${linkedName} · ${coordsBasis}`
+        : savedHere
+          ? `내 위치(${saved?.label ?? nearestLabel})`
+          : `고른 위치 · ${coordsBasis}`;
   const fetchedLabel = nowcastQ.data?.fetchedAt ? formatRelativeMin(nowcastQ.data.fetchedAt) : null;
   const locateHint =
     locating === 'denied'
@@ -278,7 +295,7 @@ export const WeatherPage = () => {
                 variant="outline"
                 size="sm"
                 title={`저장한 내 위치(${saved.label ?? '저장 지점'})로 보기 — 상단바 칩·대기정보 페이지와 같은 지점`}
-                onClick={() => setParams({ ll: `${saved.lat.toFixed(5)},${saved.lng.toFixed(5)}`, p: null })}
+                onClick={() => setParams({ ll: `${saved.lat.toFixed(5)},${saved.lng.toFixed(5)}`, p: null, n: null })}
               >
                 <MapPin /> 저장한 내 위치{saved.label ? `(${saved.label})` : ''}
               </Button>
@@ -361,6 +378,8 @@ export const WeatherPage = () => {
           ) : nowcastQ.data ? (
             <WeatherNowHero data={nowcastQ.data} placeLabel={placeLabel} aws={awsQ.data ?? null} dim={nowcastQ.isPlaceholderData} />
           ) : null}
+          {/* 이 지점의 공기 한 줄 → 그 측정소 대기정보(2026-12-27) — 실황과 따로 받아 실황이 실패해도 남는다. */}
+          <WeatherAirLine lat={loc.lat} lng={loc.lng} />
         </AirSection>
 
         {/* ② 3일 시간별 */}

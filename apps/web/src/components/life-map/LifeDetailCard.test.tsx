@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type { LifeMapItemType, LifeMapLayerStatusType, LifeMapStatusResultType } from '@repo/api-contract';
@@ -9,6 +10,7 @@ import { LifeDetailCard } from './LifeDetailCard';
 
 // 일상지도 상세의 기준일 줄(2026-12-27) — 화장실·CCTV 는 항목의 데이터기준일자, 병의원·생활편의는 항목에 없어 레이어 기준일
 // (/life-map/status — 푸터와 같은 조회·캐시)을 같은 모양의 줄로. 기준일을 모르면(미적재·조회 실패) 줄을 빼고 지어내지 않는다.
+// 머리 둘째 줄 '이 자리 날씨'·'주변 버스'·'주변 지하철'(2026-12-27) — 항목 좌표로, 좌표가 없으면 줄을 뺀다.
 
 const STATUS_URL = '/api/v1/life-map/status';
 
@@ -106,8 +108,10 @@ const renderCard = (item: LifeMapItemType, { withPage = false } = {}) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      {withPage && <PageStatus />}
-      <LifeDetailCard item={item} distM={null} onBack={() => {}} onFlyTo={() => {}} />
+      <MemoryRouter>
+        {withPage && <PageStatus />}
+        <LifeDetailCard item={item} distM={null} onBack={() => {}} onFlyTo={() => {}} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 };
@@ -169,5 +173,43 @@ describe('LifeDetailCard — 기준일 줄', () => {
     renderCard(cctv);
     await waitFor(() => expect(asked).toBe(1));
     expect(baseDateRow()).toBe('2026-07-30');
+  });
+});
+
+describe('LifeDetailCard — 이 자리 날씨·주변 버스·주변 지하철', () => {
+  it('항목 좌표로 날씨(ll 5자리 + 이름 n)·버스·지하철(near) 화면에', async () => {
+    serveStatus(statusOf({ hospital: '2026-12-26' }));
+    renderCard(hospital);
+    const links = within(screen.getByTestId('life-detail')).getByRole('group', { name: '이 자리 바로가기' });
+    expect(within(links).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['이 자리 날씨', `/weather?ll=37.56650,126.97800&n=${encodeURIComponent('시청앞의원')}`],
+      ['주변 버스', '/bus?near=37.5665,126.978'],
+      ['주변 지하철', '/subway?near=37.5665,126.978'],
+    ]);
+    await waitFor(() => expect(asked).toBe(1));
+  });
+
+  it('날씨 화면에 넘기는 이름은 상세 제목과 같은 글자 — 상가는 지점 붙인 상호, CCTV 는 목적 CCTV', async () => {
+    serveStatus(statusOf({ store: '2026-09-30', cctv: '2026-08-31' }));
+    const weatherName = () =>
+      new URL(screen.getByRole('link', { name: '이 자리 날씨' }).getAttribute('href')!, 'http://x').searchParams.get('n');
+    const first = renderCard({ ...store, branch: '광화문점' });
+    expect(weatherName()).toBe(screen.getByRole('heading', { level: 2 }).textContent);
+    expect(weatherName()).toContain('광화문점');
+    await waitFor(() => expect(asked).toBe(1));
+    first.unmount();
+    renderCard(cctv);
+    expect(weatherName()).toBe('생활방범 CCTV');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('생활방범 CCTV');
+    await waitFor(() => expect(asked).toBe(2));
+  });
+
+  it('좌표가 없는 항목(지오코딩 실패)은 줄을 뺀다 — 지도 중심으로 단추와 같이', async () => {
+    serveStatus(statusOf({ hospital: '2026-12-26' }));
+    renderCard({ ...hospital, lat: null, lng: null, geoSource: null });
+    expect(screen.getByRole('heading', { name: '시청앞의원' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '이 자리 바로가기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /지도 중심으로/ })).toBeNull();
+    await waitFor(() => expect(asked).toBe(1));
   });
 });

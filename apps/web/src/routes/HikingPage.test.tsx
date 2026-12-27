@@ -5,6 +5,7 @@ import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-d
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type {
+  AirNearbyStationItemType,
   HikingAroundType,
   HikingConditionsType,
   HikingCourseDetailType,
@@ -316,15 +317,74 @@ const recommendFor = (mode: string): HikingRecommendResultType => ({
   generatedAt: '2026-10-25T00:00:00Z',
 });
 
+// 들머리의 가까운 대기 측정소(상단바 칩과 같은 조회) — 산행 조건 '대기 자세히' 링크가 측정소의 시도를 여기서 얻는다
+// (2026-12-27). 기본: 가장 가까운 '가평'(경기)은 값 없음, 조건 칸의 '북산면'(강원)은 값 있음.
+const nearbyAir = (stationName: string, sidoName: string, dist: number, pm25Grade: 1 | 2 | 3 | 4 | null): AirNearbyStationItemType => ({
+  stationName,
+  addr: `${sidoName} ${stationName}`,
+  sidoName,
+  mangName: '도시대기',
+  year: null,
+  items: ['PM10', 'PM2.5'],
+  lat: 37.01,
+  lng: 127.01,
+  dist,
+  measure:
+    pm25Grade === null
+      ? null
+      : {
+          stationName,
+          stationCode: null,
+          sidoName,
+          mangName: '도시대기',
+          dataTime: null,
+          measuredAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+          so2: null,
+          co: null,
+          o3: null,
+          no2: null,
+          pm10: 21,
+          pm25: 9,
+          pm10Avg24: null,
+          pm25Avg24: null,
+          khai: null,
+          khaiGrade: null,
+          so2Grade: null,
+          coGrade: null,
+          o3Grade: null,
+          no2Grade: null,
+          pm10Grade: null,
+          pm25Grade,
+          pm10Grade1h: null,
+          pm25Grade1h: null,
+          flags: { so2: null, co: null, o3: null, no2: null, pm10: null, pm25: null },
+        },
+});
+let airNearby: AirNearbyStationItemType[] = [];
+let airNearbyQs: URLSearchParams[] = [];
+
 let requested: string[] = [];
 let recommendQs: URLSearchParams[] = [];
 beforeEach(() => {
   requested = [];
   recommendQs = [];
+  airNearby = [nearbyAir('가평', '경기', 2_000, null), nearbyAir('북산면', '강원', 4_200, 1)];
+  airNearbyQs = [];
   // 저장한 내 위치는 게스트 store(로그인 아님 — 서버 조회 없음). 테스트마다 비운다.
   useAuthStore.setState({ token: null, user: null, isGuest: false });
   useAirLocationStore.setState({ location: null });
   server.use(
+    http.get('/api/v1/air/stations/nearby', ({ request }) => {
+      const qs = new URL(request.url).searchParams;
+      airNearbyQs.push(qs);
+      return HttpResponse.json({
+        center: { lat: Number(qs.get('lat')), lng: Number(qs.get('lng')) },
+        items: airNearby,
+        total: airNearby.length,
+        fetchedAt: '2026-10-25T00:00:00Z',
+        stale: false,
+      });
+    }),
     http.get('/api/v1/hiking/courses/:id/conditions', () => HttpResponse.json(conditionsFor())),
     http.get('/api/v1/hiking/courses/:id/around', () => HttpResponse.json(AROUND)),
     http.get('/api/v1/hiking/recommend', ({ request }) => {
@@ -478,6 +538,57 @@ describe('HikingPage', () => {
     fireEvent.change(within(card).getByRole('combobox', { name: '출발 시각' }), { target: { value: String(13 * 60) } });
     expect(within(card).getByTestId('hiking-daylight')).toHaveTextContent('해 진 뒤 하산');
     expect(within(card).getByTestId('hiking-cautions')).toHaveTextContent('해 지기 전에 내려오기 어렵습니다 — 12:10까지 출발하세요');
+  });
+
+  it("산행 조건 '날씨 자세히'(들머리 좌표)·'대기 자세히'(이 칸의 측정소 — 시도는 들머리의 가까운 측정소 조회에서 같은 이름으로)", async () => {
+    renderPage('/hiking?m=421100101&c=421100101-2');
+    const card = await screen.findByTestId('hiking-conditions');
+    const links = within(card).getByRole('group', { name: '산행 조건 자세히' });
+    // 날씨 화면 제목은 '가리산 들머리 · …'(n).
+    expect(within(links).getByRole('link', { name: /날씨 자세히/ })).toHaveAttribute(
+      'href',
+      `/weather?ll=37.00000,127.00000&n=${encodeURIComponent('가리산 들머리')}`,
+    );
+    // 가장 가까운 '가평'은 값이 없어도 — 이 칸의 대기 줄이 보이는 '북산면', 그 시도(강원)로.
+    await waitFor(() =>
+      expect(within(links).getByRole('link', { name: /대기 자세히/ })).toHaveAttribute(
+        'href',
+        `/air?${new URLSearchParams({ sido: '강원', station: '북산면' }).toString()}`,
+      ),
+    );
+    // 칩과 같은 조회 — 들머리 좌표, 가까운 5곳·50km.
+    const q = airNearbyQs.at(-1)!;
+    expect([q.get('lat'), q.get('lng'), q.get('limit'), q.get('radius')]).toEqual(['37', '127', '5', '50000']);
+  });
+
+  it('대기 줄에 측정소가 없으면 들머리 좌표로 고른 측정소(칩과 같은 고르기), 그것도 없으면 날씨만', async () => {
+    server.use(
+      http.get('/api/v1/hiking/courses/:id/conditions', () =>
+        HttpResponse.json({ ...conditionsFor(), air: null, errors: { weather: null, air: '대기 정보를 받지 못했습니다.', fire: null } }),
+      ),
+    );
+    airNearby = [nearbyAir('가평', '경기', 2_000, 2)];
+    const first = renderPage('/hiking?m=421100101&c=421100101-2');
+    const card = await screen.findByTestId('hiking-conditions');
+    await within(card).findByText('대기 정보를 받지 못했습니다.');
+    await waitFor(() =>
+      expect(within(card).getByRole('link', { name: /대기 자세히/ })).toHaveAttribute(
+        'href',
+        `/air?${new URLSearchParams({ sido: '경기', station: '가평' }).toString()}`,
+      ),
+    );
+    first.unmount();
+
+    // 들머리 50km 안 측정소에 쓸 값이 없다 — 날씨만.
+    airNearby = [nearbyAir('가평', '경기', 2_000, null)];
+    const asked = airNearbyQs.length;
+    renderPage('/hiking?m=421100101&c=421100101-2');
+    const card2 = await screen.findByTestId('hiking-conditions');
+    await within(card2).findByText('대기 정보를 받지 못했습니다.');
+    await waitFor(() => expect(airNearbyQs.length).toBeGreaterThan(asked));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(within(card2).getByRole('link', { name: /날씨 자세히/ })).toBeInTheDocument();
+    expect(within(card2).queryByRole('link', { name: /대기 자세히/ })).toBeNull();
   });
 
   it('추천 모드 — 토글을 켜면 입력 칸·추천 목록, 입력을 바꾸면 다시 받고(URL), 고르면 산·코스로', async () => {

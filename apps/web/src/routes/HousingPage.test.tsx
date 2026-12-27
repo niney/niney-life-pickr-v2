@@ -418,6 +418,12 @@ describe('HousingPage', () => {
     expect(within(detailEl).getByRole('heading', { name: '청운현대' })).toBeInTheDocument();
     expect(within(detailEl).getByText(/아파트 · 60세대 · 4개동 · 2000년 사용승인/)).toBeInTheDocument();
     expect(within(detailEl).getByText('다른 이름: 청운현대(아)104동')).toBeInTheDocument();
+    // 출퇴근 길(2026-12-27) — 단지 좌표로 주변 버스·지하철(같은 탭).
+    const commute = within(detailEl).getByRole('group', { name: '출퇴근 길' });
+    expect(within(commute).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['주변 버스', '/bus?near=37.5875,126.9689'],
+      ['주변 지하철', '/subway?near=37.5875,126.9689'],
+    ]);
 
     // 통계 표 — '전체' 행이 먼저, 평당가 1573만/㎡ → 5,200만/평.
     const stats = within(detailEl).getByTestId('housing-detail-stats');

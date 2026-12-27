@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type {
+  AirMeasureItemType,
+  AirNearbyStationItemType,
   WeatherForecastResultType,
   WeatherMidResultType,
   WeatherMidSeaResultType,
@@ -41,7 +43,57 @@ beforeEach(() => {
   seen.nowcast = [];
   seen.mid = [];
   seen.sea = [];
+  seen.air = [];
+  airItems = () => [airStation('양천구', '서울', 1100, { khaiGrade: 2 })];
 });
+
+// '지금' 아래 대기 한 줄(2026-12-27)용 가까운 측정소 응답 — 측정 시각은 받는 순간 기준 30분 전(3시간 넘은 값은 쓰지 않는다).
+const airMeasure = (stationName: string, over: Partial<AirMeasureItemType> = {}): AirMeasureItemType => ({
+  stationName,
+  stationCode: null,
+  sidoName: null,
+  mangName: '도시대기',
+  dataTime: null,
+  measuredAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+  so2: null,
+  co: null,
+  o3: null,
+  no2: null,
+  pm10: 30,
+  pm25: 15,
+  pm10Avg24: null,
+  pm25Avg24: null,
+  khai: null,
+  khaiGrade: null,
+  so2Grade: null,
+  coGrade: null,
+  o3Grade: null,
+  no2Grade: null,
+  pm10Grade: null,
+  pm25Grade: null,
+  pm10Grade1h: null,
+  pm25Grade1h: null,
+  flags: { so2: null, co: null, o3: null, no2: null, pm10: null, pm25: null },
+  ...over,
+});
+const airStation = (
+  stationName: string,
+  sidoName: string,
+  dist: number,
+  measure: Partial<AirMeasureItemType> | null,
+): AirNearbyStationItemType => ({
+  stationName,
+  addr: `${sidoName} ${stationName}`,
+  sidoName,
+  mangName: '도시대기',
+  year: null,
+  items: ['PM10', 'PM2.5'],
+  lat: 37.52,
+  lng: 126.86,
+  dist,
+  measure: measure ? airMeasure(stationName, measure) : null,
+});
+let airItems: () => AirNearbyStationItemType[] = () => [];
 
 const precip = (text: string, value: number | null, none: boolean) => ({ text, value, none });
 
@@ -168,9 +220,24 @@ const renderPage = (initialUrl = '/weather') => {
   );
 };
 
-const seen = { nowcast: [] as string[], mid: [] as string[], sea: [] as string[] };
+const seen = { nowcast: [] as string[], mid: [] as string[], sea: [] as string[], air: [] as string[] };
+// 가까운 대기 측정소(상단바 칩과 같은 조회) — 날씨 화면 '지금' 아래 대기 한 줄.
+const airNearbyHandler = () =>
+  http.get('/api/v1/air/stations/nearby', ({ request }) => {
+    const u = new URL(request.url);
+    seen.air.push(u.search);
+    const items = airItems();
+    return HttpResponse.json({
+      center: { lat: Number(u.searchParams.get('lat')), lng: Number(u.searchParams.get('lng')) },
+      items,
+      total: items.length,
+      fetchedAt: '2026-08-21T07:05:00.000Z',
+      stale: false,
+    });
+  });
 const useHandlers = () =>
   server.use(
+    airNearbyHandler(),
     http.get('/api/v1/weather/nowcast', ({ request }) => {
       seen.nowcast.push(new URL(request.url).search);
       return HttpResponse.json(nowcast);
@@ -268,15 +335,68 @@ describe('WeatherPage', () => {
     expect(seen.mid.at(-1)).toBe('?land=11H20000&ta=11H20201&stn=159');
   });
 
-  it('?ll= 좌표면 격자는 좌표로, 중기예보·표시명은 가장 가까운 지점(구 단위) 기준으로 적는다', async () => {
+  it('?ll= 좌표면 격자는 좌표로, 중기예보·표시명은 가장 가까운 지점(구 단위) 기준으로 적는다 — 이름 없이 저장 위치도 아니면 "고른 위치"', async () => {
     useHandlers();
     renderPage('/weather?ll=37.52329,126.85869');
-    await screen.findByRole('region', { name: /지금 · 내 위치 · 서울 양천구 기준/ });
+    await screen.findByRole('region', { name: /^지금 · 고른 위치 · 서울 양천구 기준/ });
     const g = latLngToKmaGrid(37.52329, 126.85869);
     expect(seen.nowcast.at(-1)).toBe(`?nx=${g.nx}&ny=${g.ny}`);
     expect(seen.mid.at(-1)).toBe('?land=11B00000&ta=11B10101&stn=109');
     expect(sidoSelect().value).toBe('서울');
     expect(placeSelect().value).toBe('');
+    expect(placeSelect().options[0]!.textContent).toMatch(/^고른 위치 · 서울 양천구 기준/);
+  });
+
+  describe('좌표 제목 — 다른 화면이 넘긴 이름(n)·고른 위치·내 위치(2026-12-27)', () => {
+    afterEach(() => {
+      delete (navigator as { geolocation?: unknown }).geolocation;
+    });
+
+    it('n 이 있으면 그 이름 · 가장 가까운 지점 기준(본문 제목·지점 칸도 같은 글자)', async () => {
+      useHandlers();
+      renderPage(`/weather?ll=35.15860,129.16030&n=${encodeURIComponent('해운대해수욕장')}`);
+      const now = await screen.findByRole('region', { name: /^지금 · 해운대해수욕장 · 부산 해운대구 기준/ });
+      expect(await within(now).findByRole('heading', { level: 3 })).toHaveTextContent(/^해운대해수욕장 · 부산 해운대구 기준/);
+      expect(placeSelect().options[0]!.textContent).toMatch(/^해운대해수욕장 · 부산 해운대구 기준/);
+      expect(seen.mid.at(-1)).toBe('?land=11H20000&ta=11H20201&stn=159');
+    });
+
+    it('n 은 화면 글자로만 — 태그처럼 보여도 글자 그대로, 숨는 문자는 걷고 길면 잘라 …', async () => {
+      useHandlers();
+      const raw = `\u202E<b>굵게</b> ${'가'.repeat(40)}`;
+      renderPage(`/weather?ll=37.52329,126.85869&n=${encodeURIComponent(raw)}`);
+      const now = await screen.findByRole('region', { name: /^지금 · <b>굵게<\/b> 가{13}… · 서울 양천구 기준/ });
+      expect(now.querySelector('b')).toBeNull();
+      expect(within(now).getByRole('heading', { level: 2 }).textContent).not.toContain('\u202E');
+    });
+
+    it('이름이 없어도 저장한 내 위치와 같은 좌표면(상단바 칩 링크) "내 위치(라벨)"', async () => {
+      useHandlers();
+      useAirLocationStore.getState().setLocation({ lat: 37.52329, lng: 126.85869, label: '양천구', source: 'station' });
+      renderPage('/weather?ll=37.52329,126.85869');
+      await screen.findByRole('region', { name: /^지금 · 내 위치\(양천구\)$/ });
+      expect(screen.getByRole('button', { name: /내 위치로 저장됨/ })).toBeDisabled();
+    });
+
+    it("'내 위치' 단추(현재 위치)는 n=내 위치 — 들고 온 이름을 바꾸고, '저장한 내 위치'로 가면 이름을 지운다", async () => {
+      useHandlers();
+      useAirLocationStore.getState().setLocation({ lat: 35.1801, lng: 129.0754, label: '부산', source: 'place' });
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: {
+          getCurrentPosition: (ok: PositionCallback) =>
+            ok({ coords: { latitude: 37.52329, longitude: 126.85869, accuracy: 30 } } as GeolocationPosition),
+        },
+      });
+      renderPage(`/weather?ll=35.15860,129.16030&n=${encodeURIComponent('해운대해수욕장')}`);
+      await screen.findByRole('region', { name: /^지금 · 해운대해수욕장 · / });
+
+      fireEvent.click(screen.getByRole('button', { name: '내 위치' }));
+      await screen.findByRole('region', { name: /^지금 · 내 위치 · 서울 양천구 기준/ });
+
+      fireEvent.click(screen.getByRole('button', { name: /저장한 내 위치\(부산\)/ }));
+      await screen.findByRole('region', { name: /^지금 · 내 위치\(부산\)$/ });
+    });
   });
 
   it('URL 이 비어 있고 저장한 내 위치가 있으면(대기정보와 공유) 그 좌표로 열고 "내 위치(라벨)" + 저장됨·해제를 보인다', async () => {
@@ -311,6 +431,7 @@ describe('WeatherPage', () => {
 
   it('업스트림 503(키 없음)은 섹션 안내 문구로 떨어진다', async () => {
     server.use(
+      airNearbyHandler(),
       http.get('/api/v1/weather/nowcast', () => HttpResponse.json({ message: 'DATA_GO_KR_API_KEY 가 설정되지 않아', error: 'Service Unavailable', statusCode: 503 }, { status: 503 })),
       http.get('/api/v1/weather/forecast', () => HttpResponse.json(forecast)),
       http.get('/api/v1/weather/mid', () => HttpResponse.json(mid)),
@@ -352,6 +473,7 @@ describe('WeatherPage', () => {
     expect(seen.nowcast).toEqual([]);
     expect(seen.mid).toEqual([]);
     expect(seen.sea).toEqual([]);
+    expect(seen.air).toEqual([]);
 
     openGate();
     await screen.findByRole('region', { name: /지금 · 내 위치\(부산\)/ });
@@ -359,6 +481,57 @@ describe('WeatherPage', () => {
     // 서울(60,127)로는 한 번도 묻지 않았다.
     expect(seen.nowcast).toEqual(['?nx=98&ny=76']);
     expect(seen.mid).toEqual(['?land=11H20000&ta=11H20201&stn=159']);
+    // 대기 한 줄도 저장 위치 좌표로만.
+    await waitFor(() => expect(seen.air).toHaveLength(1));
+    expect(new URLSearchParams(seen.air[0]).get('lat')).toBe('35.1801');
+  });
+
+  describe("'지금' 아래 대기 한 줄(2026-12-27)", () => {
+    it('이 지점 좌표의 가까운 측정소(칩과 같은 조회 — 5곳·50km)와 등급 → 그 측정소(그 시도) 대기정보 링크', async () => {
+      useHandlers();
+      renderPage('/weather?ll=37.52329,126.85869');
+      const now = await screen.findByRole('region', { name: /^지금 · 고른 위치/ });
+      const line = await within(now).findByTestId('weather-air-line');
+      expect(line).toHaveTextContent('가까운 측정소 양천구 1.1km · 보통');
+      expect(line).toHaveTextContent('대기정보');
+      expect(line.getAttribute('href')).toBe(
+        `/air?${new URLSearchParams({ sido: '서울', station: '양천구' }).toString()}`,
+      );
+      const q = new URLSearchParams(seen.air.at(-1));
+      expect([q.get('lat'), q.get('lng'), q.get('limit'), q.get('radius')]).toEqual(['37.52329', '126.85869', '5', '50000']);
+    });
+
+    it('통합지수가 없으면 PM2.5 기준이라고 붙이고, 가장 가까운 곳에 값이 없으면 다음 측정소(칩과 같은 고르기)', async () => {
+      airItems = () => [
+        airStation('신정동', '서울', 600, null),
+        airStation('양천구', '서울', 1100, { pm25Grade: 3, pm10Grade: 2 }),
+      ];
+      useHandlers();
+      renderPage('/weather?ll=37.52329,126.85869');
+      const line = await screen.findByTestId('weather-air-line');
+      expect(line).toHaveTextContent('가까운 측정소 양천구 1.1km · 나쁨(PM2.5 기준)');
+      expect(new URLSearchParams(line.getAttribute('href')!.split('?')[1]).get('station')).toBe('양천구');
+    });
+
+    it("쓸 측정값이 없으면 가장 가까운 측정소로 가는 '대기정보 보기'만, 측정소가 없으면 줄을 뺀다", async () => {
+      airItems = () => [airStation('신정동', '서울', 600, null)];
+      useHandlers();
+      const first = renderPage('/weather?ll=37.52329,126.85869');
+      const line = await screen.findByTestId('weather-air-line');
+      expect(line).toHaveTextContent('대기정보 보기');
+      expect(line).not.toHaveTextContent('가까운 측정소');
+      expect(line.getAttribute('href')).toBe(`/air?${new URLSearchParams({ sido: '서울', station: '신정동' }).toString()}`);
+      first.unmount();
+
+      airItems = () => [];
+      renderPage('/weather?ll=37.52329,126.85869');
+      const now = await screen.findByRole('region', { name: /^지금 · 고른 위치/ });
+      expect(await within(now).findByText('27.9')).toBeInTheDocument();
+      await waitFor(() => expect(seen.air).toHaveLength(2));
+      // 빈 응답을 받아 그린 뒤에도 줄이 없다.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(screen.queryByTestId('weather-air-line')).toBeNull();
+    });
   });
 
   it('로그인 사용자에게 저장 위치가 없으면 응답 뒤 기본 지점(서울)으로 연다', async () => {

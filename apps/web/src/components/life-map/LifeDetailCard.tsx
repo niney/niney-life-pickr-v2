@@ -16,12 +16,17 @@ import {
   summarizeLifeToiletFixtures,
 } from '@repo/utils';
 import { Button } from '~/components/ui/button';
+import { PlaceLinks } from '~/components/PlaceLinks';
+import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 import { openLabel } from './lifeMapFormat';
 
 // 선택 항목 상세 — 화장실(개방시간·변기수·편의·관리기관·주소)·CCTV(목적·대수·화소·방면·보관일수)·
 // 병의원(종별·주소·연락처·홈페이지·개설일·의사수)·생활편의(상호·지점·업종·소분류·표준산업분류·주소·건물·층).
 // 패널의 주변 목록 자리를 대신 차지하고
 // '← 목록' 으로 돌아간다.
+// 머리 둘째 줄 '이 자리 날씨'·'주변 버스'·'주변 지하철'(2026-12-27) — 항목 좌표로 그 화면들에(같은 탭, 일상지도는 주소의
+// ll·z·sel 로 보던 자리와 이 상세가 되살아난다). 날씨 화면 제목은 이 상세의 제목(placeNameOf). 좌표가 없는 항목(지오코딩
+// 실패)은 줄을 뺀다. 버스·지하철은 수도권 자료라 그 밖에서는 빈 목록이 뜬다(가리지 않는다 — 맛집 가는 법 탭과 같다).
 // 기준일 — 화장실·CCTV 는 항목마다 원본의 데이터기준일자가 있다. 병의원·생활편의는 항목에 없어 레이어 기준일(/life-map/status —
 // 푸터 "병의원 N곳(기준 …)"과 같은 조회·캐시라 요청이 늘지 않는다)을 같은 모양의 줄로 보이고, 모르면(미적재·조회 전·실패) 줄을
 // 뺀다(2026-12-27).
@@ -34,20 +39,34 @@ interface Props {
   onFlyTo: (lat: number, lng: number) => void;
 }
 
+// 날씨 화면 제목에 넘길 그 자리 이름 — 아래 각 상세의 제목과 같은 글자(상가는 지점 붙인 상호, CCTV 는 '목적 CCTV').
+const placeNameOf = (item: LifeMapItemType): string =>
+  item.layer === 'store'
+    ? lifeStoreDisplayName(item.name, item.branch)
+    : item.layer === 'cctv'
+      ? `${item.purpose} CCTV`
+      : item.name;
+
 export const LifeDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
   const hasCoords = item.lat !== null && item.lng !== null;
   const layerBaseDate = useLifeMapStatus().data?.layers.find((l) => l.layer === item.layer)?.baseDate ?? null;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="life-detail">
-      <div className="flex items-center gap-1 border-b px-2 py-1.5">
-        <Button variant="ghost" size="sm" onClick={onBack} className="h-7 gap-1 px-2 text-xs">
-          <ArrowLeft className="size-3.5" /> 목록
-        </Button>
-        {hasCoords && (
-          <Button variant="ghost" size="sm" onClick={() => onFlyTo(item.lat!, item.lng!)} className="ml-auto h-7 gap-1 px-2 text-xs">
-            <Crosshair className="size-3.5" /> 지도 중심으로
+      <div className="border-b px-2 py-1.5">
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={onBack} className="h-7 gap-1 px-2 text-xs">
+            <ArrowLeft className="size-3.5" /> 목록
           </Button>
-        )}
+          {hasCoords && (
+            <Button variant="ghost" size="sm" onClick={() => onFlyTo(item.lat!, item.lng!)} className="ml-auto h-7 gap-1 px-2 text-xs">
+              <Crosshair className="size-3.5" /> 지도 중심으로
+            </Button>
+          )}
+        </div>
+        <PlaceLinks
+          links={coordPlaceLinks(item, ['weather', 'bus', 'subway'], { name: placeNameOf(item) })}
+          className="mt-1 px-1 pb-0.5"
+        />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {item.layer === 'toilet' ? (

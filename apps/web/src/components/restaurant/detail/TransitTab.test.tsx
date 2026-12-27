@@ -97,3 +97,40 @@ describe('TransitTab — 버스 도착', () => {
     expect(screen.queryByRole('button', { name: '다음 버스 따라가기' })).toBeNull();
   });
 });
+
+describe('TransitTab — 지하철역까지 길찾기(2026-12-27)', () => {
+  it("역을 펼치면 '이 역까지 길찾기' — 그 역을 도착으로만 정한 지하철 길찾기 주소(출발은 거기서 고른다)", async () => {
+    const station = {
+      id: '1002:시청',
+      name: '시청',
+      lat: 37.5657,
+      lng: 126.9769,
+      lines: [{ stationId: '1002:시청', lineId: '1002', lineName: '2호선', lat: 37.5657, lng: 126.9769 }],
+    };
+    server.use(
+      http.get('/api/v1/subway/stations/nearby', () =>
+        HttpResponse.json({ items: [{ ...station, dist: 120 }], total: 1, fetchedAt: FETCHED, source: 'db' }),
+      ),
+      http.get('/api/v1/subway/stations/:stationId/arrivals', () =>
+        HttpResponse.json({ stationId: station.id, name: '시청', lines: ['1002'], items: [], fetchedAt: FETCHED }),
+      ),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+        <MemoryRouter>
+          <TransitTab detail={detail} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // 버스 정류장 '시청앞'과 섞이지 않게 지하철 칸 안에서.
+    const section = screen.getByRole('heading', { name: '주변 지하철역' }).closest('section')!;
+    const row = await within(section).findByRole('button', { name: /시청/ });
+    // 펼치기 전엔 없다.
+    expect(within(section).queryByRole('link', { name: '이 역까지 길찾기' })).toBeNull();
+    fireEvent.click(row);
+    expect(await within(section).findByRole('link', { name: '이 역까지 길찾기' })).toHaveAttribute(
+      'href',
+      `/subway?to=${encodeURIComponent('1002:시청')}`,
+    );
+  });
+});

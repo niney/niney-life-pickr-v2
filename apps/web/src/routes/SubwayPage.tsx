@@ -83,7 +83,8 @@ export const SubwayPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const stn = searchParams.get('stn');
-  // 도착역(to) — 경로 모드(stn 출발 + to 도착). 딥링크 복원. line 추적과 배타.
+  // 도착역(to) — 경로 모드(stn 출발 + to 도착). 딥링크 복원. line 추적과 배타. to 만 있으면 출발역을 고르는 길찾기
+  // (2026-12-27 — 맛집 가는 법의 '이 역까지 길찾기').
   const to = searchParams.get('to');
   // 추적 호선(line) — 4자리 lineId. '노선 보기'가 세팅하고 stn 과 공존한다. 쓰레기
   // 값(딥링크 편집)은 null(폴리라인 미표시).
@@ -116,9 +117,10 @@ export const SubwayPage = () => {
   const nearMode = near !== null;
 
   // 모바일 시트 스냅 조율 — 역(stn)이 잡히면 목록 시트 peek·숨김, 도착/시간표/길찾기 패널을 상세
-  // 시트 half 로. 검색어/주변 모드로 진입(딥링크)했으면 목록 시트를 half 로 시작.
+  // 시트 half 로. 검색어/주변 모드로 진입(딥링크)했으면 목록 시트를 half 로 시작. 도착역만 정한 길찾기(?to=)도
+  // 상세 시트(길찾기 패널)다.
   // (React Compiler 메모 검증 때문에 useState 선언들보다 앞에 둔다 — 뒤에 두면 setter 들을 반응값으로 본다.)
-  const { listSnap, setListSnap, detailSnap, setDetailSnap, listHidden } = useMapSheets(stn !== null, {
+  const { listSnap, setListSnap, detailSnap, setDetailSnap, listHidden } = useMapSheets(stn !== null || to !== null, {
     initialListSnap: qInput.trim().length >= 1 || nearMode ? 'half' : 'peek',
   });
 
@@ -216,9 +218,10 @@ export const SubwayPage = () => {
   } | null>(null);
 
   // 길찾기 뷰 열림 — 로컬 상태(도착역 선택 전 단계). to(URL)가 있으면 딥링크로도 열린
-  // 것으로 본다. 경로 결과는 to 세팅 시 조회.
+  // 것으로 본다. 경로 결과는 to 세팅 시 조회. 도착역만 정한 주소(?to=, 출발 stn 없음 — 맛집 가는 법의 '이 역까지
+  // 길찾기', 2026-12-27)도 길찾기 뷰다 — 출발역은 뷰에서 고른다(경로는 출발이 정해진 뒤 조회).
   const [pathViewOpen, setPathViewOpen] = useState(false);
-  const inPathView = !!stn && (pathViewOpen || to !== null);
+  const inPathView = to !== null || (stn !== null && pathViewOpen);
   const path = useSubwayPath(inPathView ? stn : null, to);
 
   // ── 통합 겸표시(정류장) — 주변 모드에 상대 도메인 마커를 함께 ───────────────
@@ -583,11 +586,46 @@ export const SubwayPage = () => {
   const handleSelectDest = useCallback((id: string) => setParam('to', id), [setParam]);
   // '다시 선택' — to 만 해제(도착역 검색으로 복귀). pathViewOpen 유지.
   const handleClearDest = useCallback(() => setParam('to', null), [setParam]);
-  // '← 도착정보' — 길찾기 뷰 닫기(pathViewOpen off + to 해제).
+  // '← 도착정보' — 길찾기 뷰 닫기(pathViewOpen off + to 해제). 도착역만 정해 왔으면(stn 없음) '← 목록' 이 되어 목록으로.
   const handleClosePath = useCallback(() => {
     setPathViewOpen(false);
     setParam('to', null);
   }, [setParam]);
+  // 출발역 고르기(도착역만 정한 길찾기) — 도착(to)은 둔 채 stn 만. 역 선택(selectStation)은 새 출발로 보고 도착을 지우니
+  // 따로 둔다. 노선 추적(line)은 길찾기와 배타라 해제.
+  const handleSelectOrigin = useCallback(
+    (id: string) => {
+      setPathViewOpen(true);
+      setSearchParams(
+        (prev) => {
+          const sp = new URLSearchParams(prev);
+          sp.set('stn', id);
+          sp.delete('line');
+          return sp;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  // ⇅ 출발·도착 바꾸기(2026-12-27) — 한쪽만 정했으면 그쪽이 반대편으로 간다(도착만 → 출발만이면 도착을 검색).
+  const handleSwapPath = useCallback(() => {
+    setPathViewOpen(true);
+    setSearchParams(
+      (prev) => {
+        const sp = new URLSearchParams(prev);
+        const from = sp.get('stn');
+        const dest = sp.get('to');
+        if (dest) sp.set('stn', dest);
+        else sp.delete('stn');
+        if (from) sp.set('to', from);
+        else sp.delete('to');
+        sp.delete('line');
+        return sp;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
 
   // 도착 패널 푸터용 시간표 — 뷰가 닫혀 있을 때(쿼리=선택 stn·오늘)의 결과만. 응답
   // stationId 가 stn 과 맞아야 전환 중 이전 데이터가 새지 않는다.
@@ -799,7 +837,7 @@ export const SubwayPage = () => {
         onBack={handleCloseTimetable}
         congestion={viewCongestion}
       />
-    ) : inPathView && stn ? (
+    ) : inPathView ? (
       <SubwayPathPanel
         fromName={panelStationName}
         fromId={stn}
@@ -808,8 +846,10 @@ export const SubwayPage = () => {
         path={pathData}
         isLoading={path.isLoading}
         isError={path.isError}
+        onSelectOrigin={handleSelectOrigin}
         onSelectDest={handleSelectDest}
         onClearDest={handleClearDest}
+        onSwap={handleSwapPath}
         onBack={handleClosePath}
       />
     ) : (
@@ -823,7 +863,7 @@ export const SubwayPage = () => {
       isDesktop ? DESKTOP_SUBBAR : (
         <div>
           <TransitTabs active="subway" near={effectiveNear} />
-          {!(stn !== null) && (
+          {stn === null && to === null && (
             <SubwayStationSearchBar
               q={qInput}
               nearMode={nearMode}
@@ -838,7 +878,7 @@ export const SubwayPage = () => {
           )}
         </div>
       ),
-    [isDesktop, effectiveNear, stn, qInput, nearMode, activeTotal, activeFetchedAt, truncated, handleChangeQ, handleSubmitQ, handleNearby, handleClearNear],
+    [isDesktop, effectiveNear, stn, to, qInput, nearMode, activeTotal, activeFetchedAt, truncated, handleChangeQ, handleSubmitQ, handleNearby, handleClearNear],
   );
   useLayoutEffect(() => {
     setSubBar(subBarContent);
@@ -935,9 +975,10 @@ export const SubwayPage = () => {
                 />
               </div>
             </BottomSheet>
-            {stn !== null && (
+            {(stn !== null || to !== null) && (
               <BottomSheet
-                key={stn}
+                // 도착역만 정한 길찾기(stn 없음)도 상세 시트 — 출발역을 고르면 그 역 키로 새로 뜬다.
+                key={stn ?? 'path-to'}
                 snap={detailSnap}
                 onSnapChange={setDetailSnap}
                 topOffset={headerHeight}

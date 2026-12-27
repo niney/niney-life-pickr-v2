@@ -25,6 +25,8 @@ import {
   type LifeStoreInfraItem,
 } from '@repo/utils';
 import { Button } from '~/components/ui/button';
+import { PlaceLinks } from '~/components/PlaceLinks';
+import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 import { cn } from '~/lib/utils';
 import { formatHousingLoadedPeriod, isHousingRental } from './housingMarkers';
 
@@ -35,6 +37,8 @@ import { formatHousingLoadedPeriod, isHousingRental } from './housingMarkers';
 // offset 페이징). 패널의 주변 목록 자리를 대신 차지하고 '← 목록' 으로 돌아간다.
 // 거래가 없을 때 '적재된 기간(2024.09~2026.08)에 … 없습니다' — 기간은 적재 상태(useHousingStatus, 페이지와 같은 캐시)의
 // 매매/전월세 계약년월 범위(2026-12-27).
+// 머리 둘째 줄 '주변 버스'·'주변 지하철'(2026-12-27) — 출퇴근 길을 단지 좌표로 그 화면들에서(같은 탭, 집값은 주소의 ll·z·sel 로
+// 보던 자리와 이 상세가 되살아난다). 좌표가 없는 단지(지오코딩 실패)는 줄을 뺀다.
 
 interface Props {
   item: HousingComplexDetailType;
@@ -112,15 +116,18 @@ export const HousingDetailCard = ({ item, axis, distM, onBack, onFlyTo }: Props)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="housing-detail">
-      <div className="flex items-center gap-1 border-b px-2 py-1.5">
-        <Button variant="ghost" size="sm" onClick={onBack} className="h-7 gap-1 px-2 text-xs">
-          <ArrowLeft className="size-3.5" /> 목록
-        </Button>
-        {hasCoords && (
-          <Button variant="ghost" size="sm" onClick={() => onFlyTo(item.lat!, item.lng!)} className="ml-auto h-7 gap-1 px-2 text-xs">
-            <Crosshair className="size-3.5" /> 지도 중심으로
+      <div className="border-b px-2 py-1.5">
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={onBack} className="h-7 gap-1 px-2 text-xs">
+            <ArrowLeft className="size-3.5" /> 목록
           </Button>
-        )}
+          {hasCoords && (
+            <Button variant="ghost" size="sm" onClick={() => onFlyTo(item.lat!, item.lng!)} className="ml-auto h-7 gap-1 px-2 text-xs">
+              <Crosshair className="size-3.5" /> 지도 중심으로
+            </Button>
+          )}
+        </div>
+        <PlaceLinks links={coordPlaceLinks(item, ['bus', 'subway'])} label="출퇴근 길" className="mt-1 px-1 pb-0.5" />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         <div className="min-w-0">
