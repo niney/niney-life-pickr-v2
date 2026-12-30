@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RestAreaListResultType, RestAreaSummaryType } from '@repo/api-contract';
-import { buildRestAreaMarkers, formatRestRoute, parseRestMarkerId, parseRestRoute, restAreaRows } from './restAreaView';
+import { buildRestAreaMarkers, cheapestFuelIds, formatRestRoute, parseRestMarkerId, parseRestRoute, restAreaRows } from './restAreaView';
 
 const area = (id: string, name: string, over: Partial<RestAreaSummaryType> = {}): RestAreaSummaryType => ({
   id,
@@ -16,8 +16,11 @@ const area = (id: string, name: string, over: Partial<RestAreaSummaryType> = {})
   menuCount: 0,
   fuels: [],
   ev: null,
+  notices: [],
+  crowd: null,
   ...over,
 });
+const notice = (kind: 'closed' | 'fuel', fuelOpen = false) => ({ kind, fuelOpen, text: '공지', registeredAt: '2026-12-01', from: null, until: null });
 const data: RestAreaListResultType = {
   items: [
     area('3', '추풍령', { seq: 2, lat: 36.2, lng: 128 }),
@@ -31,6 +34,7 @@ const data: RestAreaListResultType = {
   baseDate: '2026-09-17',
   loadedAt: '2026-12-30T00:00:00.000Z',
   fuelAt: null,
+  noticeAt: null,
 };
 const names = (sel: Parameters<typeof restAreaRows>[1]) => restAreaRows(data, sel, { lat: 37.3, lng: 127.1 }).map((r) => r.area.name);
 
@@ -57,5 +61,26 @@ describe('휴게소 화면 계산', () => {
     expect(buildRestAreaMarkers(data, { code: '0010', dir: 'fwd' }).map((m) => m.label)).toEqual(['추풍령', '기흥', '옥천만남']);
     expect(buildRestAreaMarkers(data, null)[1]).toMatchObject({ id: 'rest:1', label: '기흥 · 부산 방향' });
     expect(buildRestAreaMarkers(undefined, null)).toEqual([]);
+  });
+  it('운영을 멈춘 곳은 지우지 않고 다른 그림과 글자로 알린다', () => {
+    const open = area('7', '군위');
+    const closed = area('8', '대천', { notices: [notice('closed')] });
+    const soon = area('9', '여주', { notices: [{ ...notice('closed'), from: '2099-01-01' }] });
+    const m = buildRestAreaMarkers({ ...data, items: [open, closed, soon] }, null);
+    expect(m.map((x) => x.label)).toEqual(['군위 · 부산 방향', '대천 · 부산 방향 (이용 불가)', '여주 · 부산 방향']);
+    expect(m[1]!.icon!.src).not.toBe(m[0]!.icon!.src);
+    expect(m[2]!.icon!.src).toBe(m[0]!.icon!.src);
+  });
+  it('휘발유 최저 — 50원 넘게 벌어질 때만, 지금 넣을 수 없는 곳은 뺀다', () => {
+    const at = (id: string, gasoline: number | null, over: Partial<RestAreaSummaryType> = {}) => ({
+      area: area(id, id, { fuels: [{ toward: null, gasoline, diesel: null, lpg: null }], ...over }),
+      distM: null,
+    });
+    expect([...cheapestFuelIds([at('a', 1700), at('b', 1749), at('c', 1720)])]).toEqual([]);
+    expect([...cheapestFuelIds([at('a', 1700), at('b', 1750), at('c', 1700), at('d', null)])]).toEqual(['a', 'c']);
+    expect([...cheapestFuelIds([at('a', 1600, { notices: [notice('fuel')] }), at('b', 1700), at('c', 1800)])]).toEqual(['b']);
+    expect([...cheapestFuelIds([at('a', 1600, { notices: [notice('closed')] }), at('b', 1700), at('c', 1800)])]).toEqual(['b']);
+    expect([...cheapestFuelIds([at('a', 1600, { notices: [notice('closed', true)] }), at('b', 1700)])]).toEqual(['a']);
+    expect([...cheapestFuelIds([at('a', 1600)])]).toEqual([]);
   });
 });

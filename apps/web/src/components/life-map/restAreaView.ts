@@ -1,5 +1,5 @@
-import type { RestAreaDirType, RestAreaListResultType, RestAreaSummaryType } from '@repo/api-contract';
-import { approxDistanceM, buildRestAreaMarkerDataUrl, isRestAreaDir, restAreaTowardLabel, type LatLng } from '@repo/utils';
+import type { RestAreaDirType, RestAreaListResultType, RestAreaNoticeType, RestAreaSummaryType } from '@repo/api-contract';
+import { approxDistanceM, buildRestAreaMarkerDataUrl, formatRestAreaDate, isRestAreaDir, restAreaClosedNotice, restAreaFuelOpen, restAreaTowardLabel, type LatLng } from '@repo/utils';
 import type { MapMarker } from '~/components/restaurant/MapCanvas';
 
 // 휴게소 레이어의 화면 계산(순수 함수) — 주소의 노선 고르기, 목록에 올릴 순서, 지도 마커.
@@ -41,7 +41,33 @@ export const restAreaCoords = (data: RestAreaListResultType, routeCode: string):
 
 export const restAreaTitle = (a: Pick<RestAreaSummaryType, 'name'>): string => `${a.name}휴게소`;
 
+// 그 방향에서 휘발유가 가장 싼 곳 — 노선을 골랐을 때만. 차이가 50원보다 작으면(28개 방향 중 16개, 40L 에 2천 원 미만) 알리지 않는다.
+// 지금 기름을 넣을 수 없는 곳은 뺀다. 값이 같으면 모두.
+export const REST_CHEAPEST_MIN_GAP = 50;
+export const cheapestFuelIds = (rows: readonly RestAreaRowItem[]): ReadonlySet<string> => {
+  const prices = rows.flatMap(({ area }) => {
+    if (!restAreaFuelOpen(area.notices)) return [];
+    const values = area.fuels.flatMap((f) => (f.gasoline !== null ? [f.gasoline] : []));
+    return values.length > 0 ? [{ id: area.id, price: Math.min(...values) }] : [];
+  });
+  if (prices.length < 2) return new Set();
+  const min = Math.min(...prices.map((p) => p.price));
+  if (Math.max(...prices.map((p) => p.price)) - min < REST_CHEAPEST_MIN_GAP) return new Set();
+  return new Set(prices.filter((p) => p.price === min).map((p) => p.id));
+};
+
+// 한국 날짜 'YYYY-MM-DD' — 공지의 '올해' 판단.
+export const kstToday = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
+
+// 공지 기간 — "2027년 1월 31일까지" · "1월 10일부터". 날짜가 없으면 null.
+export const noticeWhen = (n: Pick<RestAreaNoticeType, 'from' | 'until'>): string | null => {
+  const today = kstToday();
+  const parts = [n.from && `${formatRestAreaDate(n.from, today)}부터`, n.until && `${formatRestAreaDate(n.until, today)}까지`].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : null;
+};
+
 const ICON = { src: buildRestAreaMarkerDataUrl(false), selectedSrc: buildRestAreaMarkerDataUrl(true) };
+const CLOSED_ICON = { src: buildRestAreaMarkerDataUrl(false, true), selectedSrc: buildRestAreaMarkerDataUrl(true, true) };
 const MARKER_PREFIX = 'rest:';
 export const restMarkerId = (id: string): string => `${MARKER_PREFIX}${id}`;
 export const parseRestMarkerId = (markerId: string | null): string | null =>
@@ -53,14 +79,15 @@ export const buildRestAreaMarkers = (data: RestAreaListResultType | undefined, s
     if (a.lat === null || a.lng === null) return [];
     if (sel && (a.routeCode !== sel.code || (sel.dir !== null && !a.dirs.includes(sel.dir)))) return [];
     const toward = restAreaTowardLabel(a.toward);
+    const closed = restAreaClosedNotice(a.notices) !== null;
     return [
       {
         id: restMarkerId(a.id),
         lat: a.lat,
         lng: a.lng,
         // 고른 방향이 있으면 다 같은 쪽이라 이름만.
-        label: toward && !sel?.dir ? `${a.name} · ${toward}` : a.name,
-        icon: ICON,
+        label: `${toward && !sel?.dir ? `${a.name} · ${toward}` : a.name}${closed ? ' (이용 불가)' : ''}`,
+        icon: closed ? CLOSED_ICON : ICON,
         labelZoom: sel ? 8 : 11,
         compactScale: 0.6,
         zIndex: 10,

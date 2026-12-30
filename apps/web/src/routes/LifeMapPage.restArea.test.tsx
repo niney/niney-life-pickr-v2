@@ -46,6 +46,8 @@ const area = (id: string, name: string, over: Partial<RestAreaSummaryType> = {})
   menuCount: 1,
   fuels: [],
   ev: null,
+  notices: [],
+  crowd: null,
   ...over,
 });
 const giheung = area('000005', '기흥', {
@@ -70,6 +72,7 @@ const list: RestAreaListResultType = {
   baseDate: '2026-09-17',
   loadedAt: '2026-12-29T19:20:00.000Z',
   fuelAt: '2026-12-30T08:50:00.000Z',
+  noticeAt: '2026-12-30T09:05:00.000Z',
 };
 const menu = (name: string, price: number | null, recommended = false) => ({ name, price, desc: null, recommended, best: false, premium: false, season: null });
 const detail: RestAreaDetailType = {
@@ -78,6 +81,8 @@ const detail: RestAreaDetailType = {
   addr: '경기 용인시 기흥구 공세로 173',
   phone: '031-286-5001',
   parking: { total: 500, small: 400, large: 90, disabled: 10 },
+  traffic: { daily: 10214, perLot: 20.4, surveyed: '2024-10' },
+  crowd: 'normal',
   menus: [menu('수제등심돈가스', 12000, true), ...Array.from({ length: 7 }, (_, i) => menu(`메뉴${i}`, 7000 + i))],
   menuUpdatedAt: '2026-06-19',
   menuStale: false,
@@ -89,6 +94,7 @@ const detail: RestAreaDetailType = {
   evStations: [{ id: 'E1', name: '기흥휴게소 (부산)', operator: '환경부', chargers: 10, fast: 8, available: 4 }],
   baseDate: '2026-09-17',
   fuelAt: list.fuelAt,
+  noticeAt: list.noticeAt,
 };
 const stale: RestAreaDetailType = { ...detail, ...list.items[3]!, routeName: '서울양양선', menus: [menu('국밥', null)], menuStale: true, menuUpdatedAt: '2016-07-19' };
 
@@ -188,7 +194,9 @@ describe('LifeMapPage — 휴게소', () => {
     expect(within(card).getByText('메뉴6')).toBeInTheDocument();
     expect(card).toHaveTextContent('10기 중 4기 비어 있음 · 급속 8기');
     expect(card).toHaveTextContent('수면실 (2016년 등록)');
-    expect(card).toHaveTextContent('500면');
+    expect(card).toHaveTextContent('500면소형 400 · 대형 90 · 장애인 10');
+    expect(card).toHaveTextContent('하루 차량 10,214대(주차 한 면에 20.4대) · 2024년 10월 평일 하루 조사, 실시간 아님');
+    expect(within(card).queryByTestId('rest-area-notices')).not.toBeInTheDocument();
     expect(within(card).getByRole('link', { name: /031-286-5001/ })).toHaveAttribute('href', 'tel:0312865001');
     expect(screen.getByTestId('search')).toHaveTextContent('sel=rest:000005');
     expect(probe.flyTo.at(-1)!.slice(0, 2)).toEqual([37.2351, 127.1046]);
@@ -248,6 +256,27 @@ describe('LifeMapPage — 휴게소', () => {
     expect(screen.queryByTestId('rest-area-detail')).not.toBeInTheDocument();
     expect(restMarkerIds()).toEqual([]);
     expect(screen.getByTestId('life-nearby-list')).toBeInTheDocument();
+  });
+
+  it('운영을 멈춘 휴게소 — 목록에 남기되 까닭을 적고 메뉴를 접는다, 상세에는 원문', async () => {
+    const closed = { kind: 'closed' as const, fuelOpen: true, text: '(부산방향) 기흥휴게소 공사 중 이용불가, 주유소 이용가능(~99.01.31)', registeredAt: '2026-11-25', from: null, until: '2099-01-31' };
+    server.use(
+      http.get('/api/v1/rest-areas', () => HttpResponse.json({ ...list, items: list.items.map((a) => (a.id === '000005' ? { ...a, notices: [closed] } : a)) })),
+      http.get('/api/v1/rest-areas/:id', () => HttpResponse.json({ ...detail, notices: [closed] })),
+    );
+    renderPage('/life-map?rr=0010.fwd');
+    await waitFor(() => expect(rowNames()).toHaveLength(2));
+    const row = rowNames()[0]!;
+    expect(row).toContain('이용 불가');
+    expect(row).toContain('2099년 1월 31일까지');
+    expect(row).toContain('주유소는 이용 가능 · 휘발유 1,770원');
+    expect(row).not.toContain('수제등심돈가스');
+    expect(row).not.toContain('충전기');
+    fireEvent.click(within(screen.getByTestId('rest-area-list')).getAllByRole('button')[0]!);
+    const box = await screen.findByTestId('rest-area-notices');
+    expect(box).toHaveTextContent('이용 불가· 2099년 1월 31일까지· 주유소는 이용 가능');
+    expect(box).toHaveTextContent('도로공사 안내(');
+    expect(box).toHaveTextContent('기흥휴게소 공사 중 이용불가');
   });
 
   it('못 받으면 다시 시도할 수 있다', async () => {

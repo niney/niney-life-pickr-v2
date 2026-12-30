@@ -1,13 +1,26 @@
 import { Loader2, PlugZap } from 'lucide-react';
 import type { LoadControl } from '@repo/shared';
 import type { RestAreaDirType, RestAreaListResultType, RestAreaSummaryType } from '@repo/api-contract';
-import { REST_AREA_COLOR, REST_AREA_KIND_LABEL, formatDistanceM, restAreaFuelSummary, restAreaTowardLabel, type LatLng } from '@repo/utils';
+import {
+  REST_AREA_CLOSED_COLOR,
+  REST_AREA_COLOR,
+  REST_AREA_CROWD_LABEL,
+  REST_AREA_KIND_LABEL,
+  formatDistanceM,
+  restAreaClosedNotice,
+  restAreaFuelOpen,
+  restAreaFuelSummary,
+  restAreaTowardLabel,
+  type LatLng,
+} from '@repo/utils';
 import { LoadFailed, RefreshFailedNotice } from '~/components/map/LoadFeedback';
 import { cn } from '~/lib/utils';
-import { formatRestAreaTime, restAreaRows, type RestRouteSel } from './restAreaView';
+import { RestAreaNoticeBadge } from './RestAreaNotice';
+import { cheapestFuelIds, formatRestAreaTime, noticeWhen, restAreaRows, type RestRouteSel } from './restAreaView';
 
 // 휴게소 목록 — 노선·방향을 고르면 가는 순서대로, 고르지 않으면 지도 중심에서 가까운 순. 고속도로에서는 '가까운 곳'이 반대
-// 방향일 수 있어 방향을 늘 이름 옆에 적는다. 한 줄에 추천 메뉴 · 유가 · 충전기를 보여 준다.
+// 방향일 수 있어 방향을 늘 이름 옆에 적는다. 한 줄에 추천 메뉴 · 유가 · 충전기를 보여 준다. 운영을 멈춘 곳은 목록에서 빼지 않고
+// '이용 불가' 와 까닭을 적는다(왜 안 보이는지 헷갈리지 않게, 주유소만 여는 곳도 있다) — 대신 메뉴·충전기는 접는다.
 
 interface Props {
   tabs: React.ReactNode;
@@ -25,6 +38,7 @@ export const RestAreaList = ({ tabs, load, route, onRoute, center, selectedId, o
   const data = state.kind === 'ready' ? state.data : undefined;
   const picked = route ? data?.routes.find((r) => r.code === route.code) : undefined;
   const rows = data ? restAreaRows(data, route, center) : [];
+  const cheapest = route ? cheapestFuelIds(rows) : new Set<string>();
   const fuelAt = formatRestAreaTime(data?.fuelAt ?? null);
   const pickRoute = (code: string) => {
     const next = data?.routes.find((r) => r.code === code);
@@ -100,8 +114,12 @@ export const RestAreaList = ({ tabs, load, route, onRoute, center, selectedId, o
                       selectedId === area.id && 'bg-accent',
                     )}
                   >
-                    <span aria-hidden className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: REST_AREA_COLOR }} />
-                    <AreaText area={area} routeName={route ? null : (data?.routes.find((r) => r.code === area.routeCode)?.name ?? null)} />
+                    <span
+                      aria-hidden
+                      className="mt-1.5 size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: restAreaClosedNotice(area.notices) ? REST_AREA_CLOSED_COLOR : REST_AREA_COLOR }}
+                    />
+                    <AreaText area={area} cheapest={cheapest.has(area.id)} routeName={route ? null : (data?.routes.find((r) => r.code === area.routeCode)?.name ?? null)} />
                     {distM !== null && <span className="ml-auto shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{formatDistanceM(distM)}</span>}
                   </button>
                 </li>
@@ -114,9 +132,12 @@ export const RestAreaList = ({ tabs, load, route, onRoute, center, selectedId, o
   );
 };
 
-const AreaText = ({ area, routeName }: { area: RestAreaSummaryType; routeName: string | null }) => {
+const AreaText = ({ area, routeName, cheapest }: { area: RestAreaSummaryType; routeName: string | null; cheapest: boolean }) => {
   const toward = restAreaTowardLabel(area.toward);
-  const fuel = restAreaFuelSummary(area.fuels);
+  const closed = restAreaClosedNotice(area.notices);
+  const fuel = restAreaFuelOpen(area.notices) ? restAreaFuelSummary(area.fuels) : null;
+  const ev = closed ? null : area.ev;
+  const notice = area.notices[0];
   return (
     <span className="min-w-0 flex-1">
       <span className="flex flex-wrap items-baseline gap-x-1.5">
@@ -124,8 +145,13 @@ const AreaText = ({ area, routeName }: { area: RestAreaSummaryType; routeName: s
         {toward && <span className="text-xs text-foreground/80">{toward}</span>}
         {routeName && <span className="text-xs text-muted-foreground">{routeName}</span>}
         {area.kind !== 'general' && <span className="rounded border px-1 text-[10px] text-muted-foreground">{REST_AREA_KIND_LABEL[area.kind]}</span>}
+        {!closed && (area.crowd === 'busy' || area.crowd === 'quiet') && (
+          <span className="text-[11px] text-muted-foreground">{REST_AREA_CROWD_LABEL[area.crowd]}</span>
+        )}
+        {notice && <RestAreaNoticeBadge notice={notice} />}
       </span>
-      {area.headlineMenus.length > 0 && (
+      {closed && <span className="block text-xs text-muted-foreground">{noticeWhen(closed) ?? closed.text}</span>}
+      {!closed && area.headlineMenus.length > 0 && (
         <span className="block truncate text-xs">
           {area.headlineMenus.map((m, i) => (
             <span key={m.name}>
@@ -135,12 +161,13 @@ const AreaText = ({ area, routeName }: { area: RestAreaSummaryType; routeName: s
           ))}
         </span>
       )}
-      {(fuel || area.ev) && (
+      {(fuel || ev) && (
         <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs tabular-nums text-muted-foreground">
-          {fuel && <span>{fuel}</span>}
-          {area.ev && (
+          {fuel && <span>{closed ? `주유소는 이용 가능 · ${fuel}` : fuel}</span>}
+          {cheapest && <span className="font-medium text-foreground">이 방향 휘발유 최저</span>}
+          {ev && (
             <span className="inline-flex items-center gap-0.5">
-              <PlugZap aria-hidden className="size-3" /> 충전기 {area.ev.chargers}기 중 {area.ev.available}기 비어 있음
+              <PlugZap aria-hidden className="size-3" /> 충전기 {ev.chargers}기 중 {ev.available}기 비어 있음
             </span>
           )}
         </span>

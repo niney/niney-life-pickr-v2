@@ -150,7 +150,7 @@ export const LifeMapFooter = ({ status, crime = null, tour = null, rest = null, 
           >
             고속도로 공공데이터 포털 <ExternalLink className="size-3" />
           </a>{' '}
-          메뉴·시설·유가 · 충전기 한국환경공단 · 일부 위치는 직접 확인해 보완
+          메뉴·시설·유가·공지 · 충전기 한국환경공단 · 일부 위치는 직접 확인해 보완
         </div>
       )}
       {tour && (

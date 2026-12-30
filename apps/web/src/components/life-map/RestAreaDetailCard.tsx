@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { ArrowLeft, Crosshair } from 'lucide-react';
 import type { RestAreaDetailType, RestAreaMenuType } from '@repo/api-contract';
 import {
+  REST_AREA_CLOSED_COLOR,
   REST_AREA_COLOR,
+  REST_AREA_CROWD_LABEL,
   REST_AREA_KIND_LABEL,
   formatDistanceM,
+  restAreaClosedNotice,
   restAreaFacilityLabel,
+  restAreaFuelOpen,
   restAreaTowardLabel,
   restAreaYearOf,
 } from '@repo/utils';
@@ -14,9 +18,10 @@ import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 import { PhoneLink, Row } from './LifeDetailCard';
+import { RestAreaNoticeList } from './RestAreaNotice';
 import { formatRestAreaTime, restAreaTitle } from './restAreaView';
 
-// 휴게소 상세 — 메뉴(추천·인기 먼저, 나머지는 펼쳐 보기) → 유가 → 충전 → 편의시설 → 브랜드 → 주차·전화·주소.
+// 휴게소 상세 — 공지(운영 중단·공사) → 메뉴(추천·인기 먼저, 나머지는 펼쳐 보기) → 유가 → 충전 → 편의시설 → 브랜드 → 주차·전화·주소.
 // 오래된 값은 감추지 않고 등록 연도를 붙이되, 전부 3년 넘은 메뉴는 이름만 보인다(가격은 서버가 주지 않는다).
 
 const MENU_FOLD = 6;
@@ -38,6 +43,9 @@ const Section = ({ title, note, children }: { title: string; note?: string | nul
   </section>
 );
 
+// '2024-10' → '2024년 10월'
+const surveyLabel = (ym: string): string => `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
+
 const won = (v: number | null): string => (v === null ? '—' : `${v.toLocaleString('ko-KR')}원`);
 
 export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
@@ -45,6 +53,8 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
   const toward = restAreaTowardLabel(item.toward);
   const { total, small, large, disabled } = item.parking;
   const lots = [small && `소형 ${small}`, large && `대형 ${large}`, disabled && `장애인 ${disabled}`].filter(Boolean).join(' · ');
+  const closed = restAreaClosedNotice(item.notices) !== null;
+  const fuelOpen = restAreaFuelOpen(item.notices);
   const evAt = formatRestAreaTime(item.ev?.statusAt ?? null);
   const fuelAt = formatRestAreaTime(item.fuelAt);
   return (
@@ -64,7 +74,7 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         <div className="flex items-start gap-2">
-          <span aria-hidden className="mt-1.5 size-3 shrink-0 rounded-full" style={{ backgroundColor: REST_AREA_COLOR }} />
+          <span aria-hidden className="mt-1.5 size-3 shrink-0 rounded-full" style={{ backgroundColor: closed ? REST_AREA_CLOSED_COLOR : REST_AREA_COLOR }} />
           <div className="min-w-0">
             <h2 className="text-base font-semibold leading-tight">{restAreaTitle(item)}</h2>
             <p className="text-xs text-muted-foreground">
@@ -77,10 +87,12 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
         </div>
         {!at && <p className="mt-2 text-xs text-muted-foreground">위치를 확인하지 못해 지도에는 나오지 않습니다.</p>}
 
+        <RestAreaNoticeList notices={item.notices} />
+
         <Menus key={item.id} item={item} />
 
         {item.fuels.length > 0 && (
-          <Section title="주유소" note={fuelAt ? `${fuelAt} 받음` : null}>
+          <Section title="주유소" note={!fuelOpen ? '지금은 이용할 수 없습니다' : fuelAt ? `${fuelAt} 받음` : null}>
             <table className="w-full text-sm tabular-nums">
               <thead className="text-xs text-muted-foreground">
                 <tr>
@@ -148,10 +160,17 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
         )}
 
         <dl className="mt-4 divide-y border-t">
-          {(total !== null || lots) && (
+          {total !== null && (
             <Row label="주차">
-              {total !== null ? `${total.toLocaleString('ko-KR')}면` : lots}
-              {total !== null && lots && <span className="block text-xs text-muted-foreground">{lots}(도로공사 등록값)</span>}
+              {total.toLocaleString('ko-KR')}면{lots && <span className="block text-xs text-muted-foreground">{lots}</span>}
+            </Row>
+          )}
+          {item.traffic && item.crowd && (
+            <Row label="붐빔">
+              {REST_AREA_CROWD_LABEL[item.crowd]}
+              <span className="block text-xs text-muted-foreground">
+                하루 차량 {item.traffic.daily.toLocaleString('ko-KR')}대(주차 한 면에 {item.traffic.perLot}대) · {surveyLabel(item.traffic.surveyed)} 평일 하루 조사, 실시간 아님
+              </span>
             </Row>
           )}
           {item.phone && (
