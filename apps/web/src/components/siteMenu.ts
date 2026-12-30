@@ -2,6 +2,7 @@ import {
   Building2,
   Bus,
   CloudSun,
+  Coffee,
   Compass,
   Footprints,
   Home,
@@ -66,6 +67,8 @@ export const MORE_MENU: SiteMenuGroup[] = [
     title: '여행·야외',
     items: [
       { to: '/travel/jeju', label: '여행', icon: Footprints, match: ['/travel'], adminOnly: true },
+      // 일상지도의 휴게소 목록(노선 안 고름, restAreaView REST_ROUTE_ALL) — 레이어가 기본 꺼짐이라 여기 없으면 있는 줄 모른다.
+      { to: '/life-map?rr=all', label: '휴게소', icon: Coffee },
       { to: '/hiking', label: '등산', icon: Mountain },
       { to: '/sea', label: '바다', icon: Waves },
     ],

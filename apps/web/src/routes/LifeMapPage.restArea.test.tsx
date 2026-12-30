@@ -2,7 +2,7 @@ import { forwardRef, useImperativeHandle } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type { RestAreaDetailType, RestAreaListResultType, RestAreaShelterType, RestAreaSummaryType } from '@repo/api-contract';
@@ -130,6 +130,7 @@ const renderPage = (url = '/life-map') =>
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
       <MemoryRouter initialEntries={[url]}>
         <Probe />
+        <Link to="/life-map?rr=all">메뉴 휴게소</Link>
         <Routes>
           <Route element={<Outlet context={{ setSubBar: () => {}, headerHeight: 56 }} />}>
             <Route path="/life-map" element={<LifeMapPage />} />
@@ -192,6 +193,7 @@ describe('LifeMapPage — 휴게소', () => {
     const card = await screen.findByTestId('rest-area-detail');
     expect(within(card).getByRole('heading', { name: '기흥휴게소' })).toBeInTheDocument();
     expect(card).toHaveTextContent('경부선 · 부산 방향');
+    expect(within(card).getByText('주차 500면 · 보통')).toBeInTheDocument();
     expect(within(card).queryByText('메뉴6')).not.toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: '메뉴 8개 모두 보기' }));
     expect(within(card).getByText('메뉴6')).toBeInTheDocument();
@@ -284,6 +286,7 @@ describe('LifeMapPage — 휴게소', () => {
     expect(row).not.toContain('충전기');
     fireEvent.click(within(screen.getByTestId('rest-area-list')).getAllByRole('button')[0]!);
     const box = await screen.findByTestId('rest-area-notices');
+    expect(screen.queryByText('주차 500면 · 보통')).not.toBeInTheDocument();
     expect(box).toHaveTextContent('이용 불가· 2099년 1월 31일까지· 주유소는 이용 가능');
     expect(box).toHaveTextContent('도로공사 안내(');
     expect(box).toHaveTextContent('기흥휴게소 공사 중 이용불가');
@@ -456,5 +459,85 @@ describe('LifeMapPage — 앞으로 나올 곳만', () => {
     fireEvent.change(screen.getByRole('combobox', { name: '노선' }), { target: { value: '0010' } });
     expect(screen.getByRole('button', { name: '앞으로 나올 곳만' })).toHaveAttribute('aria-pressed', 'false');
     expect(rowNames()).toHaveLength(3);
+  });
+});
+
+const syncAt = (centerLat: number, centerLng: number) =>
+  act(() => (probe.sync as Sync)({ centerLat, centerLng, zoom: 15, bbox: { minLng: centerLng - 0.1, minLat: centerLat - 0.1, maxLng: centerLng + 0.1, maxLat: centerLat + 0.1 } }));
+
+describe('LifeMapPage — 메뉴 휴게소(?rr=all)', () => {
+  it('휴게소 목록이 바로 열리고 가까운 휴게소가 보이게 지도를 맞춘다', async () => {
+    renderPage('/life-map?rr=all');
+    await waitFor(() => expect(rowNames()).toHaveLength(4));
+    expect(screen.getByRole('tab', { name: '휴게소' })).toHaveAttribute('aria-selected', 'true');
+    // 설정은 켜지 않는다 — 다음에 일상지도로 들어오면 원래대로.
+    expect(useLifeMapPrefsStore.getState().restAreas).toBe(false);
+    syncAt(37.5665, 126.978);
+    await waitFor(() => expect(probe.fit).toHaveLength(1));
+    expect((probe.fit[0]![0] as unknown[])[0]).toEqual({ lat: 37.5665, lng: 126.978 });
+    expect(probe.fit[0]![0]).toHaveLength(5);
+  });
+
+  it('저장한 내 위치가 있으면 그 둘레로 맞춘다', async () => {
+    useAirLocationStore.setState({ location: { lat: 36.35, lng: 127.38, label: '대전', source: 'place' } as never });
+    renderPage('/life-map?rr=all');
+    await waitFor(() => expect(rowNames()).toHaveLength(4));
+    syncAt(36.35, 127.38);
+    await waitFor(() => expect(probe.fit).toHaveLength(1));
+    expect((probe.fit[0]![0] as unknown[])[0]).toEqual({ lat: 36.35, lng: 127.38 });
+  });
+
+  it('주소에 지도 자리가 있으면(새로고침) 보던 자리를 그대로 둔다', async () => {
+    renderPage('/life-map?rr=all&ll=36.5,127.5&z=9');
+    await waitFor(() => expect(rowNames()).toHaveLength(4));
+    syncAt(36.5, 127.5);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(probe.fit).toEqual([]);
+  });
+
+  it('일상지도를 보던 중에 눌러도 열리고, 다른 탭에 갔다가 다시 눌러도 열린다', async () => {
+    renderPage();
+    await screen.findByTestId('map-canvas');
+    syncAt(37.5665, 126.978);
+    expect(screen.queryByRole('tab', { name: '휴게소' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '메뉴 휴게소' }));
+    await waitFor(() => expect(rowNames()).toHaveLength(4));
+    await waitFor(() => expect(probe.fit).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('tab', { name: '공중화장실' }));
+    expect(screen.getByTestId('life-nearby-list')).toBeInTheDocument();
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    expect(screen.getByRole('tab', { name: '휴게소' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '메뉴 휴게소' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: '휴게소' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(probe.fit).toHaveLength(2));
+  });
+
+  it('레이어 단추로 끄면 주소에서도 빠진다', async () => {
+    renderPage('/life-map?rr=all');
+    await waitFor(() => expect(rowNames()).toHaveLength(4));
+    fireEvent.click(screen.getByTestId('life-layer-rest'));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+    expect(screen.queryByRole('tab', { name: '휴게소' })).not.toBeInTheDocument();
+  });
+});
+
+describe('LifeMapPage — 길찾기', () => {
+  it('휴게소 상세에 네이버 자동차 길찾기, 이용할 수 없는 쉼터에는 없다', async () => {
+    renderPage('/life-map?sel=rest:000005');
+    const link = within(await screen.findByTestId('rest-area-detail')).getByRole('link', { name: '네이버 길찾기' });
+    expect(link).toHaveAttribute('href', `https://map.naver.com/p/directions/-/127.1046,37.2351,${encodeURIComponent('기흥휴게소')}/-/car`);
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it.each([
+    ['closed', false],
+    ['part', true],
+  ] as const)('쉼터 공지가 %s 이면 길찾기 %s', async (kind, shown) => {
+    serveList(withShelters({ notices: [{ kind, fuelOpen: false, text: '공지', registeredAt: '2026-12-01', from: null, until: null }] }));
+    renderPage('/life-map?sel=rest:s0a1b2c3d');
+    const card = await screen.findByTestId('rest-shelter-detail');
+    expect(within(card).queryAllByRole('link', { name: '네이버 길찾기' })).toHaveLength(shown ? 1 : 0);
+    expect(within(card).getByTestId('place-link-weather')).toBeInTheDocument();
   });
 });

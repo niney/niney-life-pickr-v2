@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { REST_ROUTE_ALL } from './life-map/restAreaView';
 import {
   isMenuItemActive,
   isMoreMenuActive,
@@ -23,20 +24,20 @@ describe('메뉴 구성', () => {
     expect(MAIN_MENU.map((i) => i.label)).toEqual(['홈', '맛집', '식단', '대중교통', '일상지도', '날씨']);
   });
 
-  it('더보기 세 묶음 — 생활(주차·대기질·집값) / 여행·야외(여행·등산·바다) / 재미·운세(타로·사주(C)·사주(G))', () => {
+  it('더보기 세 묶음 — 생활(주차·대기질·집값) / 여행·야외(여행·휴게소·등산·바다) / 재미·운세(타로·사주(C)·사주(G))', () => {
     expect(MORE_MENU.map((g) => [g.title, g.items.map((i) => i.label)])).toEqual([
       ['생활', ['주차', '대기질', '집값']],
-      ['여행·야외', ['여행', '등산', '바다']],
+      ['여행·야외', ['여행', '휴게소', '등산', '바다']],
       ['재미·운세', ['타로', '사주(C)', '사주(G)']],
     ]);
   });
 
-  it('예전 15개 메뉴가 메인·더보기에 빠짐없이 한 번씩', () => {
+  it('예전 15개 메뉴와 휴게소가 메인·더보기에 빠짐없이 한 번씩', () => {
     const all = [...MAIN_MENU, ...MORE_MENU.flatMap((g) => g.items)].map((i) => i.to);
     expect(new Set(all).size).toBe(all.length);
     expect([...all].sort()).toEqual(
       [
-        '/', '/restaurants-v2', '/bus', '/parking', '/life-map', '/hiking', '/housing', '/travel/jeju',
+        '/', '/restaurants-v2', '/bus', '/parking', '/life-map', '/life-map?rr=all', '/hiking', '/housing', '/travel/jeju',
         '/weather', '/sea', '/air', '/tarot', '/saju-c', '/saju-g', '/meal',
       ].sort(),
     );
@@ -66,6 +67,12 @@ describe('활성 판정', () => {
     expect(isMenuItemActive(byLabel('대중교통'), '/bus')).toBe(true);
     expect(isMenuItemActive(byLabel('여행'), '/travel/plan')).toBe(true);
     expect(isMenuItemActive(byLabel('식단'), '/meal/stories')).toBe(true);
+  });
+
+  it('휴게소 목록은 일상지도 안이라 일상지도가 활성이다', () => {
+    expect(byLabel('휴게소').to).toBe(`/life-map?rr=${REST_ROUTE_ALL}`);
+    expect(isMenuItemActive(byLabel('일상지도'), '/life-map')).toBe(true);
+    expect(isMoreMenuActive('/life-map')).toBe(false);
   });
 
   it("더보기 — 지금 화면이 그 안 메뉴일 때만", () => {

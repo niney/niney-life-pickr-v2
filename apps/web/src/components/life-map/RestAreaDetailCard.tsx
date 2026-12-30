@@ -13,12 +13,11 @@ import {
   restAreaTowardLabel,
   restAreaYearOf,
 } from '@repo/utils';
-import { PlaceLinks } from '~/components/PlaceLinks';
-import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 import { PhoneLink, Row } from './LifeDetailCard';
 import { RestAreaNoticeList } from './RestAreaNotice';
+import { RestPlaceLinks } from './RestPlaceLinks';
 import { formatRestAreaTime, restAreaTitle } from './restAreaView';
 
 // 휴게소 상세 — 공지(운영 중단·공사) → 메뉴(추천·인기 먼저, 나머지는 펼쳐 보기) → 유가 → 충전 → 편의시설 → 브랜드 → 주차·전화·주소.
@@ -54,6 +53,8 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
   const { total, small, large, disabled } = item.parking;
   const lots = [small && `소형 ${small}`, large && `대형 ${large}`, disabled && `장애인 ${disabled}`].filter(Boolean).join(' · ');
   const closed = restAreaClosedNotice(item.notices) !== null;
+  // 제목 아래 한 줄 — 주차·붐빔의 자세한 값은 맨 아래 칸에 있어 메뉴가 긴 곳에서는 안 보인다.
+  const glance = closed ? '' : [total !== null && `주차 ${total.toLocaleString('ko-KR')}면`, item.crowd && REST_AREA_CROWD_LABEL[item.crowd]].filter(Boolean).join(' · ');
   const fuelOpen = restAreaFuelOpen(item.notices);
   const evAt = formatRestAreaTime(item.ev?.statusAt ?? null);
   const fuelAt = formatRestAreaTime(item.fuelAt);
@@ -70,7 +71,7 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
             </Button>
           )}
         </div>
-        <PlaceLinks links={coordPlaceLinks(item, ['weather'], { name: restAreaTitle(item) })} className="mt-1 px-1 pb-0.5" />
+        <RestPlaceLinks item={item} name={restAreaTitle(item)} directions={!closed || fuelOpen} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         <div className="flex items-start gap-2">
@@ -83,6 +84,7 @@ export const RestAreaDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
               {item.kind !== 'general' ? ` · ${REST_AREA_KIND_LABEL[item.kind]} 휴게소` : ''}
               {distM !== null ? ` · 내 위치에서 ${formatDistanceM(distM)}(직선)` : ''}
             </p>
+            {glance && <p className="mt-0.5 text-sm">{glance}</p>}
           </div>
         </div>
         {!at && <p className="mt-2 text-xs text-muted-foreground">위치를 확인하지 못해 지도에는 나오지 않습니다.</p>}

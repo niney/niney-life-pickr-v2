@@ -37,7 +37,7 @@ import { LifeCrimeCard } from '~/components/life-map/LifeCrimeCard';
 import { LifeDetailCard } from '~/components/life-map/LifeDetailCard';
 import { LifeGoToBox, type LifeGoToTarget } from '~/components/life-map/LifeGoToBox';
 import { LifeLayerBar } from '~/components/life-map/LifeLayerBar';
-import { LifeListTabs, type LifeListTab } from '~/components/life-map/LifeListTabs';
+import { LifeListTabs } from '~/components/life-map/LifeListTabs';
 import { LifeMapFooter } from '~/components/life-map/LifeMapFooter';
 import { LifeMapView } from '~/components/life-map/LifeMapView';
 import { LifeNearbyList } from '~/components/life-map/LifeNearbyList';
@@ -46,10 +46,11 @@ import { RestAreaDetailCard } from '~/components/life-map/RestAreaDetailCard';
 import { RestAreaList } from '~/components/life-map/RestAreaList';
 import { RestShelterCard } from '~/components/life-map/RestShelterCard';
 import { lifeCrimeAreaStyle, tourDensityAreaStyle } from '~/components/life-map/lifeMapAreas';
-import { parseRestMarkerId, restMarkerId } from '~/components/life-map/restAreaView';
+import { parseRestMarkerId, restMarkerId, visibleCenter } from '~/components/life-map/restAreaView';
+import { useLifeListTab } from '~/components/life-map/useLifeListTab';
 import { useRestAreaLayer } from '~/components/life-map/useRestAreaLayer';
 import { BottomSheet } from '~/components/sheet/BottomSheet';
-import { SHEET_PEEK_HEIGHT, sheetHalfInset, useMapSheets } from '~/components/sheet/useMapSheets';
+import { SHEET_HALF_RATIO, SHEET_PEEK_HEIGHT, sheetHalfInset, useMapSheets } from '~/components/sheet/useMapSheets';
 import { buildTourDensityFeatures, tourCellKeyOf, tourCellVisitsOf } from '~/lib/tourDensityGeo';
 import { useDebounced } from '~/lib/useDebounced';
 import { useIsDesktopXl } from '~/lib/useMediaQuery';
@@ -78,7 +79,7 @@ import { useLifeMapPrefsStore } from '~/stores/lifeMapPrefsStore';
 // 카드가 그 칸의 방문·여행자 수와 그 안의 등록 맛집을 보여 준다(지도를 움직여도 선택은 유지 — 면 데이터가 아니라
 // 칸 선택이라 중심 추적 개념이 없다). 켤 때 지도가 제주 밖이면 제주로 이동한다(표본이 제주·도서 지역뿐).
 //
-// 고속도로 휴게소·졸음쉼터 — 전국 한 벌을 노선·방향으로 보는 별도 레이어(useRestAreaLayer). 주소: ?rr=노선.방향, ?sel=rest:코드.
+// 고속도로 휴게소·졸음쉼터 — 전국 한 벌을 노선·방향으로 보는 별도 레이어(useRestAreaLayer). 주소: ?rr=노선.방향(메뉴 '휴게소' 는 ?rr=all), ?sel=rest:코드.
 
 const SEOUL = { lat: 37.5665, lng: 126.978 };
 const DEFAULT_ZOOM = 15;
@@ -221,12 +222,14 @@ export const LifeMapPage = () => {
     mapRef,
     userMovedRef,
     mapReady: viewport !== null,
+    viewportRef,
+    home: savedForMap,
     openedAtUrlView: initial.source === 'url',
     flyInset,
   });
 
   // 목록 탭 — 아래 '주변 목록' 의 네 탭 + 휴게소.
-  const [listTab, setListTab] = useState<LifeListTab>(openedAtRest ? 'rest' : 'toilet');
+  const { tab: listTab, setTab: setListTab, pickTab } = useLifeListTab(openedAtRest, rest.menuOpen, rest.leaveMenu);
   const restTab = rest.on && (listTab === 'rest' || !(layers.toilet || layers.cctv || layers.hospital || layers.store));
   const bbox = debouncedViewport ? formatBbox(debouncedViewport.bbox) : null;
   const zoom = debouncedViewport?.zoom ?? null;
@@ -345,7 +348,7 @@ export const LifeMapPage = () => {
   const handleToggleRest = useCallback(() => {
     setListTab(restOn ? 'toilet' : 'rest');
     toggleRest();
-  }, [restOn, toggleRest]);
+  }, [restOn, toggleRest, setListTab]);
 
   // URL 로 sel 을 들고 진입했을 때(마커 클릭이 아닌 경우) 상세가 오면 그 위치로 1회 이동.
   const flownSelRef = useRef<string | null>(null);
@@ -361,7 +364,8 @@ export const LifeMapPage = () => {
   }, [shownDetail, selectedMarkerId, mapReady, flyInset]);
 
   // 모바일 시트 스냅 조율 — 상세(sel)가 열리면 목록 시트 peek·숨김, 상세 시트 half.
-  const sheets = useMapSheets(sel !== null || rest.selectedId !== null);
+  // 휴게소 주소·메뉴로 들어왔으면 목록을 반쯤 올려 연다 — 접힌 채로는 휴게소가 한 줄도 안 보인다.
+  const sheets = useMapSheets(sel !== null || rest.selectedId !== null, { initialListSnap: openedAtRest ? 'half' : 'peek', raiseList: rest.menuOpen });
 
   // 지역 이동(옴니박스) — 선택한 곳으로 날아가고 URL 도 맞춘다(programmatic move 는 URL 동기 안 되므로 직접).
   const [goToOpen, setGoToOpen] = useState(false);
@@ -585,7 +589,7 @@ export const LifeMapPage = () => {
     restCount,
     onToggleRest: handleToggleRest,
   };
-  const listTabs = <LifeListTabs tab={restTab ? 'rest' : activeTab} onTab={setListTab} restOn={rest.on} />;
+  const listTabs = <LifeListTabs tab={restTab ? 'rest' : activeTab} onTab={pickTab} restOn={rest.on} />;
   const nearbyList = (filters?: React.ReactNode) => (
     <LifeNearbyList
       tab={activeTab}
@@ -598,8 +602,10 @@ export const LifeMapPage = () => {
       filters={filters}
     />
   );
+  // 휴대폰에서는 목록을 볼 때 시트가 지도 아래 절반을 덮는다.
+  const restCenter = debouncedViewport && !isDesktop ? visibleCenter(debouncedViewport, SHEET_HALF_RATIO) : center;
   const restList = (filters?: React.ReactNode) => (
-    <RestAreaList tabs={listTabs} rest={rest} center={center} filters={filters} />
+    <RestAreaList tabs={listTabs} rest={rest} center={restCenter} filters={filters} />
   );
   const detailContent = rest.selectedId ? (
     rest.shelter ? (

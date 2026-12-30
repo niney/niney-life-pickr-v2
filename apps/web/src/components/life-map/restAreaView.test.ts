@@ -9,6 +9,7 @@ import {
   parseRestRoute,
   restAheadOf,
   restAreaRows,
+  visibleCenter,
   type RestAreaRowItem,
   type RestRouteSel,
 } from './restAreaView';
@@ -85,6 +86,12 @@ describe('휴게소 화면 계산', () => {
   });
   it('노선을 안 골랐으면 가까운 순 — 위치를 모르는 곳은 뺀다', () => {
     expect(names(null)).toEqual(['죽전', '기흥', '행담도', '옥천만남', '추풍령']);
+  });
+  it('시트에 가린 만큼 위쪽 — 보이는 부분의 중심에서 거리를 잰다', () => {
+    const vp = { centerLat: 37, centerLng: 127, bbox: { minLat: 36.5, maxLat: 37.5, minLng: 126.8, maxLng: 127.2 } };
+    expect(visibleCenter(vp, 0)).toEqual({ lat: 37, lng: 127 });
+    // 아래 절반이 가리면 남은 위 절반의 가운데.
+    expect(visibleCenter(vp, 0.5)).toEqual({ lat: 37.25, lng: 127 });
   });
   it('지도에는 고른 노선·방향만 남긴다', () => {
     expect(buildRestAreaMarkers(data, only(null))).toHaveLength(5);

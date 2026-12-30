@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useLoadState, useRestAreaDetail, useRestAreas } from '@repo/shared';
 import { isRestShelterId, type LatLng } from '@repo/utils';
-import type { MapCanvasHandle } from '~/components/restaurant/MapCanvas';
+import type { MapCanvasHandle, MapViewport } from '~/components/restaurant/MapCanvas';
 import { useLifeMapPrefsStore } from '~/stores/lifeMapPrefsStore';
 import {
   REST_AHEAD_MAX_OFF_M,
+  REST_ROUTE_ALL,
   buildRestAreaMarkers,
   formatRestRoute,
   parseRestMarkerId,
@@ -22,7 +23,7 @@ import { useRestAhead } from './useRestAhead';
 
 // 일상지도의 고속도로 휴게소 레이어 — 걸어갈 거리(bbox·반경)가 전제인 점 레이어 4종과 달리 전국 한 벌을 한 번에 받아 전국 화면부터
 // 점으로 찍고, 목록은 노선·방향을 골라 가는 순서대로 본다(기본 꺼짐). 주소가 진실: 고른 노선 ?rr=0010.fwd, 고른 휴게소
-// ?sel=rest:코드(졸음쉼터는 rest:s…) — 레이어를 꺼 둔 사람이 그런 주소로 들어와도 보이게, 주소에 있으면 켠 것으로 친다. 노선을 고르면
+// ?sel=rest:코드(졸음쉼터는 rest:s…) — 레이어를 꺼 둔 사람이 그런 주소로 들어와도 보이게, 주소에 있으면 켠 것으로 친다(메뉴 '휴게소' 는 ?rr=all). 노선을 고르면
 // 그 노선이 다 보이게 지도를 맞추고 ll·z 를 비운다(주소만으로 같은 화면이 다시 열리게). '앞으로 나올 곳만' 은 내 위치에 달린 것이라
 // 주소에 싣지 않는다 — 보낸 사람의 위치로 걸러진 목록이 열리면 안 된다.
 
@@ -31,6 +32,8 @@ const ROUTE_FIT_PADDING = 48;
 const DETAIL_ZOOM = 14;
 // '앞으로 나올 곳만' 을 켜면 내 위치와 앞의 이만큼이 보이게.
 const AHEAD_FIT_STOPS = 4;
+// 메뉴 '휴게소' 로 열면 가까운 휴게소 이만큼이 보이게.
+const NEAR_FIT_AREAS = 4;
 
 interface Options {
   params: URLSearchParams;
@@ -40,12 +43,15 @@ interface Options {
   userMovedRef: RefObject<boolean>;
   // 지도가 첫 화면을 그렸는지.
   mapReady: boolean;
+  // 지금 지도 자리와 저장한 내 위치 — 메뉴로 열 때 어디 가까이를 보일지(저장 위치가 먼저).
+  viewportRef: RefObject<MapViewport | null>;
+  home: LatLng | null;
   // 주소에 지도 자리(ll)가 있어 그대로 열렸는지 — 그러면 노선에 맞추지 않는다.
   openedAtUrlView: boolean;
   flyInset: () => { bottomInset: number } | undefined;
 }
 
-export const useRestAreaLayer = ({ params, setParams, mapRef, userMovedRef, mapReady, openedAtUrlView, flyInset }: Options) => {
+export const useRestAreaLayer = ({ params, setParams, mapRef, userMovedRef, mapReady, viewportRef, home, openedAtUrlView, flyInset }: Options) => {
   const pref = useLifeMapPrefsStore((s) => s.restAreas);
   const setPref = useLifeMapPrefsStore((s) => s.setRestAreas);
   const shelters = useLifeMapPrefsStore((s) => s.restShelters);
@@ -53,7 +59,8 @@ export const useRestAreaLayer = ({ params, setParams, mapRef, userMovedRef, mapR
   const routeRaw = params.get('rr');
   const route = useMemo(() => parseRestRoute(routeRaw), [routeRaw]);
   const selectedId = parseRestMarkerId(params.get('sel'));
-  const on = pref || route !== null || selectedId !== null;
+  const menuOpen = routeRaw === REST_ROUTE_ALL;
+  const on = pref || menuOpen || route !== null || selectedId !== null;
 
   const query = useRestAreas(on);
   const data = query.data;
@@ -120,6 +127,11 @@ export const useRestAreaLayer = ({ params, setParams, mapRef, userMovedRef, mapR
     userMovedRef.current = true;
     fitTo([me, ...restStopCoords(restAreaRows(data, { sel: route, shelters, ahead: pos }, me).slice(0, AHEAD_FIT_STOPS))]);
   }, [locate, data, route, shelters, userMovedRef, fitTo]);
+  // 메뉴로 연 뒤 다른 목록으로 — 주소의 all 은 거두되 레이어는 켜 둔다.
+  const leaveMenu = useCallback(() => {
+    setPref(true);
+    setParams({ rr: null });
+  }, [setPref, setParams]);
   // 켜고 끄기 — 끌 때는 주소에 남은 노선·선택도 비운다(남으면 다시 켜진 것으로 본다).
   const toggle = useCallback(() => {
     setPref(!on);
@@ -136,8 +148,29 @@ export const useRestAreaLayer = ({ params, setParams, mapRef, userMovedRef, mapR
     if (currentCode && !openedAtUrlView && !selectedId && !userMovedRef.current) fitRoute(currentCode);
   }, [mapReady, data, currentCode, openedAtUrlView, selectedId, userMovedRef, fitRoute]);
 
+  // 메뉴 '휴게소' 로 열었으면(보던 중에 눌러도) 동네 크기 지도에는 휴게소가 안 보이므로 가까운 몇 곳이 함께 보이게 맞춘다. 주소에 지도
+  // 자리(ll)가 있으면 보던 화면이라 두고, 저장한 내 위치가 늦게 오면 그 둘레로 한 번 더 맞춘다.
+  const menuFitRef = useRef<string | null>(null);
+  const hasView = params.has('ll');
+  useEffect(() => {
+    if (!menuOpen) {
+      menuFitRef.current = null;
+      return;
+    }
+    const vp = viewportRef.current;
+    if (!mapReady || !vp || !data || hasView || selectedId) return;
+    const key = home ? `${home.lat},${home.lng}` : 'here';
+    if (menuFitRef.current === key) return;
+    menuFitRef.current = key;
+    userMovedRef.current = true;
+    const from = home ?? { lat: vp.centerLat, lng: vp.centerLng };
+    fitTo([from, ...restStopCoords(restAreaRows(data, { sel: null, shelters: false }, from).slice(0, NEAR_FIT_AREAS))]);
+  }, [menuOpen, mapReady, viewportRef, data, hasView, selectedId, home, userMovedRef, fitTo]);
+
   return {
     on,
+    menuOpen,
+    leaveMenu,
     route,
     filter,
     selectedId,

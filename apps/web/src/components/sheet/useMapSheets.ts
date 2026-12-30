@@ -19,6 +19,8 @@ interface Options {
   initialListSnap?: Snap;
   // 상세 진입 스냅(기본 half).
   detailEnterSnap?: Snap;
+  // 이것이 켜지는 순간 목록 시트를 half 로 올린다 — 보던 중에 목록을 보려는 링크를 눌렀을 때(일상지도 메뉴 '휴게소').
+  raiseList?: boolean;
 }
 
 export interface MapSheets {
@@ -32,12 +34,13 @@ export interface MapSheets {
 
 export const useMapSheets = (
   detailOpen: boolean,
-  { initialListSnap = 'peek', detailEnterSnap = 'half' }: Options = {},
+  { initialListSnap = 'peek', detailEnterSnap = 'half', raiseList = false }: Options = {},
 ): MapSheets => {
   const [listSnap, setListSnap] = useState<Snap>(initialListSnap);
   const [detailSnap, setDetailSnap] = useState<Snap>(detailEnterSnap);
   const [savedListSnap, setSavedListSnap] = useState<Snap>(initialListSnap);
   const [prevOpen, setPrevOpen] = useState(detailOpen);
+  const [prevRaise, setPrevRaise] = useState(raiseList);
 
   if (prevOpen !== detailOpen) {
     setPrevOpen(detailOpen);
@@ -47,6 +50,13 @@ export const useMapSheets = (
       setDetailSnap(detailEnterSnap);
     } else {
       setListSnap(savedListSnap);
+    }
+  }
+  if (prevRaise !== raiseList) {
+    setPrevRaise(raiseList);
+    if (raiseList) {
+      setListSnap('half');
+      setSavedListSnap('half');
     }
   }
 

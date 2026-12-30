@@ -1,11 +1,10 @@
 import { ArrowLeft, Crosshair } from 'lucide-react';
 import type { RestAreaShelterType } from '@repo/api-contract';
 import { REST_AREA_CLOSED_COLOR, REST_SHELTER_COLOR, formatDistanceM, restAreaClosedNotice, restAreaTowardLabel } from '@repo/utils';
-import { PlaceLinks } from '~/components/PlaceLinks';
-import { coordPlaceLinks } from '~/components/placeLinkHrefs';
 import { Button } from '~/components/ui/button';
 import { PhoneLink, Row } from './LifeDetailCard';
 import { RestAreaNoticeList } from './RestAreaNotice';
+import { RestPlaceLinks } from './RestPlaceLinks';
 import { restShelterTitle } from './restAreaView';
 
 // 졸음쉼터 상세 — 원천에 주차면·화장실·주소뿐이라 목록에 온 값으로 바로 그린다(따로 받지 않는다). 화장실이 막힌 곳은 도로공사
@@ -30,7 +29,7 @@ export const RestShelterCard = ({ item, routeName, distM, onBack, onFlyTo }: Pro
           <Crosshair className="size-3.5" /> 지도 중심으로
         </Button>
       </div>
-      <PlaceLinks links={coordPlaceLinks(item, ['weather'], { name: restShelterTitle(item) })} className="mt-1 px-1 pb-0.5" />
+      <RestPlaceLinks item={item} name={restShelterTitle(item)} directions={restAreaClosedNotice(item.notices) === null} />
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
       <div className="flex items-start gap-2">

@@ -221,6 +221,7 @@ describe('HomePage — 전체 메뉴 격자', () => {
       ['주차', '/parking'],
       ['대기질', '/air'],
       ['집값', '/housing'],
+      ['휴게소', '/life-map?rr=all'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);
@@ -231,6 +232,7 @@ describe('HomePage — 전체 메뉴 격자', () => {
     ]);
     // '여행'(AI 허브 여행로그)은 관리자에게만(2026-12-27, 서면 확인 전까지).
     expect(linksOf(within(nav).getByRole('group', { name: '여행·야외' }))).toEqual([
+      ['휴게소', '/life-map?rr=all'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);
@@ -247,6 +249,7 @@ describe('HomePage — 전체 메뉴 격자', () => {
     renderHome('/');
     expect(linksOf(within(menu()).getByRole('group', { name: '여행·야외' }))).toEqual([
       ['여행', '/travel/jeju'],
+      ['휴게소', '/life-map?rr=all'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);

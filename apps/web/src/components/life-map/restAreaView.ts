@@ -1,6 +1,6 @@
 import type { RestAreaDirType, RestAreaListResultType, RestAreaNoticeType, RestAreaShelterType, RestAreaSummaryType } from '@repo/api-contract';
 import { approxDistanceM, buildRestAreaMarkerDataUrl, formatRestAreaDate, isRestAreaDir, restAreaClosedNotice, restAreaFuelOpen, restAreaTowardLabel, type LatLng } from '@repo/utils';
-import type { MapMarker } from '~/components/restaurant/MapCanvas';
+import type { MapMarker, MapViewport } from '~/components/restaurant/MapCanvas';
 
 // 휴게소 레이어의 화면 계산(순수 함수) — 주소의 노선 고르기, 목록에 올릴 순서, 지도 마커.
 
@@ -9,6 +9,8 @@ export interface RestRouteSel {
   code: string;
   dir: RestAreaDirType | null;
 }
+// ?rr=all — 노선을 고르지 않은 휴게소 목록을 연다(사이트 메뉴 '휴게소').
+export const REST_ROUTE_ALL = 'all';
 export const parseRestRoute = (raw: string | null): RestRouteSel | null => {
   const m = /^(\d{4})(?:\.(\w+))?$/.exec(raw ?? '');
   return m ? { code: m[1]!, dir: isRestAreaDir(m[2]) ? m[2] : null } : null;
@@ -22,6 +24,13 @@ export type RestAreaRowItem = RestStop & {
   distM: number | null;
 };
 export const REST_NEAREST_LIMIT = 12;
+
+// 아래쪽 coveredRatio 만큼이 시트에 가렸을 때 눈에 보이는 부분의 중심. 휴게소는 넓은 화면으로 봐서, 시트 밑에 숨은 지도 중심에서 재면
+// 수십 km 아래쪽이 가깝다고 나온다(동네 크기에서는 몇백 m 라 다른 목록은 지도 중심 그대로다).
+export const visibleCenter = ({ centerLat, centerLng, bbox }: Pick<MapViewport, 'centerLat' | 'centerLng' | 'bbox'>, coveredRatio: number): LatLng => ({
+  lat: centerLat + ((bbox.maxLat - bbox.minLat) * coveredRatio) / 2,
+  lng: centerLng,
+});
 
 export interface RestStopFilter {
   sel: RestRouteSel | null;

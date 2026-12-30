@@ -112,6 +112,7 @@ describe('PublicTopBar', () => {
     ]);
     // '여행'(AI 허브 여행로그)은 관리자에게만(2026-12-27, 서면 확인 전까지).
     expect(hrefs('여행·야외')).toEqual([
+      ['휴게소', '/life-map?rr=all'],
       ['등산', '/hiking'],
       ['바다', '/sea'],
     ]);
@@ -148,7 +149,7 @@ describe('PublicTopBar', () => {
     fireEvent.click(moreButton());
     const panel = screen.getByTestId('more-menu');
     const travel = within(within(panel).getByRole('group', { name: '여행·야외' })).getAllByRole('link');
-    expect(travel.map((a) => a.textContent)).toEqual(['여행', '등산', '바다']);
+    expect(travel.map((a) => a.textContent)).toEqual(['여행', '휴게소', '등산', '바다']);
     expect(within(panel).getByRole('link', { name: '여행' })).toHaveAttribute('aria-current', 'page');
   });
 
