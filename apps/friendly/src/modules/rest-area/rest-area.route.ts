@@ -40,7 +40,7 @@ const restAreaRoutes: FastifyPluginAsync = async (app) => {
       summary: '전국 고속도로 휴게소 — 위치·방향·이용 불가 공지·추천 메뉴·유가·충전기 요약과 노선 목록',
       description:
         '전국 270곳 남짓을 한 번에 준다. dirs 는 들어갈 수 있는 방향(fwd = 노선의 남쪽·동쪽으로 가는 쪽, bwd = 반대)이고 seq 는 fwd 로 갈 때 만나는 순서(bwd 는 거꾸로). ' +
-        '방향 이름은 routes[].directions 에 있다. 유가는 원/L, 메뉴는 하루 한 번·유가는 몇 시간마다 새로 받는다. notices 는 도로공사 실시간 안내 문장을 규칙으로 읽은 것(30분마다, kind=closed 면 지금 들를 수 없다 — from 이 있으면 그날부터). crowd 는 실시간이 아니라 평일 하루 조사 기준. 출처: 한국도로공사.',
+        '방향 이름은 routes[].directions 에 있다. shelters 는 졸음쉼터 253곳(주차·화장실)이고 seq 를 휴게소와 함께 매겼다. 유가는 원/L, 메뉴는 하루 한 번·유가는 몇 시간마다 새로 받는다. notices 는 도로공사 실시간 안내 문장을 규칙으로 읽은 것(30분마다, kind=closed 면 지금 들를 수 없다 — from 이 있으면 그날부터). crowd 는 실시간이 아니라 평일 하루 조사 기준. 출처: 한국도로공사.',
       response: { 200: RestAreaListResult, 503: ErrorResponseSchema },
     },
     handler: async (req, reply) => {

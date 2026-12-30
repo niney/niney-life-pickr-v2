@@ -9,11 +9,12 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Cron } from 'croner';
 import type { PrismaClient } from '@prisma/client';
-import type { RestAreaDetailType, RestAreaEvStationType, RestAreaEvType, RestAreaListResultType, RestAreaNoticeType, RestAreaSummaryType } from '@repo/api-contract';
+import type { RestAreaDetailType, RestAreaEvStationType, RestAreaEvType, RestAreaListResultType, RestAreaNoticeType, RestAreaShelterType, RestAreaSummaryType } from '@repo/api-contract';
 import { fetchExAll, fetchRestAreaRaw, type FetchLike } from './ex-api.adapter.js';
 import { SNAPSHOT_VERSION, buildFuels, buildRestAreaSnapshot, type BuildReport, type RestAreaRecord, type RestAreaSnapshot } from './rest-area-build.js';
 import { linkRestAreaEv } from './rest-area-ev.js';
-import { linkNotices, parseNoticeRows } from './rest-area-notice.js';
+import { linkNotices, parseNoticeRows, type NoticeArea } from './rest-area-notice.js';
+import { DROWSY_SHELTERS } from './rest-area-shelters.js';
 
 export const REST_AREA_SNAPSHOT_FILE = 'data/rest-area/snapshot.json';
 
@@ -43,6 +44,9 @@ const EV_STATUS_TTL_MS = 60_000;
 // 한국 날짜 'YYYY-MM-DD'.
 const kstDate = (d: Date): string => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
 
+// 공지가 붙을 수 있는 곳 전부 — 휴게소와 졸음쉼터.
+export const noticePlaces = (s: RestAreaSnapshot): NoticeArea[] => [...s.areas, ...s.shelters.map((r) => ({ ...r, shelter: true }))];
+
 const menuTotal = (s: RestAreaSnapshot): number => s.areas.reduce((acc, a) => acc + a.menus.length, 0);
 
 // 새로 받은 것이 쓸 만한지 — 아니면 까닭을 돌려준다.
@@ -60,9 +64,11 @@ export const readSnapshotFile = async (path: string): Promise<RestAreaSnapshot |
     const json = JSON.parse(await readFile(path, 'utf-8')) as RestAreaSnapshot;
     if (!Array.isArray(json.areas) || !(json.version <= SNAPSHOT_VERSION)) return null;
     if (json.version === SNAPSHOT_VERSION) return json;
-    // 옛 꼴 — 새로 받는 몇 초 동안만 쓴다. 그때 없던 칸은 비우고, 틀렸던 주차면 나눔은 버린다.
+    // 옛 꼴 — 새로 받는 몇 초 동안만 쓴다. 2까지는 졸음쉼터가, 1에는 공지·붐빔도 없었고 주차면 나눔이 틀렸다(버린다).
+    const v2 = { ...json, shelters: [], routes: json.routes.map((r) => ({ ...r, shelterCount: 0 })) };
+    if (json.version === 2) return v2;
     return {
-      ...json,
+      ...v2,
       areas: json.areas.map((a) => ({ ...a, parking: { total: a.parking.total, small: null, large: null, disabled: null }, traffic: null, crowd: null })),
       notices: [],
       noticeAt: null,
@@ -173,6 +179,7 @@ export class RestAreaService {
         {
           ms: Date.now() - startedAt,
           areas: report.areas,
+          shelters: report.shelters,
           menus: report.menus,
           fuels: report.fuelStations,
           noCoord: report.noCoord,
@@ -232,8 +239,10 @@ export class RestAreaService {
       this.snapshot = { ...current, notices, noticeAt: this.now().toISOString() };
       if (changed) {
         await writeSnapshotFile(this.deps.snapshotPath, this.snapshot);
-        const { byArea, unmatched } = linkNotices(notices, current.areas, kstDate(this.now()));
-        const closed = current.areas.filter((a) => byArea.get(a.id)?.some((n) => n.kind === 'closed' && n.from === null)).map((a) => `${a.name}(${a.toward ?? ''})`);
+        const { byArea, unmatched } = linkNotices(notices, noticePlaces(current), kstDate(this.now()));
+        const closed = noticePlaces(current)
+          .filter((a) => byArea.get(a.id)?.some((n) => n.kind === 'closed' && n.from === null))
+          .map((a) => `${a.name}${a.shelter ? '쉼터' : ''}(${a.toward ?? ''})`);
         this.deps.log.info({ notices: notices.length, closed, unmatched }, '[rest-area] 휴게소 공지 갱신');
       }
       return notices.length;
@@ -249,7 +258,7 @@ export class RestAreaService {
   private noticesOf(s: RestAreaSnapshot): Map<string, RestAreaNoticeType[]> {
     const today = kstDate(this.now());
     const key = `${s.loadedAt}|${s.noticeAt ?? ''}|${today}`;
-    if (this.notices?.key !== key) this.notices = { key, byArea: linkNotices(s.notices, s.areas, today).byArea };
+    if (this.notices?.key !== key) this.notices = { key, byArea: linkNotices(s.notices, noticePlaces(s), today).byArea };
     return this.notices.byArea;
   }
 
@@ -306,6 +315,8 @@ export class RestAreaService {
     const notices = this.noticesOf(s);
     return {
       items: s.areas.map((a) => toSummary(a, s, evOf(a.id), notices.get(a.id) ?? [])),
+      shelters: s.shelters.map((r): RestAreaShelterType => ({ ...r, notices: notices.get(r.id) ?? [] })),
+      shelterBaseDate: s.shelters.length > 0 ? DROWSY_SHELTERS.baseDate : null,
       routes: s.routes,
       baseDate: s.baseDate,
       loadedAt: s.loadedAt,

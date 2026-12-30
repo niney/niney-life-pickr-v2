@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExApiError, fetchExAll } from './ex-api.adapter.js';
+import { DROWSY_SHELTERS } from './rest-area-shelters.js';
 import { RestAreaService, readSnapshotFile, type RestAreaServiceDeps } from './rest-area.service.js';
 
 // 원천을 흉내 내는 fetch — 휴게소 210곳(적음 판정 200곳을 넘게)·메뉴·유가.
@@ -92,7 +93,20 @@ describe('RestAreaService', () => {
     expect(await service.refresh()).toMatchObject({ areas: AREAS, menus: 150 });
     const list = await service.list();
     expect(list.items).toHaveLength(AREAS);
-    expect(list.routes).toEqual([{ code: '0010', no: 1, name: '경부선', count: AREAS, directions: [{ dir: 'fwd', label: '부산 방향' }] }]);
+    // 휴게소는 부산 쪽만 있지만 졸음쉼터(커밋한 자료)는 양쪽에 있다.
+    expect(list.routes.find((r) => r.code === '0010')).toEqual({
+      code: '0010',
+      no: 1,
+      name: '경부선',
+      count: AREAS,
+      shelterCount: DROWSY_SHELTERS.rows.filter((r) => r.routeCode === '0010').length,
+      directions: [
+        { dir: 'fwd', label: '부산 방향' },
+        { dir: 'bwd', label: '서울 방향' },
+      ],
+    });
+    expect(list.shelters).toHaveLength(DROWSY_SHELTERS.rows.length);
+    expect(list.shelterBaseDate).toBe(DROWSY_SHELTERS.baseDate);
     expect(list.items[0]).toMatchObject({
       name: nm(0),
       toward: '부산',
@@ -172,7 +186,28 @@ describe('RestAreaService', () => {
     await service.start();
     service.stop();
     expect((await service.detail(code(0))).notices).toHaveLength(1);
-    expect((await readSnapshotFile(path))!.version).toBe(2);
+    expect((await readSnapshotFile(path))!.version).toBe(3);
+  });
+
+  it('졸음쉼터가 없던 파일은 주차면·공지를 그대로 두고 쉼터만 비운다', async () => {
+    await make().service.refresh();
+    const path = join(dir, 'sub', 'snapshot.json');
+    const { shelters: _s, ...old } = JSON.parse(await readFile(path, 'utf-8')) as Record<string, unknown> & { routes: Record<string, unknown>[] };
+    const routes = old.routes.map(({ shelterCount: _c, ...r }) => r);
+    await writeFile(path, JSON.stringify({ ...old, version: 2, routes }));
+    const list = await make().service.list();
+    expect(list).toMatchObject({ shelters: [], shelterBaseDate: null });
+    expect(list.routes[0]!.shelterCount).toBe(0);
+    expect(list.items[0]!.notices).toHaveLength(1);
+  });
+
+  it('졸음쉼터 공지는 쉼터에 붙는다', async () => {
+    const fetchImpl = upstream({ notice: '** 신탄진졸음쉼터(부산방향) 임시폐쇄 **' });
+    const { service } = make({ fetchImpl });
+    await service.refresh();
+    const list = await service.list();
+    expect(list.shelters.filter((r) => r.notices.length > 0).map((r) => [r.name, r.toward, r.notices[0]!.kind])).toEqual([['신탄진', '부산', 'closed']]);
+    expect(list.items.every((a) => a.notices.length === 0)).toBe(true);
   });
 
   it('충전소를 못 읽어도 휴게소는 보여 준다', async () => {

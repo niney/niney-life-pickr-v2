@@ -89,3 +89,16 @@ export const csvColumnIndex = (header: string[]): Map<string, number> => {
   });
   return m;
 };
+
+// 공공데이터 CSV 바이트 → 머리글을 키로 한 행들. UTF-8 이면 그대로, 아니면 CP949. 작은 파일(수백 행) 빌드 스크립트용.
+export const readCsvRecords = (buf: Uint8Array): Record<string, string>[] => {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    text = new TextDecoder('euc-kr').decode(buf);
+  }
+  const [head, ...rows] = [...iterateCsvRows(text)];
+  if (!head) throw new Error('CSV 가 비었습니다');
+  return rows.map((r) => Object.fromEntries(head.map((k, i) => [k.trim(), (r[i] ?? '').trim()])));
+};

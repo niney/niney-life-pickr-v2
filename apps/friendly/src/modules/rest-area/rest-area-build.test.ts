@@ -135,6 +135,35 @@ describe('노선 순서와 방향', () => {
   });
 });
 
+describe('졸음쉼터를 함께 세우기', () => {
+  const shelter = (id: string, name: string, toward: string, lat: number, lng: number) => ({ ...point(id, name, toward, lat, lng), shelter: true });
+  it('방향 이름은 휴게소의 목적지로, 그쪽에 휴게소가 없으면 쉼터의 목적지로', () => {
+    const { directions } = layoutRoute([
+      point('1', '기흥', '부산', 37.2, 127.1),
+      shelter('s1', '쉼터 오산', '대구', 37.1, 127.1),
+      shelter('s2', '쉼터 남사', '대구', 37.0, 127.1),
+      shelter('s3', '쉼터 입장', '서울', 36.9, 127.1),
+    ]);
+    expect(directions).toEqual([
+      { dir: 'fwd', label: '부산 방향' },
+      { dir: 'bwd', label: '서울 방향' },
+    ]);
+  });
+  it('순환선은 북쪽에서 시계 방향으로 늘어놓고 방향을 두지 않는다', () => {
+    const { placed, directions } = layoutRoute(
+      [
+        point('w', '김포', '일산', 37.59, 126.77),
+        point('e', '구리', '일산', 37.6, 127.13),
+        shelter('s', '쉼터 청계', '판교', 37.39, 127.02),
+        point('n', '양주', '일산', 37.75, 126.97),
+      ],
+      true,
+    );
+    expect(directions).toEqual([]);
+    expect([...placed].sort((a, b) => a[1].seq - b[1].seq).map(([id]) => id)).toEqual(['e', 's', 'w', 'n']);
+  });
+});
+
 describe('전체 묶기', () => {
   const master = (svarCd: string, svarNm: string, extra: Record<string, unknown> = {}) => ({
     svarCd,

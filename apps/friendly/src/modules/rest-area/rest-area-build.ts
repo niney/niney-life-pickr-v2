@@ -10,11 +10,13 @@ import { coerceStrOrNull, intOrNull, numOrNull } from '../../lib/narrow.js';
 import type { RawRow, RestAreaRaw } from './ex-api.adapter.js';
 import { parseNoticeRows, type NoticeRow } from './rest-area-notice.js';
 import { REST_AREA_LOTS, type RestAreaLots } from './rest-area-lots.js';
+import { DROWSY_SHELTERS, type ShelterData, type ShelterRow } from './rest-area-shelters.js';
 import {
   CURATED_FUEL_TO_REST,
   CURATED_REST_AREAS,
   EXCLUDED_REST_AREAS,
   REST_AREA_ROUTES,
+  RING_ROUTES,
   ROUTE_ALIAS,
   TOWARD_COORDS,
 } from './rest-area-curated.js';
@@ -43,13 +45,20 @@ export interface RestAreaRecord {
 }
 
 // 꼴이 바뀌면 올린다 — 옛 파일은 읽어서 쓰되 서버가 켜지자마자 새로 받는다(rest-area.service).
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
+
+export interface ShelterRecord extends ShelterRow {
+  dirs: RestAreaDirType[];
+  seq: number;
+}
 
 export interface RestAreaSnapshot {
   version: number;
   loadedAt: string;
   baseDate: string | null;
   areas: RestAreaRecord[];
+  // 휴게소와 같은 줄에서 순서(seq)를 매긴다.
+  shelters: ShelterRecord[];
   routes: RestAreaRouteType[];
   // 휴게소 코드 → 주유소 값. 유가만 자주 새로 받는다.
   fuels: Record<string, RestAreaFuelType[]>;
@@ -287,6 +296,8 @@ interface RoutePoint {
   towardAt: readonly [number, number] | null;
   // 원천의 상행/하행 — 목적지를 모르거나 짝끼리 같은 방향으로 나올 때만 쓴다.
   updown: 'up' | 'down' | null;
+  // 졸음쉼터 — 방향 이름("부산 방향")은 그쪽에 이름을 줄 휴게소가 하나도 없을 때만 쉼터의 목적지로 짓는다.
+  shelter?: boolean;
 }
 
 export interface RouteLayout {
@@ -296,8 +307,8 @@ export interface RouteLayout {
 
 // 노선 축 = 휴게소들이 가장 길게 늘어선 방향(주성분). 순서는 그 축에 내린 위치, 방향은 이름의 목적지가 축의 어느 쪽인지로
 // 정한다 — 원천 상행/하행은 자료끼리 반대인 노선이 많다(남해·중부내륙·대구포항). 고속도로가 크게 굽지 않아 직선 축으로 충분하고,
-// 순환선(100번)만 대략이다.
-export const layoutRoute = (points: readonly RoutePoint[]): RouteLayout => {
+// 순환선(ring)만 가운데에서 본 각도로 — 북쪽에서 시계 방향.
+export const layoutRoute = (points: readonly RoutePoint[], ring = false): RouteLayout => {
   const located = points.filter((p): p is RoutePoint & { lat: number; lng: number } => p.lat !== null && p.lng !== null);
   const lat0 = located.reduce((a, p) => a + p.lat, 0) / Math.max(1, located.length);
   const lng0 = located.reduce((a, p) => a + p.lng, 0) / Math.max(1, located.length);
@@ -376,19 +387,28 @@ export const layoutRoute = (points: readonly RoutePoint[]): RouteLayout => {
     }
   }
 
+  if (ring) {
+    for (const p of located) {
+      const [x, y] = xy(p.lat, p.lng);
+      posOf.set(p.id, (Math.atan2(x, y) + 2 * Math.PI) % (2 * Math.PI));
+    }
+  }
   const ordered = [...points].sort((a, b) => posOf.get(a.id)! - posOf.get(b.id)! || a.id.localeCompare(b.id));
   const placed = new Map<string, { dirs: RestAreaDirType[]; seq: number }>();
   ordered.forEach((p, seq) => {
     const d = dirOf.get(p.id);
     placed.set(p.id, { dirs: d ? [d] : ['fwd', 'bwd'], seq });
   });
+  if (ring) return { placed, directions: [] };
 
   // 방향 이름 — 그쪽 휴게소 이름에 가장 많이 적힌 목적지. 둘째가 거의 비슷하면 함께("청주·당진 방향").
   const directions = (['fwd', 'bwd'] as const).flatMap((dir) => {
     const inDir = points.filter((p) => placed.get(p.id)!.dirs.includes(dir));
     if (inDir.length === 0) return [];
+    const named = inDir.filter((p) => p.toward && dirOf.get(p.id) === dir);
+    const areas = named.filter((p) => !p.shelter);
     const count = new Map<string, number>();
-    for (const p of inDir) if (p.toward && dirOf.get(p.id) === dir) count.set(p.toward, (count.get(p.toward) ?? 0) + 1);
+    for (const p of areas.length > 0 ? areas : named) if (p.toward) count.set(p.toward, (count.get(p.toward) ?? 0) + 1);
     const all = [...count.entries()].sort((a, b) => b[1] - a[1]);
     // '상행'·'하행' 은 목적지가 아니다 — 도시 이름이 하나라도 있으면 뺀다.
     const cities = all.filter(([t]) => t !== '상행' && t !== '하행');
@@ -405,6 +425,9 @@ export const layoutRoute = (points: readonly RoutePoint[]): RouteLayout => {
 // ── 전체 ─────────────────────────────────────────────────────────────────────
 export interface BuildReport {
   areas: number;
+  shelters: number;
+  // 방향을 가리지 못한 쉼터 — TOWARD_COORDS 에 목적지를 더해야 한다.
+  shelterNoDir: string[];
   located: number;
   coordBy: Record<'curated' | 'std' | 'ex' | 'none', number>;
   noCoord: string[];
@@ -438,7 +461,7 @@ const buildLots = (std: RawRow | null, row: RestAreaLots['rows'][string] | undef
   };
 };
 
-export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAreaLots = REST_AREA_LOTS): { snapshot: RestAreaSnapshot; report: BuildReport } => {
+export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAreaLots = REST_AREA_LOTS, shelterData: ShelterData = DROWSY_SHELTERS): { snapshot: RestAreaSnapshot; report: BuildReport } => {
   const cutoff = cutoffOf(now);
   const stdByName = new Map(raw.std.flatMap((r) => (text(r['entrpsNm']) ? [[nameKey(text(r['entrpsNm'])!), r] as const] : [])));
   const locById = new Map(raw.locations.flatMap((r) => (text(r['stdRestCd']) ? [[text(r['stdRestCd'])!, r] as const] : [])));
@@ -452,6 +475,8 @@ export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAre
 
   const report: BuildReport = {
     areas: 0,
+    shelters: 0,
+    shelterNoDir: [],
     located: 0,
     coordBy: { curated: 0, std: 0, ex: 0, none: 0 },
     noCoord: [],
@@ -527,17 +552,34 @@ export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAre
   }
 
   const routes: RestAreaRouteType[] = [];
-  const byRoute = new Map<string, typeof drafts>();
-  for (const d of drafts) byRoute.set(d.rec.routeCode, [...(byRoute.get(d.rec.routeCode) ?? []), d]);
-  for (const [code, list] of byRoute) {
-    const layout = layoutRoute(list.map((d) => d.point));
+  const shelters: ShelterRecord[] = [];
+  const codes = new Set([...drafts.map((d) => d.rec.routeCode), ...shelterData.rows.map((r) => r.routeCode)]);
+  for (const code of codes) {
+    const list = drafts.filter((d) => d.rec.routeCode === code);
+    const stops = shelterData.rows.filter((r) => r.routeCode === code);
+    const layout = layoutRoute([
+      ...list.map((d) => d.point),
+      // 이름 앞에 표시를 붙인다 — 같은 노선의 '옥천' 휴게소와 '옥천' 쉼터를 마주 보는 짝으로 보지 않게.
+      ...stops.map((r) => ({
+        id: r.id,
+        name: `쉼터 ${r.name}`,
+        toward: r.toward,
+        lat: r.lat,
+        lng: r.lng,
+        towardAt: TOWARD_COORDS[r.toward] ?? null,
+        updown: null,
+        shelter: true,
+      })),
+    ], RING_ROUTES.has(code));
     for (const d of list) Object.assign(d.rec, layout.placed.get(d.rec.id)!);
+    for (const r of stops) shelters.push({ ...r, ...layout.placed.get(r.id)! });
     const known = REST_AREA_ROUTES[code];
     routes.push({
       code,
       no: known?.[0] ?? null,
       name: known?.[1] ?? list.find((d) => d.sourceRouteName)?.sourceRouteName ?? '기타 노선',
       count: list.length,
+      shelterCount: stops.length,
       directions: layout.directions,
     });
   }
@@ -548,6 +590,8 @@ export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAre
   const fuels = buildFuels(raw.fuels, links);
 
   report.areas = areas.length;
+  report.shelters = shelters.length;
+  report.shelterNoDir = shelters.filter((r) => r.dirs.length !== 1).map((r) => `${r.name}(${r.toward})`);
   report.located = areas.filter((a) => a.lat !== null).length;
   report.stdUnmatched = [...stdByName.keys()].filter((k) => !usedStd.has(k));
   report.menus = areas.reduce((acc, a) => acc + a.menus.length, 0);
@@ -561,6 +605,7 @@ export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAre
       loadedAt: now.toISOString(),
       baseDate,
       areas,
+      shelters,
       routes,
       fuels,
       fuelAt: now.toISOString(),

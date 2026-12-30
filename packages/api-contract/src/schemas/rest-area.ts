@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// 고속도로 휴게소 — 일상지도 '휴게소' 레이어의 공개 조회 계약. 전국 270곳 남짓이라 지도 영역(bbox)으로 나누지 않고 요약을
+// 고속도로 휴게소·졸음쉼터 — 일상지도 '휴게소' 레이어의 공개 조회 계약. 전국 270곳 남짓이라 지도 영역(bbox)으로 나누지 않고 요약을
 // 한 번에 전부 준다(노선·방향 고르기·지도 점·거리순은 클라이언트). 메뉴·시설·충전소는 상세에서.
 // 일상지도의 LifeMapLayer 와 따로 둔다 — 그쪽은 걸어갈 거리(bbox·반경 3km)가 전제라 휴게소와 맞지 않는다.
 
@@ -61,7 +61,7 @@ export const RestAreaSummary = z.object({
   routeCode: z.string(),
   // 들어갈 수 있는 방향 — 통합 휴게소는 둘 다.
   dirs: z.array(RestAreaDir).min(1),
-  // 노선 안 순서(fwd 로 갈 때 만나는 순서, 0부터). bwd 는 거꾸로 읽는다.
+  // 노선 안 순서(fwd 로 갈 때 만나는 순서) — 졸음쉼터(shelters)와 함께 매긴 하나의 줄이라 휴게소만 보면 번호가 건너뛴다. bwd 는 거꾸로 읽는다.
   seq: z.number().int().min(0),
   // 위치를 확인하지 못한 곳은 null(지도에 안 보이고 목록에만).
   lat: z.number().nullable(),
@@ -77,12 +77,34 @@ export const RestAreaSummary = z.object({
 });
 export type RestAreaSummaryType = z.infer<typeof RestAreaSummary>;
 
+// 졸음쉼터 — 주차와 화장실만 있는 쉴 곳. 따로 상세 조회가 없다(여기 있는 것이 전부).
+export const RestAreaShelter = z.object({
+  // 's' + 8자리. 원천에 식별자가 없어 이름·노선·방향으로 만든다.
+  id: z.string(),
+  name: z.string(),
+  toward: z.string(),
+  routeCode: z.string(),
+  dirs: z.array(RestAreaDir).min(1),
+  seq: z.number().int().min(0),
+  lat: z.number(),
+  lng: z.number(),
+  lots: z.number().int().nullable(),
+  toilet: z.boolean(),
+  addr: z.string().nullable(),
+  // 관리 기관(도로공사 본부·민자 회사) 전화.
+  phone: z.string().nullable(),
+  notices: z.array(RestAreaNotice),
+});
+export type RestAreaShelterType = z.infer<typeof RestAreaShelter>;
+
 export const RestAreaRoute = z.object({
   code: z.string(),
   // 고속도로 번호(1, 10, 451 …). 모르면 null.
   no: z.number().int().nullable(),
   name: z.string(),
-  count: z.number().int().min(1),
+  // 휴게소 수 / 졸음쉼터 수. 졸음쉼터만 있는 노선은 count 가 0.
+  count: z.number().int().min(0),
+  shelterCount: z.number().int().min(0),
   // 방향 고르기 이름("부산 방향"). 한쪽에만 휴게소가 있으면 하나.
   directions: z.array(z.object({ dir: RestAreaDir, label: z.string() })),
 });
@@ -90,6 +112,9 @@ export type RestAreaRouteType = z.infer<typeof RestAreaRoute>;
 
 export const RestAreaListResult = z.object({
   items: z.array(RestAreaSummary),
+  shelters: z.array(RestAreaShelter),
+  // 졸음쉼터 자료의 기준일(연 1회 파일).
+  shelterBaseDate: z.string().nullable(),
   // 고속도로 번호 오름차순.
   routes: z.array(RestAreaRoute),
   // 전국휴게소정보표준데이터 기준일 'YYYY-MM-DD'.

@@ -7,6 +7,7 @@
 //   "** 고창휴게소(목포방향) 주유소 개선 공사로 인한 이용 불가(~27.2.28) **"   ← 우리 이름은 '고창고인돌'
 //   "** (부산방향) 시설개선 공사로 영업중단 ( ~27년2월)/주유소,충전소 정상영업/주차장,화장실 이용불가  **"   ← 이름 없음, 좌표만
 //   "** 북대전졸음쉼터(회덕방향) 임시폐쇄 …/신탄진 휴게소 이용가능 **"   ← 신탄진 공지가 아니다
+//   "** 창녕졸음쉼터(34K) (양평) 남자화장실 이용 불가 **"
 // 원천의 방향 칸(startEndTypeCode)은 문장과 반대인 것이 많아 쓰지 않는다. 경도는 'altitude' 칸에 온다.
 
 import type { RestAreaNoticeType } from '@repo/api-contract';
@@ -23,6 +24,8 @@ export interface NoticeArea {
   dirs: readonly string[];
   lat: number | null;
   lng: number | null;
+  // 졸음쉼터 — 같은 이름의 휴게소와 섞이지 않게 문장이 쉼터라고 할 때만 찾는다.
+  shelter?: boolean;
 }
 
 // 스냅샷에 두는 꼴 — 원천 행에서 쓰는 칸만.
@@ -45,7 +48,7 @@ export const parseNoticeRows = (rows: readonly RawRow[]): NoticeRow[] =>
   rows.flatMap((r) => {
     if (text(r['accProcessNM']) === '종료') return [];
     const body = text(r['smsText']).replace(/\*+/g, ' ').replace(/[`‘’']/g, '').replace(/\s+/g, ' ').trim();
-    if (!/휴게소|주유소|영업|주차장|충전소/.test(body)) return [];
+    if (!/휴게소|쉼터|주유소|영업|주차장|충전소/.test(body)) return [];
     const m = /^(\d{4})\.(\d{2})\.(\d{2})/.exec(text(r['accDate']));
     if (!m) return [];
     const code = text(r['nosunNM']);
@@ -143,11 +146,12 @@ const pickByDirection = (found: NoticeArea[], body: string, near: string | null,
   return { areas: found, sure: false };
 };
 
-export const findNoticeAreas = (row: NoticeRow, areas: readonly NoticeArea[]): Subject => {
+export const findNoticeAreas = (row: NoticeRow, places: readonly NoticeArea[]): Subject => {
   const none: Subject = { areas: [], sure: false };
   // 주인공은 첫 토막에 있다 — 뒤 토막의 "○○ 휴게소 이용가능" 은 안내일 뿐이다.
   const head = row.text.split('/')[0]!;
-  if (/졸음\s*쉼터/.test(head)) return none;
+  const isShelter = /졸음\s*쉼터/.test(head) || (/쉼터/.test(head) && !/휴게소/.test(head));
+  const areas = places.filter((a) => (a.shelter ?? false) === isShelter);
   const onRoute = areas.filter((a) => a.routeCode === row.routeCode);
   const byName = (word: string): NoticeArea[] => {
     const name = NOTICE_NAME_ALIAS[word] ?? word;
@@ -160,13 +164,18 @@ export const findNoticeAreas = (row: NoticeRow, areas: readonly NoticeArea[]): S
     }
     return [];
   };
-  for (const m of head.matchAll(/([가-힣]{2,})\s*(?:\(([가-힣]+)\))?\s*휴게소\s*(?:\(([가-힣]+)\))?|([가-힣]{2,})\(([가-힣]+)\)/g)) {
+  if (isShelter) {
+    const m = /([가-힣]{2,})\s*(?:\(([가-힣]+)\))?\s*졸음\s*쉼터\s*(?:\([^가-힣)]*\)\s*)?(?:\(([가-힣]+)\))?/.exec(head);
+    const found = m ? byName(m[1]!) : [];
+    if (found.length > 0) return pickByDirection(found, head, m![2] ?? m![3] ?? null, areas);
+  }
+  for (const m of isShelter ? [] : head.matchAll(/([가-힣]{2,})\s*(?:\(([가-힣]+)\))?\s*휴게소\s*(?:\(([가-힣]+)\))?|([가-힣]{2,})\(([가-힣]+)\)/g)) {
     const word = m[1] ?? m[4]!;
     if (word === '다음' || word.endsWith('방향')) continue;
     const found = byName(word);
     if (found.length > 0) return pickByDirection(found, head, m[2] ?? m[3] ?? m[5] ?? null, areas);
   }
-  if (row.lat === null || row.lng === null || !/휴게소|영업|주차장/.test(row.text)) return none;
+  if (row.lat === null || row.lng === null || !/휴게소|쉼터|영업|주차장/.test(row.text)) return none;
   const at = { lat: row.lat, lng: row.lng };
   const near = onRoute.filter((a) => a.lat !== null && a.lng !== null && haversineM(at, { lat: a.lat, lng: a.lng }) <= COORD_MATCH_M);
   return near.length > 0 ? pickByDirection(near, head, null, areas) : none;
@@ -189,7 +198,7 @@ export const linkNotices = (
     if (until === null && Date.parse(today) - Date.parse(row.date) > OPEN_ENDED_MAX_DAYS * 86_400_000) continue;
     const { areas: found, sure } = findNoticeAreas(row, areas);
     if (found.length === 0) {
-      if (/휴게소/.test(row.text) && !/졸음\s*쉼터/.test(row.text)) unmatched.push(row.text);
+      if (/휴게소|쉼터/.test(row.text)) unmatched.push(row.text);
       continue;
     }
     const what = classifyNotice(row.text);

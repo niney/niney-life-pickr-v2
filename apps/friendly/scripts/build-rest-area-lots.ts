@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { iterateCsvRows } from '../src/lib/csv.js';
+import { readCsvRecords } from '../src/lib/csv.js';
 import { buildRestAreaLots } from '../src/modules/rest-area/rest-area-lots.js';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '../../../..');
@@ -22,20 +22,6 @@ const latest = (prefix: string): string => {
   return resolve(DIR, file);
 };
 
-// UTF-8 이면 그대로, 아니면 CP949.
-const readCsv = (path: string): Record<string, string>[] => {
-  const buf = readFileSync(path);
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
-  } catch {
-    text = new TextDecoder('euc-kr').decode(buf);
-  }
-  const [head, ...rows] = [...iterateCsvRows(text)];
-  if (!head) throw new Error(`${path} 가 비었습니다`);
-  return rows.map((r) => Object.fromEntries(head.map((k, i) => [k.trim(), (r[i] ?? '').trim()])));
-};
-
 const parkingPath = opt('parking') ?? latest('parking-');
 const trafficPath = opt('traffic') ?? latest('traffic-');
 const surveyed = opt('surveyed') ?? '';
@@ -43,7 +29,7 @@ const base = /(\d{4})(\d{2})(\d{2})\.csv$/.exec(basename(parkingPath));
 if (!base) throw new Error('주차장 파일 이름에 기준일(YYYYMMDD)이 있어야 합니다');
 if (!/^\d{4}-\d{2}$/.test(surveyed)) throw new Error('--surveyed=YYYY-MM 을 적어 주세요(교통량을 조사한 때)');
 
-const { lots, report } = buildRestAreaLots(readCsv(parkingPath), readCsv(trafficPath), {
+const { lots, report } = buildRestAreaLots(readCsvRecords(readFileSync(parkingPath)), readCsvRecords(readFileSync(trafficPath)), {
   parkingBase: `${base[1]}-${base[2]}-${base[3]}`,
   surveyed,
 });

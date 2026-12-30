@@ -78,6 +78,23 @@ describe('어디가', () => {
   it('방향이 하나뿐인 통합 휴게소는 그대로', () => {
     expect(link([row('행담도휴게소 폐쇄')]).byArea.get('H')![0]!.kind).toBe('closed');
   });
+  it('졸음쉼터 공지는 쉼터에 — 같은 이름의 휴게소에는 붙지 않는다', () => {
+    const places: NoticeArea[] = [
+      ...AREAS,
+      { ...area('sN1', '북대전', '논산', '2510', ['fwd'], 36.4, 127.35), shelter: true },
+      { ...area('sN2', '북대전', '회덕', '2510', ['bwd'], 36.4, 127.36), shelter: true },
+      { ...area('sY', '여주', '인천', '0500', ['bwd']), shelter: true },
+      { ...area('sC', '창녕', '양평', '0450', ['bwd'], 35.5, 128.5), shelter: true },
+    ];
+    const to = (smsText: string, nosunNM: string, over: Record<string, unknown> = {}) =>
+      [...linkNotices(parseNoticeRows([row(smsText, { nosunNM, ...over })]), places, TODAY).byArea].map(([id, list]) => [id, list[0]!.kind]);
+    expect(to('북대전졸음쉼터(회덕방향) 임시폐쇄 9.14(월)09시~12.31(목)18시/신탄진 휴게소 이용가능', '2510')).toEqual([['sN2', 'closed']]);
+    expect(to('창녕졸음쉼터(34K) (양평) 남자화장실 이용 불가', '0450')).toEqual([['sC', 'part']]);
+    expect(to('영동선 여주졸음쉼터(인천방향) 폐쇄', '0500')).toEqual([['sY', 'closed']]);
+    expect(to('여주(인천)휴게소 .주차장 폐쇄', '0500')).toEqual([['Y2', 'closed']]);
+    // 이름이 없으면 좌표로.
+    expect(to('(양평방향) 시설물 작업 중 쉼터이용불가', '0450', { latitude: 35.501, altitude: 128.501 })).toEqual([['sC', 'closed']]);
+  });
   it('졸음쉼터 공지에 곁들인 휴게소 이름에는 붙이지 않는다', () => {
     expect(idsOf('북대전졸음쉼터(회덕방향) 임시폐쇄 9.14~12.31/신탄진 휴게소 이용가능', '2510')).toEqual([]);
     expect(idsOf('여주(인천)휴게소 .주차장 폐쇄,다음휴게소 이용', '0500')).toEqual(['Y2']);
