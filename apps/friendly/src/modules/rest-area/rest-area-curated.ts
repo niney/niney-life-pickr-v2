@@ -95,6 +95,9 @@ export const CURATED_FUEL_TO_REST: Readonly<Record<string, string>> = {
   '000330': '000329', // 의왕청계(일산) → 의왕(일산)
 };
 
+// 공지 문장 속 이름 → 우리 이름. 앞부분이 같은 것("고창" → "고창고인돌")은 규칙이 찾으므로 아주 다른 것만.
+export const NOTICE_NAME_ALIAS: Readonly<Record<string, string>> = { 여산: '익산미륵사지', 의왕청계: '의왕', 마장복합: '마장', 기흥복합: '기흥' };
+
 // ── 노선 ─────────────────────────────────────────────────────────────────────
 // 도로공사 노선 코드 → [고속도로 번호, 화면 이름]. 표에 없는 코드는 원천 이름을 그대로 쓴다.
 export const REST_AREA_ROUTES: Readonly<Record<string, readonly [number, string]>> = {

@@ -9,8 +9,10 @@ import { RestAreaService, readSnapshotFile, type RestAreaServiceDeps } from './r
 // 원천을 흉내 내는 fetch — 휴게소 210곳(적음 판정 200곳을 넘게)·메뉴·유가.
 const AREAS = 210;
 const code = (i: number): string => String(800000 + i);
+// 실제 이름처럼 한글만 — 공지는 문장에서 한글 이름을 찾는다.
+const nm = (i: number): string => `시험${String.fromCharCode(0xac00 + i * 28)}`;
 const ex = (list: unknown[]) => new Response(JSON.stringify({ code: 'SUCCESS', message: 'ok', count: list.length, list }), { status: 202 });
-const upstream = (over: { areas?: number; menus?: number; gasoline?: string; fail?: boolean } = {}) => {
+const upstream = (over: { areas?: number; menus?: number; gasoline?: string; fail?: boolean; notice?: string } = {}) => {
   const n = over.areas ?? AREAS;
   return vi.fn(async (url: string): Promise<Response> => {
     if (over.fail) throw new Error('끊김');
@@ -19,7 +21,7 @@ const upstream = (over: { areas?: number; menus?: number; gasoline?: string; fai
       return ex(
         Array.from({ length: n }, (_, i) => ({
           svarCd: code(i),
-          svarNm: `시험${i}(부산)휴게소`,
+          svarNm: `${nm(i)}(부산)휴게소`,
           svarGsstClssNm: '휴게소',
           routeCd: '0010',
           gudClssNm: '하행',
@@ -33,9 +35,13 @@ const upstream = (over: { areas?: number; menus?: number; gasoline?: string; fai
       const list = rows.slice((page - 1) * 99, page * 99);
       return new Response(JSON.stringify({ code: 'SUCCESS', count: total, list }), { status: 202 });
     }
-    if (url.includes('curStateStation')) return ex([{ serviceAreaCode2: '900000', serviceAreaName: '시험0(부산)주유소', gasolinePrice: over.gasoline ?? '1,700원', diselPrice: '1,600원', lpgPrice: 'X' }]);
+    if (url.includes('curStateStation')) return ex([{ serviceAreaCode2: '900000', serviceAreaName: `${nm(0)}(부산)주유소`, gasolinePrice: over.gasoline ?? '1,700원', diselPrice: '1,600원', lpgPrice: 'X' }]);
     if (url.includes('tn_pubr_public_rest_area_api')) {
-      return new Response(JSON.stringify({ header: { resultCode: '00' }, body: { items: { item: [{ entrpsNm: '시험0(부산)', latitude: '37.4', longitude: '127.1', restAreaType: '일반휴게소', referenceDate: '2026-09-17' }] }, totalCount: 1 } }));
+      return new Response(JSON.stringify({ header: { resultCode: '00' }, body: { items: { item: [{ entrpsNm: `${nm(0)}(부산)`, latitude: '37.4', longitude: '127.1', restAreaType: '일반휴게소', referenceDate: '2026-09-17' }] }, totalCount: 1 } }));
+    }
+    if (url.includes('realTimeSms')) {
+      const row = { smsText: over.notice ?? `** ${nm(0)}(부산)휴게소 공사 중 이용불가, 주유소 이용가능(~27.01.31) **`, accDate: '2026.12.01', nosunNM: '0010', accProcessNM: '진행' };
+      return new Response(JSON.stringify({ code: 'SUCCESS', count: 1, realTimeSMSList: over.notice === '' ? [] : [row] }), { status: 202 });
     }
     return ex([]);
   });
@@ -61,7 +67,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const make = (over: Partial<RestAreaServiceDeps> = {}, findMany = vi.fn(async () => [station('E1', '시험0(부산) 휴게소', 2)])) => {
+const make = (over: Partial<RestAreaServiceDeps> = {}, findMany = vi.fn(async () => [station('E1', `${nm(0)}(부산) 휴게소`, 2)])) => {
   const log = { info: vi.fn(), warn: vi.fn() };
   const service = new RestAreaService({
     prisma: { evStation: { findMany } } as unknown as PrismaClient,
@@ -71,6 +77,7 @@ const make = (over: Partial<RestAreaServiceDeps> = {}, findMany = vi.fn(async ()
     dataGoKrKey: 'DATAKEY',
     cron: '',
     fuelCron: '',
+    noticeCron: '',
     now: () => new Date('2026-12-30T02:00:00Z'),
     fetchImpl: upstream(),
     ...over,
@@ -87,7 +94,7 @@ describe('RestAreaService', () => {
     expect(list.items).toHaveLength(AREAS);
     expect(list.routes).toEqual([{ code: '0010', no: 1, name: '경부선', count: AREAS, directions: [{ dir: 'fwd', label: '부산 방향' }] }]);
     expect(list.items[0]).toMatchObject({
-      name: '시험0',
+      name: nm(0),
       toward: '부산',
       headlineMenus: [{ name: '국밥', price: 9000 }],
       fuels: [{ toward: '부산', gasoline: 1700, diesel: 1600, lpg: null }],
@@ -126,10 +133,52 @@ describe('RestAreaService', () => {
     expect(list.loadedAt).toBe('2026-12-30T02:00:00.000Z');
   });
 
+  it('공지만 새로 받고, 끝나는 날이 지나면 저절로 사라진다', async () => {
+    await make().service.refresh();
+    const first = await make().service.list();
+    expect(first.items[0]!.notices).toMatchObject([{ kind: 'closed', fuelOpen: true, until: '2027-01-31', registeredAt: '2026-12-01' }]);
+    expect(first.items[1]!.notices).toEqual([]);
+    // 한국 시각으로 2월 1일 0시.
+    const later = make({ now: () => new Date('2027-01-31T15:00:00Z') });
+    expect((await later.service.list()).items[0]!.notices).toEqual([]);
+
+    const { service } = make({ fetchImpl: upstream({ notice: `** ${nm(1)}(부산)휴게소 주유소 이용 불가 **` }), now: () => new Date('2026-12-30T03:00:00Z') });
+    expect(await service.refreshNotices()).toBe(1);
+    const list = await service.list();
+    expect(list.items[0]!.notices).toEqual([]);
+    expect(list.items[1]!.notices).toMatchObject([{ kind: 'fuel' }]);
+    expect(list.noticeAt).toBe('2026-12-30T03:00:00.000Z');
+    expect((await service.detail(code(1))).notices).toHaveLength(1);
+  });
+
+  it('공지가 통째로 비어 오면 이전 것을 둔다', async () => {
+    await make().service.refresh();
+    const { service, log } = make({ fetchImpl: upstream({ notice: '' }) });
+    expect(await service.refreshNotices()).toBeNull();
+    expect(log.warn).toHaveBeenCalled();
+    expect((await service.list()).items[0]!.notices).toHaveLength(1);
+  });
+
+  it('옛 꼴의 파일은 틀린 주차면을 버리고 쓰다가, 켜지면 바로 새로 받는다', async () => {
+    await make().service.refresh();
+    const path = join(dir, 'sub', 'snapshot.json');
+    const old = JSON.parse(await readFile(path, 'utf-8')) as Record<string, unknown> & { areas: Record<string, unknown>[] };
+    const { notices: _n, noticeAt: _a, ...rest } = old;
+    const areas = old.areas.map(({ traffic: _t, crowd: _c, ...a }) => ({ ...a, parking: { total: 100, small: 9, large: 9, disabled: 999 } }));
+    await writeFile(path, JSON.stringify({ ...rest, version: 1, areas }));
+    const { service } = make({ cron: '0 0 1 1 *' });
+    const before = await service.detail(code(0));
+    expect(before).toMatchObject({ parking: { total: 100, small: null, disabled: null }, traffic: null, crowd: null, notices: [] });
+    await service.start();
+    service.stop();
+    expect((await service.detail(code(0))).notices).toHaveLength(1);
+    expect((await readSnapshotFile(path))!.version).toBe(2);
+  });
+
   it('충전소를 못 읽어도 휴게소는 보여 준다', async () => {
     const { service } = make({}, vi.fn(async () => Promise.reject(new Error('no such table'))));
     await service.refresh();
-    expect((await service.list()).items[0]).toMatchObject({ name: '시험0', ev: null });
+    expect((await service.list()).items[0]).toMatchObject({ name: nm(0), ev: null });
   });
 
   it('깨진 파일은 없는 것으로 본다', async () => {

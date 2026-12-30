@@ -56,7 +56,7 @@ describe('메뉴', () => {
       [
         food('공기밥', '1000', '2026-01-01', { recommendyn: 'Y' }),
         food('떡볶이', '6000', '2026-01-01'),
-        food('★옛날돈까스', '11500', '2025-01-20', { recommendyn: 'Y' }),
+        food('★옛날돈까스☆', '11500', '2025-01-20', { recommendyn: 'Y' }),
         food('국밥', '9500', '2026-04-06', { recommendyn: 'Y', bestfoodyn: 'Y' }),
       ],
       CUTOFF,
@@ -176,16 +176,38 @@ describe('전체 묶기', () => {
       { serviceAreaCode2: '000006', serviceAreaName: '기흥(부산)주유소', gasolinePrice: '1,770원', diselPrice: '1,771원', lpgPrice: 'X' },
       { serviceAreaCode2: '000507', serviceAreaName: '성남(구리)주유소', gasolinePrice: '1,700원', diselPrice: '1,600원', lpgPrice: 'X' },
     ],
+    notices: [],
   };
-  const { snapshot, report } = buildRestAreaSnapshot(raw, NOW);
+  const lots = {
+    parkingBase: '2026-07-31',
+    surveyed: '2024-10',
+    busyFrom: 20,
+    quietTo: 10,
+    rows: {
+      '기흥(부산)': { total: 500, large: 80, small: 400, disabled: 20, daily: 10000 },
+      '죽전(서울)': { total: 200, large: 50, small: 140, disabled: 10, daily: null },
+    },
+  };
+  const { snapshot, report } = buildRestAreaSnapshot(raw, NOW, lots);
   const byId = (id: string) => snapshot.areas.find((a) => a.id === id)!;
 
   it('휴게소만 남기고 좌표는 손질 표 → 표준데이터 → 도로공사 순', () => {
     expect(snapshot.areas.map((a) => a.id)).toEqual(['000005', '000003', '000491', '999999']);
-    expect(byId('000005')).toMatchObject({ lat: 37.2351, kind: 'general', parking: { total: 500, small: 100, large: null, disabled: 6 }, phone: '031-286-5001' });
+    expect(byId('000005')).toMatchObject({ lat: 37.2351, kind: 'general', parking: { total: 500, small: 400, large: 80, disabled: 20 }, phone: '031-286-5001' });
     expect(byId('000003')).toMatchObject({ lat: 37.332583, phone: '031-286-5001' });
     expect(byId('999999')).toMatchObject({ lat: null, lng: null, kind: 'temporary' });
     expect(report).toMatchObject({ excluded: 1, noCoord: ['새로생긴(부산)휴게소'], coordBy: { curated: 1, std: 1, ex: 1, none: 1 } });
+  });
+  it('주차면은 연간 파일로 — 합계가 표준데이터와 다르면 나눈 값은 주지 않고, 파일에 없으면 모른다고 한다', () => {
+    expect(byId('000003').parking).toEqual({ total: 200, small: 140, large: 50, disabled: 10 });
+    expect(byId('999999').parking).toEqual({ total: null, small: null, large: null, disabled: null });
+    const std = [{ ...raw.std[0]!, prkplceCo: '520' }];
+    const changed = buildRestAreaSnapshot({ ...raw, std }, NOW, lots).snapshot.areas.find((a) => a.id === '000005')!;
+    expect(changed.parking).toEqual({ total: 520, small: null, large: null, disabled: null });
+  });
+  it('붐비는 정도는 한 면당 하루 차량으로, 조사하지 않은 곳은 비운다', () => {
+    expect(byId('000005')).toMatchObject({ traffic: { daily: 10000, perLot: 20, surveyed: '2024-10' }, crowd: 'busy' });
+    expect(byId('000003')).toMatchObject({ traffic: null, crowd: null });
   });
   it('경기 광주 휴게소는 광주원주선이고 서쪽으로 간다', () => {
     expect(byId('000491').routeCode).toBe('0520');

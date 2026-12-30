@@ -68,6 +68,7 @@
     "status:life-map": "tsx --env-file=.env scripts/life-map-status.ts",
     "build:life-crime": "tsx scripts/build-life-crime.ts",
     "probe:store-csv": "tsx scripts/probe-store-csv.ts",
+    "build:rest-area-lots": "tsx scripts/build-rest-area-lots.ts",
     "load:rest-areas": "tsx --env-file=.env scripts/load-rest-areas.ts",
     "load:life-stores": "tsx --env-file=.env scripts/load-life-stores.ts",
     "match:restaurant-stores": "tsx --env-file=.env scripts/match-restaurant-stores.ts",

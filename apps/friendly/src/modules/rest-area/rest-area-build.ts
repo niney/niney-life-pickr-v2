@@ -1,12 +1,15 @@
-// 휴게소 원천 7종 → 화면이 쓰는 한 벌(snapshot). 순수 함수 — 네트워크·DB·시계 없음(now 는 인자).
+// 휴게소 원천 8종 → 화면이 쓰는 한 벌(snapshot). 순수 함수 — 네트워크·DB·시계 없음(now 는 인자).
 //
 // 중심은 도로공사 휴게시설 목록(hiwaySvarInfoList)의 6자리 코드. 표준데이터(15025446)는 이름이 그대로 맞아 이름으로,
-// 메뉴·시설·브랜드·위치는 코드로 잇는다. 좌표는 손질 표 → 표준데이터 → 위치 API 순(rest-area-curated 의 원천 오류 참고).
+// 메뉴·시설·브랜드·위치는 코드로 잇는다. 주차면은 연간 파일(rest-area-lots)을 쓴다 — 시설 목록에도 소형·대형·장애인 칸이 있지만
+// 견줄 수 있는 204곳 중 170곳이 틀렸다(기흥(부산) 장애인 454면, 실제 21면). 좌표는 손질 표 → 표준데이터 → 위치 API 순(rest-area-curated 의 원천 오류 참고).
 
-import type { RestAreaDirType, RestAreaFuelType, RestAreaKindType, RestAreaMenuType, RestAreaFacilityType, RestAreaBrandType, RestAreaMenuBriefType, RestAreaRouteType } from '@repo/api-contract';
+import type { RestAreaDirType, RestAreaFuelType, RestAreaKindType, RestAreaMenuType, RestAreaFacilityType, RestAreaBrandType, RestAreaMenuBriefType, RestAreaRouteType, RestAreaCrowdType, RestAreaDetailType } from '@repo/api-contract';
 import { REST_AREA_FACILITIES, REST_AREA_STALE_YEARS, restAreaFacilityLabel, restAreaTowardLabel } from '@repo/utils';
 import { coerceStrOrNull, intOrNull, numOrNull } from '../../lib/narrow.js';
 import type { RawRow, RestAreaRaw } from './ex-api.adapter.js';
+import { parseNoticeRows, type NoticeRow } from './rest-area-notice.js';
+import { REST_AREA_LOTS, type RestAreaLots } from './rest-area-lots.js';
 import {
   CURATED_FUEL_TO_REST,
   CURATED_REST_AREAS,
@@ -28,7 +31,9 @@ export interface RestAreaRecord {
   lng: number | null;
   addr: string | null;
   phone: string | null;
-  parking: { total: number | null; small: number | null; large: number | null; disabled: number | null };
+  parking: RestAreaDetailType['parking'];
+  traffic: RestAreaDetailType['traffic'];
+  crowd: RestAreaCrowdType | null;
   headlineMenus: RestAreaMenuBriefType[];
   menus: RestAreaMenuType[];
   menuUpdatedAt: string | null;
@@ -37,8 +42,11 @@ export interface RestAreaRecord {
   brands: RestAreaBrandType[];
 }
 
+// 꼴이 바뀌면 올린다 — 옛 파일은 읽어서 쓰되 서버가 켜지자마자 새로 받는다(rest-area.service).
+export const SNAPSHOT_VERSION = 2;
+
 export interface RestAreaSnapshot {
-  version: 1;
+  version: number;
   loadedAt: string;
   baseDate: string | null;
   areas: RestAreaRecord[];
@@ -48,6 +56,9 @@ export interface RestAreaSnapshot {
   fuelAt: string | null;
   // 주유소 코드 → { 휴게소 코드, 방향 } — 유가만 새로 받을 때 다시 잇지 않게.
   fuelLinks: Record<string, { restId: string; toward: string | null }>;
+  // 공지는 끝나는 날이 있어 읽을 때 그날 기준으로 잇는다 — 여기에는 원천 문장만.
+  notices: NoticeRow[];
+  noticeAt: string | null;
 }
 
 const text = (v: unknown): string | null => coerceStrOrNull(v)?.replace(/\s+/g, ' ').trim() || null;
@@ -106,7 +117,7 @@ const groupBy = (rows: RawRow[], key: string): Map<string, RawRow[]> => {
 };
 
 // ── 메뉴 ─────────────────────────────────────────────────────────────────────
-const cleanMenuName = (raw: string): string => raw.replace(/^[★☆\s]+/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+const cleanMenuName = (raw: string): string => raw.replace(/^[★☆\s]+|[★☆\s]+$/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
 // 한 끼가 아닌 것 — 목록 한 줄에 '추천 메뉴'로 올리지 않는다(상세에는 그대로 있다).
 const NOT_HEADLINE = /공기밥|추가|옹알|영유아|유아|알뜰간식|실속|할인묶음|ex-?\s*라면|아메리카노|커피|라떼|음료|자율식당/i;
 const HEADLINE_MIN_PRICE = 5000;
@@ -414,7 +425,20 @@ const STD_KIND: Record<string, RestAreaKindType> = { 일반휴게소: 'general',
 // 휴게시설 목록의 '휴게소' 에는 졸음쉼터·쉼터·주차장도 섞여 있다.
 const NOT_REST_AREA = /졸음|행복드림|쉼터|주차장/;
 
-export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date): { snapshot: RestAreaSnapshot; report: BuildReport } => {
+// 주차면·하루 차량 — 나눈 값은 합이 합계와 맞을 때만(표준데이터가 먼저 새것이 되면 합계만 남는다).
+const buildLots = (std: RawRow | null, row: RestAreaLots['rows'][string] | undefined, lots: RestAreaLots): Pick<RestAreaRecord, 'parking' | 'traffic' | 'crowd'> => {
+  const total = (std ? upper0(std['prkplceCo']) : null) ?? row?.total ?? null;
+  const split = row && row.large + row.small + row.disabled === total ? row : null;
+  const daily = row?.daily ?? null;
+  const perLot = daily !== null && total !== null ? Math.round((daily / total) * 10) / 10 : null;
+  return {
+    parking: { total, small: split?.small ?? null, large: split?.large ?? null, disabled: split?.disabled ?? null },
+    traffic: daily !== null && perLot !== null ? { daily, perLot, surveyed: lots.surveyed } : null,
+    crowd: perLot === null ? null : perLot >= lots.busyFrom ? 'busy' : perLot <= lots.quietTo ? 'quiet' : 'normal',
+  };
+};
+
+export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date, lots: RestAreaLots = REST_AREA_LOTS): { snapshot: RestAreaSnapshot; report: BuildReport } => {
   const cutoff = cutoffOf(now);
   const stdByName = new Map(raw.std.flatMap((r) => (text(r['entrpsNm']) ? [[nameKey(text(r['entrpsNm'])!), r] as const] : [])));
   const locById = new Map(raw.locations.flatMap((r) => (text(r['stdRestCd']) ? [[text(r['stdRestCd'])!, r] as const] : [])));
@@ -484,12 +508,7 @@ export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date): { snapshot: 
         lng: at?.lng ?? null,
         addr: text(m['svarAddr']),
         phone: text(std?.['phoneNumber']) ?? formatPhone(text(m['rprsTelNo'])),
-        parking: {
-          total: std ? upper0(std['prkplceCo']) : null,
-          small: upper0(m['cocrPrkgTrcn']),
-          large: upper0(m['fscarPrkgTrcn']),
-          disabled: upper0(m['dspnPrkgTrcn']),
-        },
+        ...buildLots(std, lots.rows[toward ? `${base}(${toward})` : base], lots),
         ...menu,
         facilities: buildFacilities(convs.get(id) ?? [], std, std ? parseRestAreaDate(std['referenceDate']) : null, cutoff),
         brands: buildBrands(brands.get(id) ?? [], cutoff),
@@ -537,7 +556,18 @@ export const buildRestAreaSnapshot = (raw: RestAreaRaw, now: Date): { snapshot: 
   report.fuelStations = Object.values(fuels).reduce((acc, f) => acc + f.length, 0);
   report.fuelUnmatched = unmatched;
   return {
-    snapshot: { version: 1, loadedAt: now.toISOString(), baseDate, areas, routes, fuels, fuelAt: now.toISOString(), fuelLinks: links },
+    snapshot: {
+      version: SNAPSHOT_VERSION,
+      loadedAt: now.toISOString(),
+      baseDate,
+      areas,
+      routes,
+      fuels,
+      fuelAt: now.toISOString(),
+      fuelLinks: links,
+      notices: parseNoticeRows(raw.notices),
+      noticeAt: now.toISOString(),
+    },
     report,
   };
 };

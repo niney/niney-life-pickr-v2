@@ -134,10 +134,12 @@ const EnvSchema = z.object({
 
   // 고속도로 휴게소(일상지도 '휴게소' 레이어) — 한국도로공사 고속도로 공공데이터 포털(data.ex.co.kr) 인증키. data.go.kr 키와
   // 별개이고 하나로 휴게소 API 전부를 부른다(메뉴·시설·브랜드·위치·유가). 비우면 받지 않는다(받아 둔 파일이 있으면 그것만 쓴다).
-  // REST_AREA_CRON(하루 한 번, 약 110콜)·REST_AREA_FUEL_CRON(유가만 3콜) — Asia/Seoul, 빈 값이면 끔. listen 할 때만 돈다.
+  // REST_AREA_CRON(하루 한 번, 약 110콜)·REST_AREA_FUEL_CRON(유가만 3콜)·REST_AREA_NOTICE_CRON(운영 중단·공사 공지만 1콜) —
+  // Asia/Seoul, 빈 값이면 끔. listen 할 때만 돈다.
   EX_API_KEY: z.string().default(''),
   REST_AREA_CRON: z.string().default('20 4 * * *'),
   REST_AREA_FUEL_CRON: z.string().default('50 */3 * * *'),
+  REST_AREA_NOTICE_CRON: z.string().default('5,35 * * * *'),
 
   // 서울시 지하철 API — 모두 data.seoul.go.kr(열린데이터광장) 발급. 발급처가
   // 키를 2종으로 쪼개 둔다: '지하철 인증키'는 실시간 swopenAPI(도착/위치) 전용,

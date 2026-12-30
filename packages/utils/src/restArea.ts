@@ -83,13 +83,46 @@ export const restAreaFuelSummary = (fuels: readonly RestAreaFuelPrices[]): strin
   return parts.length > 0 ? parts.join(' · ') : null;
 };
 
+// ── 공지 ─────────────────────────────────────────────────────────────────────
+export type RestAreaNoticeKind = 'closed' | 'fuel' | 'part' | 'info';
+interface NoticeLike {
+  kind: RestAreaNoticeKind;
+  fuelOpen: boolean;
+  from: string | null;
+}
+export const REST_AREA_NOTICE_LABEL: Record<RestAreaNoticeKind, string> = {
+  closed: '이용 불가',
+  fuel: '주유소 이용 불가',
+  part: '일부 시설 이용 불가',
+  info: '안내',
+};
+// 지금 들를 수 없는 휴게소면 그 공지(아직 시작하지 않은 것은 아니다).
+export const restAreaClosedNotice = <T extends NoticeLike>(notices: readonly T[]): T | null => notices.find((n) => n.kind === 'closed' && n.from === null) ?? null;
+// 지금 기름을 넣을 수 있는지 — 휴게소가 닫혔으면 '주유소 가능' 이라고 적힌 때만.
+export const restAreaFuelOpen = (notices: readonly NoticeLike[]): boolean => {
+  if (notices.some((n) => n.kind === 'fuel' && n.from === null)) return false;
+  const closed = restAreaClosedNotice(notices);
+  return closed === null || closed.fuelOpen;
+};
+// 'YYYY-MM-DD' → '1월 31일', 올해가 아니면 '2027년 1월 31일'.
+export const formatRestAreaDate = (date: string, today: string): string => {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return `${date.slice(0, 4) === today.slice(0, 4) ? '' : `${y}년 `}${m}월 ${d}일`;
+};
+
+// ── 붐빔 ─────────────────────────────────────────────────────────────────────
+export type RestAreaCrowdKey = 'busy' | 'normal' | 'quiet';
+export const REST_AREA_CROWD_LABEL: Record<RestAreaCrowdKey, string> = { busy: '붐비는 편', normal: '보통', quiet: '여유로운 편' };
+
 // ── 마커 ─────────────────────────────────────────────────────────────────────
 // 갈색 — 일상지도의 기존 점 색(파랑·주황·초록·인디고·분홍·청록·보라)과 색상환에서 떨어지고, 전국 화면에서 셀 버블과
 // 섞여도 갈린다. 화장실·병의원과 같은 원/핀 프레임, 아이콘은 컵.
 export const REST_AREA_COLOR = '#6d4c41';
 const REST_AREA_ICON =
   '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5v2"/><path d="M12.5 3.5v2"/>';
-export function buildRestAreaMarkerDataUrl(selected: boolean): string {
-  const opts = { fill: REST_AREA_COLOR, innerSvg: REST_AREA_ICON };
+// 닫힌 휴게소는 회색 — 색만으로 알리지 않는다(라벨·목록에 '이용 불가' 를 함께 적는다).
+export const REST_AREA_CLOSED_COLOR = '#8a8f98';
+export function buildRestAreaMarkerDataUrl(selected: boolean, closed = false): string {
+  const opts = { fill: closed ? REST_AREA_CLOSED_COLOR : REST_AREA_COLOR, innerSvg: REST_AREA_ICON };
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(selected ? buildPinMarkerSvg(opts) : buildCircleMarkerSvg(opts));
 }

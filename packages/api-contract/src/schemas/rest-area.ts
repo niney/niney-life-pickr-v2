@@ -29,6 +29,25 @@ export const RestAreaEv = z.object({
 });
 export type RestAreaEvType = z.infer<typeof RestAreaEv>;
 
+// 도로공사 실시간 안내에서 읽은 공지 — 문장을 규칙으로 읽은 것이라 원문(text)을 늘 함께 준다.
+export const RestAreaNotice = z.object({
+  // closed = 휴게소 이용 불가, fuel = 주유소 이용 불가, part = 일부 시설 이용 불가, info = 그 밖의 안내.
+  kind: z.enum(['closed', 'fuel', 'part', 'info']),
+  // 휴게소는 닫혀도 주유소는 연다고 적힌 경우.
+  fuelOpen: z.boolean(),
+  text: z.string(),
+  registeredAt: z.string(),
+  // 아직 시작하지 않았으면 시작하는 날, 이미 시작했거나 모르면 null.
+  from: z.string().nullable(),
+  // 끝나는 날. 적혀 있지 않으면 null.
+  until: z.string().nullable(),
+});
+export type RestAreaNoticeType = z.infer<typeof RestAreaNotice>;
+
+// 붐비는 정도 — 하루 차량 ÷ 주차면을 전국과 견준 것(위 25% busy · 아래 25% quiet). 실시간이 아니라 평일 하루 조사.
+export const RestAreaCrowd = z.enum(['busy', 'normal', 'quiet']);
+export type RestAreaCrowdType = z.infer<typeof RestAreaCrowd>;
+
 export const RestAreaMenuBrief = z.object({ name: z.string(), price: z.number().int() });
 export type RestAreaMenuBriefType = z.infer<typeof RestAreaMenuBrief>;
 
@@ -52,6 +71,9 @@ export const RestAreaSummary = z.object({
   menuCount: z.number().int().min(0),
   fuels: z.array(RestAreaFuel),
   ev: RestAreaEv.nullable(),
+  // 지금 걸린 공지(심한 것 먼저).
+  notices: z.array(RestAreaNotice),
+  crowd: RestAreaCrowd.nullable(),
 });
 export type RestAreaSummaryType = z.infer<typeof RestAreaSummary>;
 
@@ -75,6 +97,8 @@ export const RestAreaListResult = z.object({
   // 메뉴·시설을 받은 시각 / 유가를 받은 시각.
   loadedAt: z.string(),
   fuelAt: z.string().nullable(),
+  // 공지를 받은 시각.
+  noticeAt: z.string().nullable(),
 });
 export type RestAreaListResultType = z.infer<typeof RestAreaListResult>;
 
@@ -122,13 +146,15 @@ export const RestAreaDetail = RestAreaSummary.extend({
   routeName: z.string(),
   addr: z.string().nullable(),
   phone: z.string().nullable(),
-  // 주차면 수 — 표준데이터는 합계만, 도로공사 자료는 소형·대형·장애인으로 나뉜다. 모르면 null.
+  // 주차면 수(전국휴게소정보표준데이터 · 도로공사 주차장 현황). 나눈 값은 합이 total 과 맞을 때만 준다. 모르면 null.
   parking: z.object({
     total: z.number().int().nullable(),
     small: z.number().int().nullable(),
     large: z.number().int().nullable(),
     disabled: z.number().int().nullable(),
   }),
+  // 하루 차량 조사(평일 24시간). perLot = 주차 한 면당 하루 차량. 조사하지 않은 곳은 null.
+  traffic: z.object({ daily: z.number().int(), perLot: z.number(), surveyed: z.string() }).nullable(),
   menus: z.array(RestAreaMenu),
   // 가장 최근에 고친 메뉴의 날 'YYYY-MM-DD'. menuStale = 전부 3년 넘은 값.
   menuUpdatedAt: z.string().nullable(),
@@ -138,6 +164,7 @@ export const RestAreaDetail = RestAreaSummary.extend({
   evStations: z.array(RestAreaEvStation),
   baseDate: z.string().nullable(),
   fuelAt: z.string().nullable(),
+  noticeAt: z.string().nullable(),
 });
 export type RestAreaDetailType = z.infer<typeof RestAreaDetail>;
 

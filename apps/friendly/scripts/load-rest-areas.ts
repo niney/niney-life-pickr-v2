@@ -8,6 +8,7 @@
 import { resolve } from 'node:path';
 import { fetchRestAreaRaw } from '../src/modules/rest-area/ex-api.adapter.js';
 import { buildRestAreaSnapshot } from '../src/modules/rest-area/rest-area-build.js';
+import { linkNotices } from '../src/modules/rest-area/rest-area-notice.js';
 import { REST_AREA_SNAPSHOT_FILE, readSnapshotFile, snapshotProblem, writeSnapshotFile } from '../src/modules/rest-area/rest-area.service.js';
 
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -29,6 +30,11 @@ const main = async (): Promise<void> => {
   console.log(`메뉴 ${n(report.menus)}개 · 추천 메뉴를 보일 곳 ${report.headlineAreas} · 메뉴가 전부 오래된 곳 ${report.staleMenuAreas}`);
   console.log(`주유소 ${report.fuelStations}곳 · 휴게소를 못 찾은 주유소 ${listOr(report.fuelUnmatched)}`);
   console.log(`살필 곳 — 두 원천 좌표가 2km 넘게 다름: ${listOr(report.coordConflicts)} / 표준데이터에만 있음: ${listOr(report.stdUnmatched)}`);
+  const { byArea, unmatched } = linkNotices(snapshot.notices, snapshot.areas, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }));
+  console.log(`공지 ${snapshot.notices.length}건 — 휴게소를 못 찾은 공지 ${listOr(unmatched)}`);
+  for (const a of snapshot.areas) {
+    for (const x of byArea.get(a.id) ?? []) console.log(`  [${x.kind}${x.from ? ` ${x.from}부터` : ''}${x.until ? ` ~${x.until}` : ''}${x.fuelOpen ? ' 주유소 가능' : ''}] ${a.name}(${a.toward ?? ''}) — ${x.text}`);
+  }
   if (SHOW_ROUTES) {
     for (const r of snapshot.routes) {
       const on = snapshot.areas.filter((a) => a.routeCode === r.code).sort((a, b) => a.seq - b.seq);

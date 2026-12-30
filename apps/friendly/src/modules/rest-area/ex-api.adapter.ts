@@ -1,8 +1,8 @@
 // 한국도로공사 고속도로 공공데이터 포털(data.ex.co.kr) 어댑터 — 휴게소 메뉴·시설·브랜드·위치·유가(EX_API_KEY 하나로 전부)
-// + 전국휴게소정보표준데이터(data.go.kr 15025446, DATA_GO_KR_API_KEY).
+// + 실시간 안내(휴게소 운영 중단·공사 공지) + 전국휴게소정보표준데이터(data.go.kr 15025446, DATA_GO_KR_API_KEY).
 //
 // 실측(2026-12-30):
-//   · 성공도 HTTP 202 로 온다. 봉투 { code:'SUCCESS', message, count, list:[…] }.
+//   · 성공도 HTTP 202 로 온다. 봉투 { code:'SUCCESS', message, count, list:[…] }. 실시간 안내만 목록 칸이 realTimeSMSList.
 //   · numOfRows=99 로 쪽을 나눈다(메뉴 7,252행 = 74쪽). hiwaySvarInfoList 는 쪽 번호와 무관하게 전부 준다.
 //   · curl 의 기본 요청은 방화벽이 400 'Request Blocked' HTML 로 막고 Node fetch 는 통과한다 — 막히면 JSON 이 아니라 HTML 이다.
 // 키는 로그·에러에 싣지 않는다(requestUrl 은 '***').
@@ -21,8 +21,10 @@ export const EX_PATHS = {
   convs: 'restinfo/restConvList',
   brands: 'restinfo/restBrandList',
   fuels: 'business/curStateStation',
+  notices: 'burstInfo/realTimeSms',
 } as const;
 export type ExDataset = keyof typeof EX_PATHS;
+const listKeyOf = (dataset: ExDataset): string => (dataset === 'notices' ? 'realTimeSMSList' : 'list');
 
 export const STD_REST_AREA_URL = 'https://api.data.go.kr/openapi/tn_pubr_public_rest_area_api';
 
@@ -85,7 +87,8 @@ const fetchExPage = async (dataset: ExDataset, pageNo: number, apiKey: string, o
       const message = isObject(json) ? coerceStrOrNull(json['message']) : null;
       throw new ExApiError(`도로공사 오류: ${message ?? '알 수 없는 응답'}`, { statusCode: 503, requestUrl, responseText: text.slice(0, 300) });
     }
-    const rows = Array.isArray(json['list']) ? json['list'].filter(isObject) : [];
+    const list = json[listKeyOf(dataset)];
+    const rows = Array.isArray(list) ? list.filter(isObject) : [];
     return { rows, count: intOrNull(json['count']) ?? rows.length };
   }
   throw last ?? new ExApiError('도로공사 호출 실패', { requestUrl });
@@ -121,10 +124,11 @@ export interface RestAreaRaw {
   convs: RawRow[];
   brands: RawRow[];
   fuels: RawRow[];
+  notices: RawRow[];
   std: RawRow[];
 }
 
-// 원천 7종을 모두 받는다 — 작은 것 6종을 함께, 쪽이 많은 메뉴는 따로 이어서(동시 요청이 몰리지 않게).
+// 원천 8종을 모두 받는다 — 작은 것을 먼저 함께, 쪽이 많은 메뉴는 따로 이어서(동시 요청이 몰리지 않게).
 export const fetchRestAreaRaw = async (keys: { exKey: string; dataGoKrKey: string }, opts: ExCallOptions = {}): Promise<RestAreaRaw> => {
   const [facilities, locations, fuels, std] = await Promise.all([
     fetchExAll('facilities', keys.exKey, opts),
@@ -132,7 +136,11 @@ export const fetchRestAreaRaw = async (keys: { exKey: string; dataGoKrKey: strin
     fetchExAll('fuels', keys.exKey, opts),
     fetchStdRestAreas(keys.dataGoKrKey, opts),
   ]);
-  const [convs, brands] = await Promise.all([fetchExAll('convs', keys.exKey, opts), fetchExAll('brands', keys.exKey, opts)]);
+  const [convs, brands, notices] = await Promise.all([
+    fetchExAll('convs', keys.exKey, opts),
+    fetchExAll('brands', keys.exKey, opts),
+    fetchExAll('notices', keys.exKey, opts),
+  ]);
   const foods = await fetchExAll('foods', keys.exKey, opts);
-  return { facilities, locations, foods, convs, brands, fuels, std };
+  return { facilities, locations, foods, convs, brands, fuels, notices, std };
 };

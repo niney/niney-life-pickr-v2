@@ -1,4 +1,4 @@
-// 휴게소 서비스 — 원천을 하루 한 번(유가는 몇 시간마다) 받아 메모리와 파일 하나(data/rest-area/snapshot.json)에 두고, 요청은
+// 휴게소 서비스 — 원천을 하루 한 번(유가는 몇 시간마다, 공지는 30분마다) 받아 메모리와 파일 하나(data/rest-area/snapshot.json)에 두고, 요청은
 // 그것만 읽는다. 표를 만들지 않은 까닭: 전부 합쳐 몇 MB 이고 항상 통째로 갈아 끼우며 다른 표와 조인하지 않는다 — DB 쓰기
 // 잠금(운영에서 겪은 병목)을 늘리지 않고 마이그레이션 없이 배포된다. 단일 인스턴스라 메모리 한 벌로 충분하다.
 //
@@ -9,10 +9,11 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Cron } from 'croner';
 import type { PrismaClient } from '@prisma/client';
-import type { RestAreaDetailType, RestAreaEvStationType, RestAreaEvType, RestAreaListResultType, RestAreaSummaryType } from '@repo/api-contract';
+import type { RestAreaDetailType, RestAreaEvStationType, RestAreaEvType, RestAreaListResultType, RestAreaNoticeType, RestAreaSummaryType } from '@repo/api-contract';
 import { fetchExAll, fetchRestAreaRaw, type FetchLike } from './ex-api.adapter.js';
-import { buildFuels, buildRestAreaSnapshot, type BuildReport, type RestAreaRecord, type RestAreaSnapshot } from './rest-area-build.js';
+import { SNAPSHOT_VERSION, buildFuels, buildRestAreaSnapshot, type BuildReport, type RestAreaRecord, type RestAreaSnapshot } from './rest-area-build.js';
 import { linkRestAreaEv } from './rest-area-ev.js';
+import { linkNotices, parseNoticeRows } from './rest-area-notice.js';
 
 export const REST_AREA_SNAPSHOT_FILE = 'data/rest-area/snapshot.json';
 
@@ -39,6 +40,9 @@ const REFRESH_IF_OLDER_MS = 26 * 60 * 60_000;
 const EV_LINK_TTL_MS = 24 * 60 * 60_000;
 const EV_STATUS_TTL_MS = 60_000;
 
+// 한국 날짜 'YYYY-MM-DD'.
+const kstDate = (d: Date): string => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
+
 const menuTotal = (s: RestAreaSnapshot): number => s.areas.reduce((acc, a) => acc + a.menus.length, 0);
 
 // 새로 받은 것이 쓸 만한지 — 아니면 까닭을 돌려준다.
@@ -54,7 +58,15 @@ export const snapshotProblem = (next: RestAreaSnapshot, prev: RestAreaSnapshot |
 export const readSnapshotFile = async (path: string): Promise<RestAreaSnapshot | null> => {
   try {
     const json = JSON.parse(await readFile(path, 'utf-8')) as RestAreaSnapshot;
-    return json.version === 1 && Array.isArray(json.areas) ? json : null;
+    if (!Array.isArray(json.areas) || !(json.version <= SNAPSHOT_VERSION)) return null;
+    if (json.version === SNAPSHOT_VERSION) return json;
+    // 옛 꼴 — 새로 받는 몇 초 동안만 쓴다. 그때 없던 칸은 비우고, 틀렸던 주차면 나눔은 버린다.
+    return {
+      ...json,
+      areas: json.areas.map((a) => ({ ...a, parking: { total: a.parking.total, small: null, large: null, disabled: null }, traffic: null, crowd: null })),
+      notices: [],
+      noticeAt: null,
+    };
   } catch {
     // 없음·깨짐 — 새로 받으면 된다.
     return null;
@@ -77,6 +89,7 @@ export interface RestAreaServiceDeps {
   // 빈 문자열이면 자동 갱신 안 함.
   cron: string;
   fuelCron: string;
+  noticeCron: string;
   fetchImpl?: FetchLike;
   now?: () => Date;
 }
@@ -97,6 +110,7 @@ export class RestAreaService {
   private jobs: Cron[] = [];
   private running = false;
   private evLinks: { at: number; snapshotAt: string; links: Map<string, string[]> } | null = null;
+  private notices: { key: string; byArea: Map<string, RestAreaNoticeType[]> } | null = null;
   private evStatus: { at: number; rows: Map<string, EvRow> } | null = null;
 
   constructor(private readonly deps: RestAreaServiceDeps) {}
@@ -107,7 +121,7 @@ export class RestAreaService {
 
   // ── 갱신 ───────────────────────────────────────────────────────────────────
   async start(): Promise<void> {
-    const { cron, fuelCron, exKey, dataGoKrKey, log } = this.deps;
+    const { cron, fuelCron, noticeCron, exKey, dataGoKrKey, log } = this.deps;
     if (!exKey || !dataGoKrKey) {
       log.warn({ exKey: Boolean(exKey), dataGoKrKey: Boolean(dataGoKrKey) }, '[rest-area] 키가 없어 휴게소 자료를 받지 않습니다(EX_API_KEY · DATA_GO_KR_API_KEY)');
       return;
@@ -115,9 +129,13 @@ export class RestAreaService {
     const opts = { timezone: 'Asia/Seoul', unref: true, catch: true } as const;
     if (cron) this.jobs.push(new Cron(cron, { ...opts, name: 'rest-area' }, () => void this.refresh()));
     if (fuelCron) this.jobs.push(new Cron(fuelCron, { ...opts, name: 'rest-area-fuel' }, () => void this.refreshFuel()));
+    if (noticeCron) this.jobs.push(new Cron(noticeCron, { ...opts, name: 'rest-area-notice' }, () => void this.refreshNotices()));
     if (!cron) return;
     const current = await this.load();
-    if (!current || this.now().getTime() - Date.parse(current.loadedAt) > REFRESH_IF_OLDER_MS) await this.refresh();
+    const outdated = !current || current.version !== SNAPSHOT_VERSION || this.now().getTime() - Date.parse(current.loadedAt) > REFRESH_IF_OLDER_MS;
+    // 전부 받으면 공지도 함께 온다. 아니면 공지만 — 꺼져 있던 사이 닫힌 곳을 바로 알리려고.
+    if (outdated) await this.refresh();
+    else if (noticeCron) await this.refreshNotices();
   }
 
   stop(): void {
@@ -197,6 +215,44 @@ export class RestAreaService {
     }
   }
 
+  // 공지만 새로 — 1콜. 닫힌 휴게소를 늦게 알리지 않게 자주 받는다. 하나도 없으면 원천 이상으로 보고 이전 것을 둔다(늘 수십 건이 있다).
+  async refreshNotices(): Promise<number | null> {
+    if (this.running) return null;
+    this.running = true;
+    try {
+      const current = await this.load();
+      if (!current) return null;
+      const raw = await fetchExAll('notices', this.deps.exKey, { fetchImpl: this.deps.fetchImpl });
+      if (raw.length === 0) {
+        this.deps.log.warn({}, '[rest-area] 공지가 하나도 없어 이전 것을 그대로 씁니다');
+        return null;
+      }
+      const notices = parseNoticeRows(raw);
+      const changed = JSON.stringify(notices) !== JSON.stringify(current.notices);
+      this.snapshot = { ...current, notices, noticeAt: this.now().toISOString() };
+      if (changed) {
+        await writeSnapshotFile(this.deps.snapshotPath, this.snapshot);
+        const { byArea, unmatched } = linkNotices(notices, current.areas, kstDate(this.now()));
+        const closed = current.areas.filter((a) => byArea.get(a.id)?.some((n) => n.kind === 'closed' && n.from === null)).map((a) => `${a.name}(${a.toward ?? ''})`);
+        this.deps.log.info({ notices: notices.length, closed, unmatched }, '[rest-area] 휴게소 공지 갱신');
+      }
+      return notices.length;
+    } catch (e) {
+      this.deps.log.warn({ err: e }, '[rest-area] 공지 받기 실패 — 이전 것을 그대로 씁니다');
+      return null;
+    } finally {
+      this.running = false;
+    }
+  }
+
+  // 공지를 휴게소에 잇기 — 날이 바뀌면(끝나는 날) 다시 잇는다.
+  private noticesOf(s: RestAreaSnapshot): Map<string, RestAreaNoticeType[]> {
+    const today = kstDate(this.now());
+    const key = `${s.loadedAt}|${s.noticeAt ?? ''}|${today}`;
+    if (this.notices?.key !== key) this.notices = { key, byArea: linkNotices(s.notices, s.areas, today).byArea };
+    return this.notices.byArea;
+  }
+
   // ── 조회 ───────────────────────────────────────────────────────────────────
   private async requireSnapshot(): Promise<RestAreaSnapshot> {
     const s = await this.load();
@@ -247,12 +303,14 @@ export class RestAreaService {
   async list(): Promise<RestAreaListResultType> {
     const s = await this.requireSnapshot();
     const evOf = await this.getEv(s);
+    const notices = this.noticesOf(s);
     return {
-      items: s.areas.map((a) => toSummary(a, s, evOf(a.id))),
+      items: s.areas.map((a) => toSummary(a, s, evOf(a.id), notices.get(a.id) ?? [])),
       routes: s.routes,
       baseDate: s.baseDate,
       loadedAt: s.loadedAt,
       fuelAt: s.fuelAt,
+      noticeAt: s.noticeAt,
     };
   }
 
@@ -262,11 +320,12 @@ export class RestAreaService {
     if (!a) throw new RestAreaServiceError('해당 휴게소를 찾을 수 없습니다.', 404);
     const ev = (await this.getEv(s))(id);
     return {
-      ...toSummary(a, s, ev),
+      ...toSummary(a, s, ev, this.noticesOf(s).get(id) ?? []),
       routeName: s.routes.find((r) => r.code === a.routeCode)?.name ?? '',
       addr: a.addr,
       phone: a.phone,
       parking: a.parking,
+      traffic: a.traffic,
       menus: a.menus,
       menuUpdatedAt: a.menuUpdatedAt,
       menuStale: a.menuStale,
@@ -284,6 +343,7 @@ export class RestAreaService {
       ),
       baseDate: s.baseDate,
       fuelAt: s.fuelAt,
+      noticeAt: s.noticeAt,
     };
   }
 }
@@ -295,7 +355,7 @@ const toEv = (rows: EvRow[]): RestAreaEvType | null => {
   return { chargers: sum('chargerCount'), fast: sum('fastCount'), available: sum('availableCount'), statusAt: statusAt?.toISOString() ?? null };
 };
 
-const toSummary = (a: RestAreaRecord, s: RestAreaSnapshot, ev: EvRow[]): RestAreaSummaryType => ({
+const toSummary = (a: RestAreaRecord, s: RestAreaSnapshot, ev: EvRow[], notices: RestAreaNoticeType[]): RestAreaSummaryType => ({
   id: a.id,
   name: a.name,
   toward: a.toward,
@@ -309,4 +369,6 @@ const toSummary = (a: RestAreaRecord, s: RestAreaSnapshot, ev: EvRow[]): RestAre
   menuCount: a.menus.length,
   fuels: s.fuels[a.id] ?? [],
   ev: toEv(ev),
+  notices,
+  crowd: a.crowd,
 });
