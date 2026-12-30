@@ -4,7 +4,7 @@
 > 인증·CORS·에러·한도 설명은 [README.md](README.md), 스키마 전체는 [openapi.json](openapi.json).
 
 - 기준 URL: `https://ninelife.kr` (경로에 `/api/v1` 포함)
-- 엔드포인트 217개 — 공개 84 · 선택 인증 21 · 로그인 112. 어드민(`/api/v1/admin/**`)은 제외.
+- 엔드포인트 219개 — 공개 86 · 선택 인증 21 · 로그인 112. 어드민(`/api/v1/admin/**`)은 제외.
 - 인증: `공개` = 토큰 불필요, `선택` = 토큰 없이도 되고 있으면 회원으로 처리(한도·자동 저장 등), `로그인` = `Authorization: Bearer <token>` 필수.
 - 한도: 라우트별 IP당 요청 수. 빈 칸은 전역 백스톱(IP당 분당 1000). `설정값` = 어드민 설정(usage-quota)에서 결정.
 - 입력: 쿼리 파라미터(`*` 필수), `header` = 요청 헤더, `body` = JSON 본문. 경로 파라미터는 경로에 `:name` 형태로 표시.
@@ -215,6 +215,13 @@
 | POST | `/api/v1/restaurants/:placeId/qa` | 선택 | 설정값/분 | body | 맛집 리뷰 기반 질문 답변(RAG) — 근거 리뷰 인용, 선택 인증, 같은 질문 20분 캐시, 일일 한도 |
 | GET | `/api/v1/restaurants/:placeId/qa/ready` | 공개 |  |  | 맛집 리뷰 Q&A 준비 여부 — 검색 가능(임베딩 완료) 리뷰 수, LLM 호출 없음 |
 | GET | `/api/v1/settings/map/public` | 공개 |  |  | 지도 타일(VWorld WMTS) 공개 설정·API 키 조회 — 키 미등록이면 404 |
+
+## rest-area
+
+| 메서드 | 경로 | 인증 | 한도 | 입력 | 설명 |
+|---|---|---|---|---|---|
+| GET | `/api/v1/rest-areas` | 공개 | 240/분 |  | 전국 고속도로 휴게소 — 위치·방향·추천 메뉴·유가·충전기 요약과 노선 목록 |
+| GET | `/api/v1/rest-areas/:id` | 공개 | 240/분 |  | 휴게소 한 곳 — 메뉴 전체·유가·충전소·편의시설·브랜드·주차·전화 |
 
 ## restaurant-favorite
 

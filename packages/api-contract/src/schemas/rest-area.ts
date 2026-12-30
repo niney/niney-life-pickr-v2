@@ -1,0 +1,145 @@
+import { z } from 'zod';
+
+// 고속도로 휴게소 — 일상지도 '휴게소' 레이어의 공개 조회 계약. 전국 270곳 남짓이라 지도 영역(bbox)으로 나누지 않고 요약을
+// 한 번에 전부 준다(노선·방향 고르기·지도 점·거리순은 클라이언트). 메뉴·시설·충전소는 상세에서.
+// 일상지도의 LifeMapLayer 와 따로 둔다 — 그쪽은 걸어갈 거리(bbox·반경 3km)가 전제라 휴게소와 맞지 않는다.
+
+export const RestAreaKind = z.enum(['general', 'truck', 'simple', 'temporary']);
+export type RestAreaKindType = z.infer<typeof RestAreaKind>;
+
+// fwd = 노선 축에서 남쪽(동서 노선이면 동쪽)으로 가는 쪽, bwd = 반대.
+export const RestAreaDir = z.enum(['fwd', 'bwd']);
+export type RestAreaDirType = z.infer<typeof RestAreaDir>;
+
+// 주유소 값(원/L) — 통합 휴게소는 방향마다 주유소가 따로라 여러 개일 수 있다. 없는 유종은 null.
+export const RestAreaFuel = z.object({
+  toward: z.string().nullable(),
+  gasoline: z.number().int().nullable(),
+  diesel: z.number().int().nullable(),
+  lpg: z.number().int().nullable(),
+});
+export type RestAreaFuelType = z.infer<typeof RestAreaFuel>;
+
+// 전기차 충전기 — 환경공단 자료(주차 메뉴와 같은 표, 상태 10분 갱신)에서 휴게소에 이어 붙인 합계.
+export const RestAreaEv = z.object({
+  chargers: z.number().int().min(0),
+  fast: z.number().int().min(0),
+  available: z.number().int().min(0),
+  statusAt: z.string().nullable(),
+});
+export type RestAreaEvType = z.infer<typeof RestAreaEv>;
+
+export const RestAreaMenuBrief = z.object({ name: z.string(), price: z.number().int() });
+export type RestAreaMenuBriefType = z.infer<typeof RestAreaMenuBrief>;
+
+export const RestAreaSummary = z.object({
+  // 도로공사 휴게시설 코드(6자리).
+  id: z.string(),
+  // 방향을 뺀 이름("기흥")과 이름 속 목적지("부산"). 방향이 없는 곳(통합·양방향)은 null.
+  name: z.string(),
+  toward: z.string().nullable(),
+  kind: RestAreaKind,
+  routeCode: z.string(),
+  // 들어갈 수 있는 방향 — 통합 휴게소는 둘 다.
+  dirs: z.array(RestAreaDir).min(1),
+  // 노선 안 순서(fwd 로 갈 때 만나는 순서, 0부터). bwd 는 거꾸로 읽는다.
+  seq: z.number().int().min(0),
+  // 위치를 확인하지 못한 곳은 null(지도에 안 보이고 목록에만).
+  lat: z.number().nullable(),
+  lng: z.number().nullable(),
+  // 휴게소가 추천·인기로 표시한 메뉴 중 앞 2개(최근 3년 안에 고친 값만).
+  headlineMenus: z.array(RestAreaMenuBrief),
+  menuCount: z.number().int().min(0),
+  fuels: z.array(RestAreaFuel),
+  ev: RestAreaEv.nullable(),
+});
+export type RestAreaSummaryType = z.infer<typeof RestAreaSummary>;
+
+export const RestAreaRoute = z.object({
+  code: z.string(),
+  // 고속도로 번호(1, 10, 451 …). 모르면 null.
+  no: z.number().int().nullable(),
+  name: z.string(),
+  count: z.number().int().min(1),
+  // 방향 고르기 이름("부산 방향"). 한쪽에만 휴게소가 있으면 하나.
+  directions: z.array(z.object({ dir: RestAreaDir, label: z.string() })),
+});
+export type RestAreaRouteType = z.infer<typeof RestAreaRoute>;
+
+export const RestAreaListResult = z.object({
+  items: z.array(RestAreaSummary),
+  // 고속도로 번호 오름차순.
+  routes: z.array(RestAreaRoute),
+  // 전국휴게소정보표준데이터 기준일 'YYYY-MM-DD'.
+  baseDate: z.string().nullable(),
+  // 메뉴·시설을 받은 시각 / 유가를 받은 시각.
+  loadedAt: z.string(),
+  fuelAt: z.string().nullable(),
+});
+export type RestAreaListResultType = z.infer<typeof RestAreaListResult>;
+
+export const RestAreaMenu = z.object({
+  name: z.string(),
+  // 오래된 메뉴(menuStale)는 가격을 주지 않는다(null).
+  price: z.number().int().nullable(),
+  desc: z.string().nullable(),
+  // 휴게소가 표시한 추천·인기·프리미엄.
+  recommended: z.boolean(),
+  best: z.boolean(),
+  premium: z.boolean(),
+  // 여름·겨울에만 파는 메뉴. 사철이면 null.
+  season: z.enum(['summer', 'winter']).nullable(),
+});
+export type RestAreaMenuType = z.infer<typeof RestAreaMenu>;
+
+export const RestAreaFacility = z.object({
+  // @repo/utils REST_AREA_FACILITIES 의 코드.
+  code: z.string(),
+  desc: z.string().nullable(),
+  // 'HH:MM~HH:MM'. 24시간이거나 모르면 null.
+  hours: z.string().nullable(),
+  // 원천에 등록된 날 'YYYY-MM-DD'.
+  asOf: z.string().nullable(),
+  // 등록된 지 3년이 넘은 값.
+  stale: z.boolean(),
+});
+export type RestAreaFacilityType = z.infer<typeof RestAreaFacility>;
+
+export const RestAreaBrand = z.object({ name: z.string(), hours: z.string().nullable() });
+export type RestAreaBrandType = z.infer<typeof RestAreaBrand>;
+
+export const RestAreaEvStation = z.object({
+  id: z.string(),
+  name: z.string(),
+  operator: z.string().nullable(),
+  chargers: z.number().int().min(0),
+  fast: z.number().int().min(0),
+  available: z.number().int().min(0),
+});
+export type RestAreaEvStationType = z.infer<typeof RestAreaEvStation>;
+
+export const RestAreaDetail = RestAreaSummary.extend({
+  routeName: z.string(),
+  addr: z.string().nullable(),
+  phone: z.string().nullable(),
+  // 주차면 수 — 표준데이터는 합계만, 도로공사 자료는 소형·대형·장애인으로 나뉜다. 모르면 null.
+  parking: z.object({
+    total: z.number().int().nullable(),
+    small: z.number().int().nullable(),
+    large: z.number().int().nullable(),
+    disabled: z.number().int().nullable(),
+  }),
+  menus: z.array(RestAreaMenu),
+  // 가장 최근에 고친 메뉴의 날 'YYYY-MM-DD'. menuStale = 전부 3년 넘은 값.
+  menuUpdatedAt: z.string().nullable(),
+  menuStale: z.boolean(),
+  facilities: z.array(RestAreaFacility),
+  brands: z.array(RestAreaBrand),
+  evStations: z.array(RestAreaEvStation),
+  baseDate: z.string().nullable(),
+  fuelAt: z.string().nullable(),
+});
+export type RestAreaDetailType = z.infer<typeof RestAreaDetail>;
+
+export const RestAreaDetailParams = z.object({ id: z.string().regex(/^\d{1,10}$/, '휴게소 코드는 숫자여야 합니다.') });
+export type RestAreaDetailParamsType = z.infer<typeof RestAreaDetailParams>;

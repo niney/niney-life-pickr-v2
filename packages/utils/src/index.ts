@@ -26,6 +26,7 @@ export * from './lifeMap.js';
 export * from './lifeMapMarker.js';
 export * from './lifeStore.js';
 export * from './lifeFlood.js';
+export * from './restArea.js';
 export * from './sea.js';
 export * from './parking.js';
 export * from './parkingMarker.js';

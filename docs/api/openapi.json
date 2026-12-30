@@ -33902,6 +33902,727 @@
         }
       }
     },
+    "/api/v1/rest-areas": {
+      "get": {
+        "summary": "전국 고속도로 휴게소 — 위치·방향·추천 메뉴·유가·충전기 요약과 노선 목록",
+        "tags": [
+          "rest-area"
+        ],
+        "description": "전국 270곳 남짓을 한 번에 준다. dirs 는 들어갈 수 있는 방향(fwd = 노선의 남쪽·동쪽으로 가는 쪽, bwd = 반대)이고 seq 는 fwd 로 갈 때 만나는 순서(bwd 는 거꾸로). 방향 이름은 routes[].directions 에 있다. 유가는 원/L, 메뉴는 하루 한 번·유가는 몇 시간마다 새로 받는다. 출처: 한국도로공사.",
+        "x-auth": "public",
+        "x-rate-limit": {
+          "max": 240,
+          "timeWindow": "1 minute"
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "toward": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "general",
+                              "truck",
+                              "simple",
+                              "temporary"
+                            ]
+                          },
+                          "routeCode": {
+                            "type": "string"
+                          },
+                          "dirs": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "fwd",
+                                "bwd"
+                              ]
+                            },
+                            "minItems": 1
+                          },
+                          "seq": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "lat": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "lng": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "headlineMenus": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "price": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "price"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "menuCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "fuels": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "toward": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "gasoline": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "diesel": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "lpg": {
+                                  "type": "integer",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "toward",
+                                "gasoline",
+                                "diesel",
+                                "lpg"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "ev": {
+                            "type": "object",
+                            "properties": {
+                              "chargers": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "fast": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "available": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "statusAt": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "chargers",
+                              "fast",
+                              "available",
+                              "statusAt"
+                            ],
+                            "additionalProperties": false,
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "toward",
+                          "kind",
+                          "routeCode",
+                          "dirs",
+                          "seq",
+                          "lat",
+                          "lng",
+                          "headlineMenus",
+                          "menuCount",
+                          "fuels",
+                          "ev"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "routes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "no": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "directions": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "dir": {
+                                  "type": "string",
+                                  "enum": [
+                                    "fwd",
+                                    "bwd"
+                                  ]
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "dir",
+                                "label"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "no",
+                          "name",
+                          "count",
+                          "directions"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "baseDate": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "loadedAt": {
+                      "type": "string"
+                    },
+                    "fuelAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "routes",
+                    "baseDate",
+                    "loadedAt",
+                    "fuelAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rest-areas/{id}": {
+      "get": {
+        "summary": "휴게소 한 곳 — 메뉴 전체·유가·충전소·편의시설·브랜드·주차·전화",
+        "tags": [
+          "rest-area"
+        ],
+        "description": "3년 넘게 고치지 않은 메뉴만 있는 곳은 menuStale=true 이고 가격을 주지 않는다(null). 편의시설의 stale 은 등록된 지 3년이 넘은 값.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,10}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "x-auth": "public",
+        "x-rate-limit": {
+          "max": 240,
+          "timeWindow": "1 minute"
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "toward": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "general",
+                        "truck",
+                        "simple",
+                        "temporary"
+                      ]
+                    },
+                    "routeCode": {
+                      "type": "string"
+                    },
+                    "dirs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "fwd",
+                          "bwd"
+                        ]
+                      },
+                      "minItems": 1
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "lat": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "lng": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "headlineMenus": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "price": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "price"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "menuCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "fuels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "toward": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "gasoline": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "diesel": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "lpg": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "toward",
+                          "gasoline",
+                          "diesel",
+                          "lpg"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "ev": {
+                      "type": "object",
+                      "properties": {
+                        "chargers": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "fast": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "available": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "statusAt": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "chargers",
+                        "fast",
+                        "available",
+                        "statusAt"
+                      ],
+                      "additionalProperties": false,
+                      "nullable": true
+                    },
+                    "routeName": {
+                      "type": "string"
+                    },
+                    "addr": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "phone": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "parking": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "small": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "large": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "disabled": {
+                          "type": "integer",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "small",
+                        "large",
+                        "disabled"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "menus": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "price": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "desc": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "recommended": {
+                            "type": "boolean"
+                          },
+                          "best": {
+                            "type": "boolean"
+                          },
+                          "premium": {
+                            "type": "boolean"
+                          },
+                          "season": {
+                            "type": "string",
+                            "enum": [
+                              "summer",
+                              "winter"
+                            ],
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "price",
+                          "desc",
+                          "recommended",
+                          "best",
+                          "premium",
+                          "season"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "menuUpdatedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "menuStale": {
+                      "type": "boolean"
+                    },
+                    "facilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "desc": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "hours": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "asOf": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "stale": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "desc",
+                          "hours",
+                          "asOf",
+                          "stale"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "brands": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "hours": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "hours"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "evStations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "operator": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "chargers": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "fast": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "available": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "operator",
+                          "chargers",
+                          "fast",
+                          "available"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "baseDate": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "fuelAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "toward",
+                    "kind",
+                    "routeCode",
+                    "dirs",
+                    "seq",
+                    "lat",
+                    "lng",
+                    "headlineMenus",
+                    "menuCount",
+                    "fuels",
+                    "ev",
+                    "routeName",
+                    "addr",
+                    "phone",
+                    "parking",
+                    "menus",
+                    "menuUpdatedAt",
+                    "menuStale",
+                    "facilities",
+                    "brands",
+                    "evStations",
+                    "baseDate",
+                    "fuelAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/restaurants/favorites": {
       "get": {
         "summary": "내 맛집 즐겨찾기 전체 목록 — 등록순",

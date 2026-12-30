@@ -107,6 +107,7 @@ const EnvSchema = z.object({
   //    (15158689)·인천공항 주차 정보(15095047) — 실시간 폴러(PARKING_LIVE_CRON). 환경공단 전기차 충전소(15076352) —
   //    load:ev-chargers(전량 53콜) + 상태 폴러(EV_STATUS_CRON, 개발계정 일 1,000건). 한국교통안전공단 주차정보(15099883,
   //    심의승인) — load:parking-lots 만(시군구 251곳 ≈ 470콜, 개발계정 일 1만 건). docs/PLAN-parking.md
+  //  - 전국휴게소정보표준데이터(15025446) — 휴게소 좌표·방향·시설(REST_AREA_CRON, 하루 1콜). 신청 안 된 키면 휴게소를 못 받는다.
   DATA_GO_KR_API_KEY: z.string().default(''),
   // 여행로그(AI 허브 71780 제주·도서, 71779 서부권, 71778 동부권, 71581 수도권) 원본 열람 허용 사용자 id·이메일(쉼표) — 다운로드 승인을 받은
   // 본인만. 비우면 원본 라우트 전부 404.
@@ -130,6 +131,13 @@ const EnvSchema = z.object({
   // 집계 갱신)는 EV_STATUS_CRON — 개발계정 일 1,000건이라 10분 간격(하루 ~290콜)이 기본. 테스트에선 등록하지 않는다.
   PARKING_LIVE_CRON: z.string().default("*/5 * * * *"),
   EV_STATUS_CRON: z.string().default("*/10 * * * *"),
+
+  // 고속도로 휴게소(일상지도 '휴게소' 레이어) — 한국도로공사 고속도로 공공데이터 포털(data.ex.co.kr) 인증키. data.go.kr 키와
+  // 별개이고 하나로 휴게소 API 전부를 부른다(메뉴·시설·브랜드·위치·유가). 비우면 받지 않는다(받아 둔 파일이 있으면 그것만 쓴다).
+  // REST_AREA_CRON(하루 한 번, 약 110콜)·REST_AREA_FUEL_CRON(유가만 3콜) — Asia/Seoul, 빈 값이면 끔. listen 할 때만 돈다.
+  EX_API_KEY: z.string().default(''),
+  REST_AREA_CRON: z.string().default('20 4 * * *'),
+  REST_AREA_FUEL_CRON: z.string().default('50 */3 * * *'),
 
   // 서울시 지하철 API — 모두 data.seoul.go.kr(열린데이터광장) 발급. 발급처가
   // 키를 2종으로 쪼개 둔다: '지하철 인증키'는 실시간 swopenAPI(도착/위치) 전용,

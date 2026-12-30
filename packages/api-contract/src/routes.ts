@@ -706,6 +706,13 @@ export const LifeMap = {
     `${API_PREFIX}/life-map/${encodeURIComponent(layer)}/${encodeURIComponent(id)}`,
 } as const;
 
+// 고속도로 휴게소(일상지도 '휴게소' 레이어) — 공개. 서버가 하루 한 번(유가는 몇 시간마다) 도로공사·공공데이터를 받아 두고
+// 그것만 읽는다(요청 경로의 업스트림 0콜). 전국 270곳 남짓이라 목록은 한 번에 전부.
+export const RestArea = {
+  list: `${API_PREFIX}/rest-areas`,
+  detail: (id: string) => `${API_PREFIX}/rest-areas/${encodeURIComponent(id)}`,
+} as const;
+
 // ── 집값(아파트 실거래가 + 한국부동산원 단지 마스터) ─────────────────────────────
 // 공개(비로그인). 로컬 SQLite 조회뿐(적재는 스크립트·월 스케줄러). 지도 뷰포트(bbox)+줌이 조회 단위 —
 // 줌이 임계 이상이면 단지별 가격 배지, 아니면 서버 집계 셀(평당가). 축은
