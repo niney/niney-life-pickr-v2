@@ -1,18 +1,19 @@
 import { forwardRef, useImperativeHandle } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import type { RestAreaDetailType, RestAreaListResultType, RestAreaSummaryType } from '@repo/api-contract';
+import type { RestAreaDetailType, RestAreaListResultType, RestAreaShelterType, RestAreaSummaryType } from '@repo/api-contract';
 import { useAirLocationStore, useAuthStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { useLifeMapPrefsStore } from '~/stores/lifeMapPrefsStore';
 import { LifeMapPage } from './LifeMapPage';
 
 // 일상지도 휴게소 레이어 — 지도는 목. ① 꺼져 있으면 받지 않고, 켜면 목록·탭·칩·출처 ② 노선·방향 → 가는 순서 + 주소 + 지도 맞춤
-// ③ 고르면 상세(메뉴·유가·충전·시설) ④ 주소로 바로 들어오기 ⑤ 오래된 메뉴 ⑥ 끄면 주소도 비운다.
+// ③ 고르면 상세(메뉴·유가·충전·시설) ④ 주소로 바로 들어오기 ⑤ 오래된 메뉴 ⑥ 끄면 주소도 비운다
+// ⑦ 졸음쉼터(섞기·끄기·상세) ⑧ 앞으로 나올 곳만(내 위치).
 
 type Marker = { id: string };
 type Sync = (vp: { centerLat: number; centerLng: number; zoom: number; bbox: Record<string, number> }) => void;
@@ -65,9 +66,11 @@ const list: RestAreaListResultType = {
     area('000003', '죽전', { toward: '서울', dirs: ['bwd'], lat: 37.33, lng: 127.104 }),
     area('000454', '가평', { toward: '서울', routeCode: '0600', dirs: ['bwd'], lat: 37.7, lng: 127.54 }),
   ],
+  shelters: [],
+  shelterBaseDate: null,
   routes: [
-    { code: '0010', no: 1, name: '경부선', count: 3, directions: [{ dir: 'fwd', label: '부산 방향' }, { dir: 'bwd', label: '서울 방향' }] },
-    { code: '0600', no: 60, name: '서울양양선', count: 1, directions: [{ dir: 'bwd', label: '서울 방향' }] },
+    { code: '0010', no: 1, name: '경부선', count: 3, shelterCount: 0, directions: [{ dir: 'fwd', label: '부산 방향' }, { dir: 'bwd', label: '서울 방향' }] },
+    { code: '0600', no: 60, name: '서울양양선', count: 1, shelterCount: 0, directions: [{ dir: 'bwd', label: '서울 방향' }] },
   ],
   baseDate: '2026-09-17',
   loadedAt: '2026-12-29T19:20:00.000Z',
@@ -103,7 +106,7 @@ beforeEach(() => {
   window.localStorage.clear();
   useAuthStore.setState({ token: null, user: null, isGuest: false });
   useAirLocationStore.setState({ location: null });
-  useLifeMapPrefsStore.setState({ layers: { cctv: true, toilet: true, hospital: true, store: true }, restAreas: false, overlay: null });
+  useLifeMapPrefsStore.setState({ layers: { cctv: true, toilet: true, hospital: true, store: true }, restAreas: false, restShelters: true, overlay: null });
   Object.assign(probe, { markers: [], sync: null, fit: [], flyTo: [], select: null });
   listCalls = 0;
   server.use(
@@ -239,6 +242,13 @@ describe('LifeMapPage — 휴게소', () => {
     await waitFor(() => expect(probe.flyTo.at(-1)?.slice(0, 2)).toEqual([37.2351, 127.1046]));
   });
 
+  it('공유받은 휴게소 주소로 들어와 목록으로 가면 휴게소 목록이 나온다', async () => {
+    renderPage('/life-map?sel=rest:000005');
+    fireEvent.click(within(await screen.findByTestId('rest-area-detail')).getByRole('button', { name: /목록/ }));
+    await waitFor(() => expect(rowNames()).toHaveLength(4));
+    expect(useLifeMapPrefsStore.getState().restAreas).toBe(true);
+  });
+
   it('메뉴가 전부 오래됐으면 등록 연도를 알리고 가격은 없다', async () => {
     renderPage('/life-map?sel=rest:000454');
     const card = await screen.findByTestId('rest-area-detail');
@@ -285,5 +295,166 @@ describe('LifeMapPage — 휴게소', () => {
     expect(await screen.findByText('휴게소를 불러오지 못했어요.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /다시 시도/ }));
     await waitFor(() => expect(rowNames()).toHaveLength(2));
+  });
+});
+
+const osan: RestAreaShelterType = {
+  id: 's0a1b2c3d',
+  name: '오산',
+  toward: '부산',
+  routeCode: '0010',
+  dirs: ['fwd'],
+  seq: 2,
+  lat: 37.1,
+  lng: 127.08,
+  lots: 13,
+  toilet: true,
+  addr: '경기도 오산시 외삼미동 1',
+  phone: '02-2219-6000',
+  notices: [],
+};
+const withShelters = (over: Partial<RestAreaShelterType> = {}): RestAreaListResultType => ({
+  ...list,
+  items: list.items.map((a) => (a.id === '000099' ? { ...a, seq: 3 } : a)),
+  shelters: [
+    { ...osan, ...over },
+    { ...osan, id: 's0a1b2c3e', name: '울산', toward: '언양', routeCode: '0160', seq: 0, lat: 35.55, lng: 129.2 },
+  ],
+  shelterBaseDate: '2026-02-25',
+  routes: [
+    { ...list.routes[0]!, shelterCount: 1 },
+    { code: '0160', no: 16, name: '울산선', count: 0, shelterCount: 1, directions: [{ dir: 'fwd', label: '언양 방향' }] },
+    list.routes[1]!,
+  ],
+});
+const serveList = (body: RestAreaListResultType) => server.use(http.get('/api/v1/rest-areas', () => HttpResponse.json(body)));
+
+describe('LifeMapPage — 졸음쉼터', () => {
+  it('가는 순서에 섞여 보이고, 끄면 목록·지도·노선 고르기에서 빠진다', async () => {
+    serveList(withShelters());
+    renderPage('/life-map?rr=0010.fwd');
+    await waitFor(() => expect(rowNames()).toHaveLength(3));
+    expect(rowNames().map((t) => t.slice(0, 2))).toEqual(['기흥', '오산', '추풍']);
+    expect(rowNames()[1]).toBe('오산졸음쉼터주차 13면 · 화장실');
+    expect(screen.getByTestId('rest-area-list')).toHaveTextContent('휴게소 2 · 졸음쉼터 1 · 가는 순서');
+    expect(screen.getByRole('option', { name: '1 경부선 (4)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '16 울산선 (1)' })).toBeInTheDocument();
+    expect(screen.getByTestId('life-map-footer-rest')).toHaveTextContent('전국졸음쉼터표준데이터 (기준 2026-02-25)');
+
+    fireEvent.click(screen.getByRole('button', { name: '졸음쉼터' }));
+    expect(rowNames().map((t) => t.slice(0, 2))).toEqual(['기흥', '추풍']);
+    expect(restMarkerIds()).not.toContain('rest:s0a1b2c3d');
+    expect(screen.getByRole('option', { name: '1 경부선 (3)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /울산선/ })).not.toBeInTheDocument();
+    expect(useLifeMapPrefsStore.getState().restShelters).toBe(false);
+  });
+
+  it('방향을 못 고르는 노선(순환선)에서는 줄마다 방향을 적는다', async () => {
+    const ring = withShelters({ routeCode: '1000', name: '김포', toward: '일산' });
+    ring.shelters[1] = { ...ring.shelters[0]!, id: 's0a1b2c3f', toward: '판교', dirs: ['bwd'], seq: 3 };
+    ring.routes.push({ code: '1000', no: 100, name: '수도권제1순환선', count: 0, shelterCount: 2, directions: [] });
+    serveList(ring);
+    renderPage('/life-map?rr=1000');
+    await waitFor(() => expect(rowNames()).toHaveLength(2));
+    expect(rowNames()).toEqual(['김포졸음쉼터일산 방향주차 13면 · 화장실', '김포졸음쉼터판교 방향주차 13면 · 화장실']);
+    expect(screen.queryByRole('button', { name: '앞으로 나올 곳만' })).not.toBeInTheDocument();
+  });
+
+  it('고르면 따로 받지 않고 바로 상세를 보인다', async () => {
+    serveList(withShelters({ notices: [{ kind: 'part', fuelOpen: false, text: '오산졸음쉼터(부산) 남자화장실 이용 불가', registeredAt: '2026-12-01', from: null, until: null }] }));
+    const asked: string[] = [];
+    server.use(
+      http.get('/api/v1/rest-areas/:id', ({ params }) => {
+        asked.push(String(params.id));
+        return HttpResponse.json({}, { status: 404 });
+      }),
+    );
+    renderPage('/life-map?rr=0010.fwd');
+    await waitFor(() => expect(rowNames()).toHaveLength(3));
+    fireEvent.click(within(screen.getByTestId('rest-area-list')).getAllByRole('button')[1]!);
+    const card = await screen.findByTestId('rest-shelter-detail');
+    expect(within(card).getByRole('heading', { name: '오산졸음쉼터' })).toBeInTheDocument();
+    expect(card).toHaveTextContent('경부선 · 부산 방향');
+    expect(card).toHaveTextContent('일부 시설 이용 불가');
+    expect(card).toHaveTextContent('주차13면');
+    expect(screen.getByTestId('search')).toHaveTextContent('sel=rest:s0a1b2c3d');
+    expect(probe.flyTo.at(-1)!.slice(0, 2)).toEqual([37.1, 127.08]);
+    expect(asked).toEqual([]);
+  });
+
+  it('주소의 쉼터가 자료에서 빠졌으면 없다고 알린다', async () => {
+    renderPage('/life-map?sel=rest:sffffffff');
+    expect(await screen.findByText(/고른 곳을 불러오지 못했습니다/)).toBeInTheDocument();
+  });
+});
+
+describe('LifeMapPage — 앞으로 나올 곳만', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'geolocation');
+    vi.unstubAllGlobals();
+  });
+  const locateAt = (answer: { lat: number; lng: number } | { code: number }) => {
+    const getCurrentPosition = vi.fn((ok: (p: unknown) => void, fail: (e: unknown) => void) =>
+      'code' in answer ? fail(answer) : ok({ coords: { latitude: answer.lat, longitude: answer.lng, accuracy: 20 } }),
+    );
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    vi.stubGlobal('isSecureContext', true);
+    return getCurrentPosition;
+  };
+  const open = async (url = '/life-map?rr=0010.fwd') => {
+    serveList(withShelters());
+    renderPage(url);
+    await waitFor(() => expect(rowNames()).toHaveLength(3));
+  };
+
+  it('누르기 전에는 위치를 묻지 않고, 누르면 지나온 곳을 숨기고 앞쪽을 지도에 맞춘다', async () => {
+    const ask = locateAt({ lat: 37.17, lng: 127.09 });
+    await open();
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '앞으로 나올 곳만' }));
+    await waitFor(() => expect(rowNames().map((t) => t.slice(0, 2))).toEqual(['오산', '추풍']));
+    expect(rowNames()[0]).toMatch(/7\.8km$/);
+    expect(screen.getByRole('status')).toHaveTextContent('지나온 곳은 숨겼어요');
+    expect(restMarkerIds().sort()).toEqual(['rest:000099', 'rest:s0a1b2c3d']);
+    expect(probe.fit.at(-1)![0]).toEqual([
+      { lat: 37.17, lng: 127.09 },
+      { lat: 37.1, lng: 127.08 },
+      { lat: 36.2, lng: 128 },
+    ]);
+    // 동네 크기로 내 위치에 날아가지 않는다. 위치는 주소에 싣지 않는다.
+    expect(probe.flyTo).toEqual([]);
+    expect(screen.getByTestId('search')).toHaveTextContent(/^\?rr=0010\.fwd$/);
+
+    fireEvent.click(screen.getByRole('button', { name: '앞으로 나올 곳만' }));
+    expect(rowNames()).toHaveLength(3);
+  });
+
+  it('노선에서 멀면 거르지 않고 얼마나 떨어졌는지 알린다', async () => {
+    locateAt({ lat: 35.16, lng: 126.85 });
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: '앞으로 나올 곳만' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/경부선에서 약 .+km 떨어져 있어 전체를 보여 드려요/));
+    expect(rowNames()).toHaveLength(3);
+  });
+
+  it('위치를 거부하면 전체를 보여 주고 까닭을 적는다', async () => {
+    locateAt({ code: 1 });
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: '앞으로 나올 곳만' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('위치 권한이 꺼져 있어요'));
+    expect(screen.getByRole('status')).toHaveTextContent('전체를 보여 드려요');
+    expect(rowNames()).toHaveLength(3);
+  });
+
+  it('노선을 고르지 않았으면 단추가 없고, 노선을 풀면 꺼진다', async () => {
+    locateAt({ lat: 37.17, lng: 127.09 });
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: '앞으로 나올 곳만' }));
+    await waitFor(() => expect(rowNames()).toHaveLength(2));
+    fireEvent.change(screen.getByRole('combobox', { name: '노선' }), { target: { value: '' } });
+    expect(screen.queryByRole('button', { name: '앞으로 나올 곳만' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: '노선' }), { target: { value: '0010' } });
+    expect(screen.getByRole('button', { name: '앞으로 나올 곳만' })).toHaveAttribute('aria-pressed', 'false');
+    expect(rowNames()).toHaveLength(3);
   });
 });

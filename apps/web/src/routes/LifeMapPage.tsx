@@ -44,6 +44,7 @@ import { LifeNearbyList } from '~/components/life-map/LifeNearbyList';
 import { LifeTourCard } from '~/components/life-map/LifeTourCard';
 import { RestAreaDetailCard } from '~/components/life-map/RestAreaDetailCard';
 import { RestAreaList } from '~/components/life-map/RestAreaList';
+import { RestShelterCard } from '~/components/life-map/RestShelterCard';
 import { lifeCrimeAreaStyle, tourDensityAreaStyle } from '~/components/life-map/lifeMapAreas';
 import { parseRestMarkerId, restMarkerId } from '~/components/life-map/restAreaView';
 import { useRestAreaLayer } from '~/components/life-map/useRestAreaLayer';
@@ -77,7 +78,7 @@ import { useLifeMapPrefsStore } from '~/stores/lifeMapPrefsStore';
 // 카드가 그 칸의 방문·여행자 수와 그 안의 등록 맛집을 보여 준다(지도를 움직여도 선택은 유지 — 면 데이터가 아니라
 // 칸 선택이라 중심 추적 개념이 없다). 켤 때 지도가 제주 밖이면 제주로 이동한다(표본이 제주·도서 지역뿐).
 //
-// 고속도로 휴게소 — 전국 한 벌을 노선·방향으로 보는 별도 레이어(useRestAreaLayer). 주소: ?rr=노선.방향, ?sel=rest:코드.
+// 고속도로 휴게소·졸음쉼터 — 전국 한 벌을 노선·방향으로 보는 별도 레이어(useRestAreaLayer). 주소: ?rr=노선.방향, ?sel=rest:코드.
 
 const SEOUL = { lat: 37.5665, lng: 126.978 };
 const DEFAULT_ZOOM = 15;
@@ -349,14 +350,15 @@ export const LifeMapPage = () => {
   // URL 로 sel 을 들고 진입했을 때(마커 클릭이 아닌 경우) 상세가 오면 그 위치로 1회 이동.
   const flownSelRef = useRef<string | null>(null);
   const mapReady = viewport !== null;
+  const shownDetail = sel ? detailQ.data : rest.selected;
   useEffect(() => {
-    const item = sel ? detailQ.data : rest.detail.data;
+    const item = shownDetail;
     // 상세가 지도보다 먼저 오면(휴대폰에서 흔하다) 지도가 뜬 뒤 옮긴다.
     if (!item || !selectedMarkerId || !mapReady || flownSelRef.current === selectedMarkerId) return;
     flownSelRef.current = selectedMarkerId;
     if (userMovedRef.current) return;
     if (item.lat !== null && item.lng !== null) mapRef.current?.flyTo(item.lat, item.lng, undefined, flyInset());
-  }, [detailQ.data, rest.detail.data, sel, selectedMarkerId, mapReady, flyInset]);
+  }, [shownDetail, selectedMarkerId, mapReady, flyInset]);
 
   // 모바일 시트 스냅 조율 — 상세(sel)가 열리면 목록 시트 peek·숨김, 상세 시트 half.
   const sheets = useMapSheets(sel !== null || rest.selectedId !== null);
@@ -481,7 +483,7 @@ export const LifeMapPage = () => {
   const crimeFooter = crimeOn && crimeQ.data ? { year: crimeQ.data.year, populationBase: crimeQ.data.populationBase } : null;
   // 휴게소 목록·상세를 보는 중인지.
   const restView = rest.selectedId !== null || (restTab && sel === null);
-  const restFooter = rest.on && rest.data ? { baseDate: rest.data.baseDate } : null;
+  const restFooter = rest.on && rest.data ? { baseDate: rest.data.baseDate, shelterBaseDate: rest.data.shelterBaseDate } : null;
   const tourFooter = tourOn && densityQ.data ? { sampleLabel: densityQ.data.sampleLabel } : null;
 
   // 안내 — 켜진 레이어가 셀 모드면 "몇 이상 확대", 점이 잘렸으면 "일부만 표시".
@@ -512,10 +514,10 @@ export const LifeMapPage = () => {
     (crimeOn && (crimeQ.isLoading || geoQ.isLoading)) ||
     (tourOn && densityQ.isLoading);
 
-  const shownDetail = sel ? detailQ.data : rest.detail.data;
+  const here = rest.ahead.me ?? myLocation;
   const detailDist =
-    shownDetail && myLocation && shownDetail.lat !== null && shownDetail.lng !== null
-      ? Math.round(approxDistanceM(myLocation, { lat: shownDetail.lat, lng: shownDetail.lng }))
+    shownDetail && here && shownDetail.lat !== null && shownDetail.lng !== null
+      ? Math.round(approxDistanceM(here, { lat: shownDetail.lat, lng: shownDetail.lng }))
       : null;
 
   // ── 모바일 상단바 subBar — 지역 이동(드롭다운형) + 레이어 토글. 데스크톱은 등록하지 않는다. ──
@@ -597,27 +599,26 @@ export const LifeMapPage = () => {
     />
   );
   const restList = (filters?: React.ReactNode) => (
-    <RestAreaList
-      tabs={listTabs}
-      load={rest.load}
-      route={rest.route}
-      onRoute={rest.pickRoute}
-      center={center}
-      selectedId={rest.selectedId}
-      onSelect={rest.selectFromList}
-      filters={filters}
-    />
+    <RestAreaList tabs={listTabs} rest={rest} center={center} filters={filters} />
   );
   const detailContent = rest.selectedId ? (
-    rest.detail.data ? (
-      <RestAreaDetailCard
-        item={rest.detail.data}
+    rest.shelter ? (
+      <RestShelterCard
+        item={rest.shelter}
+        routeName={rest.data?.routes.find((r) => r.code === rest.shelter?.routeCode)?.name ?? null}
         distM={detailDist}
-        onBack={clearSelection}
-        onFlyTo={(lat, lng) => mapRef.current?.flyTo(lat, lng, undefined, flyInset())}
+        onBack={rest.backToList}
+        onFlyTo={flyToPlace}
       />
-    ) : rest.detail.isError ? (
-      <DetailMissing text="휴게소를 불러오지 못했습니다." onBack={clearSelection} />
+    ) : rest.area ? (
+      <RestAreaDetailCard
+        item={rest.area}
+        distM={detailDist}
+        onBack={rest.backToList}
+        onFlyTo={flyToPlace}
+      />
+    ) : rest.selectedMissing ? (
+      <DetailMissing text="고른 곳을 불러오지 못했습니다(자료가 바뀌어 빠졌을 수 있음)." onBack={rest.backToList} />
     ) : (
       <DetailLoading />
     )
@@ -664,7 +665,7 @@ export const LifeMapPage = () => {
           labeledStoreIds={labeledStoreIds}
           selectedMarkerId={selectedMarkerId}
           initialCenter={{ lat: initial.lat, lng: initial.lng, zoom: initial.zoom }}
-          myLocation={myLocation}
+          myLocation={here}
           savedLocation={savedForMap}
           locationStatus={userLoc.status}
           onLocate={userLoc.refetch}

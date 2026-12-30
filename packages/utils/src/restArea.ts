@@ -4,6 +4,9 @@ import { buildCircleMarkerSvg, buildPinMarkerSvg } from './markerFrame.js';
 // 서버(modules/rest-area 가 원천을 이 코드로 정규화)와 웹(칩·범례·마커)이 같은 표를 쓴다.
 
 export const REST_AREA_LABEL = '휴게소';
+export const REST_SHELTER_LABEL = '졸음쉼터';
+// 졸음쉼터 id — 서버가 's' + 8자리로 만든다(휴게소는 숫자).
+export const isRestShelterId = (id: string): boolean => /^s[0-9a-f]{8}$/.test(id);
 
 // ── 종류 ─────────────────────────────────────────────────────────────────────
 // temporary = 표준데이터(15025446)에 없고 메뉴도 없는 곳(임시·간이 — 화장실과 주차 정도).
@@ -120,9 +123,12 @@ export const REST_AREA_CROWD_LABEL: Record<RestAreaCrowdKey, string> = { busy: '
 export const REST_AREA_COLOR = '#6d4c41';
 const REST_AREA_ICON =
   '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5v2"/><path d="M12.5 3.5v2"/>';
+// 졸음쉼터 — 휴게소보다 옅은 황토색에 P(주차). 휴게소와 같은 갈색 계열이라 한 묶음으로 보이고, 그림과 크기로 갈린다.
+export const REST_SHELTER_COLOR = '#827717';
+const REST_SHELTER_ICON = '<path d="M9 20V4h5a4.5 4.5 0 0 1 0 9H9"/>';
 // 닫힌 휴게소는 회색 — 색만으로 알리지 않는다(라벨·목록에 '이용 불가' 를 함께 적는다).
 export const REST_AREA_CLOSED_COLOR = '#8a8f98';
-export function buildRestAreaMarkerDataUrl(selected: boolean, closed = false): string {
-  const opts = { fill: closed ? REST_AREA_CLOSED_COLOR : REST_AREA_COLOR, innerSvg: REST_AREA_ICON };
+export function buildRestAreaMarkerDataUrl(selected: boolean, closed = false, shelter = false): string {
+  const opts = { fill: closed ? REST_AREA_CLOSED_COLOR : shelter ? REST_SHELTER_COLOR : REST_AREA_COLOR, innerSvg: shelter ? REST_SHELTER_ICON : REST_AREA_ICON };
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(selected ? buildPinMarkerSvg(opts) : buildCircleMarkerSvg(opts));
 }

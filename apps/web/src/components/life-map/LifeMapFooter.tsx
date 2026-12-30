@@ -23,7 +23,7 @@ interface Props {
   // 여행자 밀도 배경(AI 허브 71780) — 이용정책상 출처 표기(NIA 사업결과·데이터명·aihub.or.kr) 필수.
   tour?: { sampleLabel: string } | null;
   // 휴게소 레이어를 켜서 자료를 받았을 때만.
-  rest?: { baseDate: string | null } | null;
+  rest?: { baseDate: string | null; shelterBaseDate: string | null } | null;
   // 휴게소를 보는 중 — 다른 레이어의 범례·건수·출처는 접는다(목록 자리를 남기려고).
   restOnly?: boolean;
 }
@@ -150,7 +150,23 @@ export const LifeMapFooter = ({ status, crime = null, tour = null, rest = null, 
           >
             고속도로 공공데이터 포털 <ExternalLink className="size-3" />
           </a>{' '}
-          메뉴·시설·유가·공지 · 충전기 한국환경공단 · 일부 위치는 직접 확인해 보완
+          메뉴·시설·유가·공지
+          {rest.shelterBaseDate && (
+            <>
+              {' '}
+              ·{' '}
+              <a
+                href="https://www.data.go.kr/data/15028203/standard.do"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline"
+              >
+                전국졸음쉼터표준데이터 <ExternalLink className="size-3" />
+              </a>
+              (기준 {rest.shelterBaseDate})
+            </>
+          )}{' '}
+          · 충전기 한국환경공단 · 일부 위치는 직접 확인해 보완
         </div>
       )}
       {tour && (
