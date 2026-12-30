@@ -37,11 +37,16 @@ import { LifeCrimeCard } from '~/components/life-map/LifeCrimeCard';
 import { LifeDetailCard } from '~/components/life-map/LifeDetailCard';
 import { LifeGoToBox, type LifeGoToTarget } from '~/components/life-map/LifeGoToBox';
 import { LifeLayerBar } from '~/components/life-map/LifeLayerBar';
+import { LifeListTabs, type LifeListTab } from '~/components/life-map/LifeListTabs';
 import { LifeMapFooter } from '~/components/life-map/LifeMapFooter';
 import { LifeMapView } from '~/components/life-map/LifeMapView';
 import { LifeNearbyList } from '~/components/life-map/LifeNearbyList';
 import { LifeTourCard } from '~/components/life-map/LifeTourCard';
+import { RestAreaDetailCard } from '~/components/life-map/RestAreaDetailCard';
+import { RestAreaList } from '~/components/life-map/RestAreaList';
 import { lifeCrimeAreaStyle, tourDensityAreaStyle } from '~/components/life-map/lifeMapAreas';
+import { parseRestMarkerId, restMarkerId } from '~/components/life-map/restAreaView';
+import { useRestAreaLayer } from '~/components/life-map/useRestAreaLayer';
 import { BottomSheet } from '~/components/sheet/BottomSheet';
 import { SHEET_PEEK_HEIGHT, sheetHalfInset, useMapSheets } from '~/components/sheet/useMapSheets';
 import { buildTourDensityFeatures, tourCellKeyOf, tourCellVisitsOf } from '~/lib/tourDensityGeo';
@@ -71,6 +76,8 @@ import { useLifeMapPrefsStore } from '~/stores/lifeMapPrefsStore';
 // 두 번째 배경 — 여행자 밀도(AI 허브 71780 여행로그, 0.02° 격자 choropleth). 같은 areas 경로로 칸을 깔고, 칸을 누르면
 // 카드가 그 칸의 방문·여행자 수와 그 안의 등록 맛집을 보여 준다(지도를 움직여도 선택은 유지 — 면 데이터가 아니라
 // 칸 선택이라 중심 추적 개념이 없다). 켤 때 지도가 제주 밖이면 제주로 이동한다(표본이 제주·도서 지역뿐).
+//
+// 고속도로 휴게소 — 전국 한 벌을 노선·방향으로 보는 별도 레이어(useRestAreaLayer). 주소: ?rr=노선.방향, ?sel=rest:코드.
 
 const SEOUL = { lat: 37.5665, lng: 126.978 };
 const DEFAULT_ZOOM = 15;
@@ -162,6 +169,9 @@ export const LifeMapPage = () => {
 
   // 진입 중심 — 마운트 1회 결정(이후엔 지도가 진실). 로그인 사용자의 저장 위치는 서버 조회라 늦게
   // 올 수 있어, URL 중심이 없고 사용자가 아직 안 움직였으면 도착 시 1회 이동한다.
+  // 휴게소를 가리키는 주소(노선 rr·선택 sel=rest:…)로 들어왔는지 — 저장 위치로 날아가지 않고 휴게소 목록부터 연다.
+  const [openedAtRest] = useState(() => searchParams.has('rr') || parseRestMarkerId(searchParams.get('sel')) !== null);
+
   const [initial] = useState<InitialView>(() => {
     const ll = parseLatLngParam(searchParams.get('ll'));
     if (ll) return { ...ll, zoom: parseZoom(searchParams.get('z')) ?? DEFAULT_ZOOM, source: 'url' };
@@ -170,7 +180,7 @@ export const LifeMapPage = () => {
   });
   const mapRef = useRef<MapCanvasHandle>(null);
   const userMovedRef = useRef(false);
-  const flownToSavedRef = useRef(initial.source !== 'default');
+  const flownToSavedRef = useRef(initial.source !== 'default' || openedAtRest);
   useEffect(() => {
     if (!saved || flownToSavedRef.current || userMovedRef.current) return;
     flownToSavedRef.current = true;
@@ -199,23 +209,44 @@ export const LifeMapPage = () => {
     [setParams, overlay],
   );
 
+  // 모바일은 상세 시트(half)가 아래를 덮으므로 지점이 보이는 위쪽 영역 가운데에 오게 중심을 민다.
+  const flyInset = useCallback(
+    () => (isDesktop ? undefined : { bottomInset: sheetHalfInset(headerHeight) }),
+    [isDesktop, headerHeight],
+  );
+  const rest = useRestAreaLayer({
+    params: searchParams,
+    setParams,
+    mapRef,
+    userMovedRef,
+    mapReady: viewport !== null,
+    openedAtUrlView: initial.source === 'url',
+    flyInset,
+  });
+
+  // 목록 탭 — 아래 '주변 목록' 의 네 탭 + 휴게소.
+  const [listTab, setListTab] = useState<LifeListTab>(openedAtRest ? 'rest' : 'toilet');
+  const restTab = rest.on && (listTab === 'rest' || !(layers.toilet || layers.cctv || layers.hospital || layers.store));
   const bbox = debouncedViewport ? formatBbox(debouncedViewport.bbox) : null;
   const zoom = debouncedViewport?.zoom ?? null;
+  // 휴게소 목록을 보는 동안 넓은 화면(노선·전국)에서는 다른 레이어의 숫자 버블을 받지도 그리지도 않는다 — 휴게소 점을 덮는다.
+  const drawable = (layer: LifeMapLayer): boolean =>
+    layers[layer] && !(restTab && zoom !== null && zoom < LIFE_MAP_POINT_MIN_ZOOM[layer]);
   const cctvFilters = useMemo(() => ({ purpose: purposes }), [purposes]);
   const toiletFilterParams = useMemo(() => ({ ...toiletFilters }), [toiletFilters]);
   const hospitalFilters = useMemo(() => ({ category: hospitalCategories }), [hospitalCategories]);
   const storeFilters = useMemo(() => ({ kind: storeKinds }), [storeKinds]);
   const cctvQ = useLifeMapPoints(
-    layers.cctv && bbox && zoom !== null ? { layer: 'cctv', bbox, zoom, filters: cctvFilters } : null,
+    drawable('cctv') && bbox && zoom !== null ? { layer: 'cctv', bbox, zoom, filters: cctvFilters } : null,
   );
   const toiletQ = useLifeMapPoints(
-    layers.toilet && bbox && zoom !== null ? { layer: 'toilet', bbox, zoom, filters: toiletFilterParams } : null,
+    drawable('toilet') && bbox && zoom !== null ? { layer: 'toilet', bbox, zoom, filters: toiletFilterParams } : null,
   );
   const hospitalQ = useLifeMapPoints(
-    layers.hospital && bbox && zoom !== null ? { layer: 'hospital', bbox, zoom, filters: hospitalFilters } : null,
+    drawable('hospital') && bbox && zoom !== null ? { layer: 'hospital', bbox, zoom, filters: hospitalFilters } : null,
   );
   const storeQ = useLifeMapPoints(
-    layers.store && bbox && zoom !== null ? { layer: 'store', bbox, zoom, filters: storeFilters } : null,
+    drawable('store') && bbox && zoom !== null ? { layer: 'store', bbox, zoom, filters: storeFilters } : null,
   );
   const statusQ = useLifeMapStatus();
 
@@ -260,8 +291,7 @@ export const LifeMapPage = () => {
 
   // 주변 목록 — 탭(화장실/CCTV/병의원/생활편의), 지도 중심 기준(뷰포트 동기 전엔 진입 중심). 꺼진 레이어
   // 탭이면 켜진 쪽으로 보이되 사용자의 탭 선택은 보존.
-  const [listTab, setListTab] = useState<LifeMapLayer>('toilet');
-  const activeTab: LifeMapLayer = layers[listTab]
+  const activeTab: LifeMapLayer = listTab !== 'rest' && layers[listTab]
     ? listTab
     : layers.toilet
       ? 'toilet'
@@ -271,7 +301,9 @@ export const LifeMapPage = () => {
           ? 'hospital'
           : layers.store
             ? 'store'
-            : listTab;
+            : listTab === 'rest'
+              ? 'toilet'
+              : listTab;
   const center = debouncedViewport
     ? { lat: debouncedViewport.centerLat, lng: debouncedViewport.centerLng }
     : { lat: initial.lat, lng: initial.lng };
@@ -281,30 +313,25 @@ export const LifeMapPage = () => {
     radius: NEARBY_RADIUS_M[activeTab],
     limit: NEARBY_LIMIT,
     filters: nearbyFilters,
-    enabled: layers[activeTab],
+    enabled: layers[activeTab] && !restTab,
   });
   // 목록 상태(받는 중·실패·0건·이전 값+새로 받기 실패) — 탭·필터가 같으면 같은 목록이라, 지도를 옮겨 새로 받다 실패해도
   // 옮기기 전 목록을 그대로 둔다(2026-12-27). 지도 라벨도 목록이 보이는 그 항목에 붙인다.
   const nearby = useLoadState(nearbyQ, `${activeTab}|${lifeMapFiltersKey(nearbyFilters)}`);
-  const nearbyItems = nearby.state.kind === 'ready' ? nearby.state.data.items : NO_NEARBY;
+  const nearbyItems = !restTab && nearby.state.kind === 'ready' ? nearby.state.data.items : NO_NEARBY;
 
   // 선택 — URL sel. 상세는 별도 조회(점 응답엔 최소 필드뿐). 파싱 결과는 원문 키로 메모 — 파생
   // 메모(labeledToiletIds)가 매 렌더 새 객체에 흔들리지 않게.
   const selRaw = searchParams.get('sel');
   const sel = useMemo(() => parseSel(selRaw), [selRaw]);
   const detailQ = useLifeMapDetail(sel?.layer ?? null, sel?.id ?? null);
-  const selectedMarkerId = sel ? `${sel.layer}:${sel.id}` : null;
+  const selectedMarkerId = sel ? `${sel.layer}:${sel.id}` : rest.selectedId ? restMarkerId(rest.selectedId) : null;
   const select = useCallback((layer: LifeMapLayer, id: string) => setParams({ sel: `${layer}:${id}` }), [setParams]);
   const clearSelection = useCallback(() => setParams({ sel: null }), [setParams]);
   const handleSelectCell = useCallback((_layer: LifeMapLayer, cell: LifeMapCellType) => {
     const current = viewportRef.current?.zoom ?? DEFAULT_ZOOM;
     mapRef.current?.flyToZoomIn(cell.lat, cell.lng, Math.floor(current) + 2);
   }, []);
-  // 모바일은 상세 시트(half)가 아래를 덮으므로 지점이 보이는 위쪽 영역 가운데에 오게 중심을 민다.
-  const flyInset = useCallback(
-    () => (isDesktop ? undefined : { bottomInset: sheetHalfInset(headerHeight) }),
-    [isDesktop, headerHeight],
-  );
   const handleListSelect = useCallback(
     (item: LifeMapNearbyItemType) => {
       select(item.layer, item.id);
@@ -312,18 +339,27 @@ export const LifeMapPage = () => {
     },
     [select, flyInset],
   );
+  // 레이어를 켜면 목록도 휴게소로 — 동네 지도에서는 점이 거의 안 보여 켠 티가 나지 않는다.
+  const { on: restOn, toggle: toggleRest } = rest;
+  const handleToggleRest = useCallback(() => {
+    setListTab(restOn ? 'toilet' : 'rest');
+    toggleRest();
+  }, [restOn, toggleRest]);
+
   // URL 로 sel 을 들고 진입했을 때(마커 클릭이 아닌 경우) 상세가 오면 그 위치로 1회 이동.
   const flownSelRef = useRef<string | null>(null);
+  const mapReady = viewport !== null;
   useEffect(() => {
-    const item = detailQ.data;
-    if (!item || !sel || flownSelRef.current === selectedMarkerId) return;
+    const item = sel ? detailQ.data : rest.detail.data;
+    // 상세가 지도보다 먼저 오면(휴대폰에서 흔하다) 지도가 뜬 뒤 옮긴다.
+    if (!item || !selectedMarkerId || !mapReady || flownSelRef.current === selectedMarkerId) return;
     flownSelRef.current = selectedMarkerId;
     if (userMovedRef.current) return;
     if (item.lat !== null && item.lng !== null) mapRef.current?.flyTo(item.lat, item.lng, undefined, flyInset());
-  }, [detailQ.data, sel, selectedMarkerId, flyInset]);
+  }, [detailQ.data, rest.detail.data, sel, selectedMarkerId, mapReady, flyInset]);
 
   // 모바일 시트 스냅 조율 — 상세(sel)가 열리면 목록 시트 peek·숨김, 상세 시트 half.
-  const sheets = useMapSheets(sel !== null);
+  const sheets = useMapSheets(sel !== null || rest.selectedId !== null);
 
   // 지역 이동(옴니박스) — 선택한 곳으로 날아가고 URL 도 맞춘다(programmatic move 는 URL 동기 안 되므로 직접).
   const [goToOpen, setGoToOpen] = useState(false);
@@ -443,6 +479,9 @@ export const LifeMapPage = () => {
     />
   ) : null;
   const crimeFooter = crimeOn && crimeQ.data ? { year: crimeQ.data.year, populationBase: crimeQ.data.populationBase } : null;
+  // 휴게소 목록·상세를 보는 중인지.
+  const restView = rest.selectedId !== null || (restTab && sel === null);
+  const restFooter = rest.on && rest.data ? { baseDate: rest.data.baseDate } : null;
   const tourFooter = tourOn && densityQ.data ? { sampleLabel: densityQ.data.sampleLabel } : null;
 
   // 안내 — 켜진 레이어가 셀 모드면 "몇 이상 확대", 점이 잘렸으면 "일부만 표시".
@@ -469,15 +508,18 @@ export const LifeMapPage = () => {
     toiletQ.isFetching ||
     hospitalQ.isFetching ||
     storeQ.isFetching ||
+    rest.loading ||
     (crimeOn && (crimeQ.isLoading || geoQ.isLoading)) ||
     (tourOn && densityQ.isLoading);
 
+  const shownDetail = sel ? detailQ.data : rest.detail.data;
   const detailDist =
-    detailQ.data && myLocation && detailQ.data.lat !== null && detailQ.data.lng !== null
-      ? Math.round(approxDistanceM(myLocation, { lat: detailQ.data.lat, lng: detailQ.data.lng }))
+    shownDetail && myLocation && shownDetail.lat !== null && shownDetail.lng !== null
+      ? Math.round(approxDistanceM(myLocation, { lat: shownDetail.lat, lng: shownDetail.lng }))
       : null;
 
   // ── 모바일 상단바 subBar — 지역 이동(드롭다운형) + 레이어 토글. 데스크톱은 등록하지 않는다. ──
+  const restCount = rest.data?.items.length ?? null;
   const savedForGoTo = saved ? { lat: saved.lat, lng: saved.lng, label: saved.label } : null;
   const subBarContent = useMemo(
     () =>
@@ -504,11 +546,14 @@ export const LifeMapPage = () => {
             onToggleStoreKind={toggleStoreKind}
             onClearStoreKinds={clearStoreKinds}
             onToggleOverlay={handleToggleOverlay}
+            restOn={restOn}
+            restCount={restCount}
+            onToggleRest={handleToggleRest}
           />
         </div>
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savedForGoTo 는 saved 에서만 파생
-    [isDesktop, goToOpen, saved, handleGo, layers, purposes, toiletFilters, hospitalCategories, storeKinds, overlay, overlays, statusQ.data, toggleLayer, togglePurpose, clearPurposes, toggleToiletFilter, toggleHospitalCategory, clearHospitalCategories, toggleStoreKind, clearStoreKinds, handleToggleOverlay],
+    [isDesktop, goToOpen, saved, handleGo, layers, purposes, toiletFilters, hospitalCategories, storeKinds, overlay, overlays, statusQ.data, toggleLayer, togglePurpose, clearPurposes, toggleToiletFilter, toggleHospitalCategory, clearHospitalCategories, toggleStoreKind, clearStoreKinds, handleToggleOverlay, restOn, restCount, handleToggleRest],
   );
   useLayoutEffect(() => {
     setSubBar(subBarContent);
@@ -534,12 +579,16 @@ export const LifeMapPage = () => {
     onToggleStoreKind: toggleStoreKind,
     onClearStoreKinds: clearStoreKinds,
     onToggleOverlay: handleToggleOverlay,
+    restOn: rest.on,
+    restCount,
+    onToggleRest: handleToggleRest,
   };
+  const listTabs = <LifeListTabs tab={restTab ? 'rest' : activeTab} onTab={setListTab} restOn={rest.on} />;
   const nearbyList = (filters?: React.ReactNode) => (
     <LifeNearbyList
       tab={activeTab}
       layers={layers}
-      onTab={setListTab}
+      tabs={listTabs}
       load={nearby}
       radiusM={NEARBY_RADIUS_M[activeTab]}
       selectedId={sel?.layer === activeTab ? sel.id : null}
@@ -547,7 +596,32 @@ export const LifeMapPage = () => {
       filters={filters}
     />
   );
-  const detailContent =
+  const restList = (filters?: React.ReactNode) => (
+    <RestAreaList
+      tabs={listTabs}
+      load={rest.load}
+      route={rest.route}
+      onRoute={rest.pickRoute}
+      center={center}
+      selectedId={rest.selectedId}
+      onSelect={rest.selectFromList}
+      filters={filters}
+    />
+  );
+  const detailContent = rest.selectedId ? (
+    rest.detail.data ? (
+      <RestAreaDetailCard
+        item={rest.detail.data}
+        distM={detailDist}
+        onBack={clearSelection}
+        onFlyTo={(lat, lng) => mapRef.current?.flyTo(lat, lng, undefined, flyInset())}
+      />
+    ) : rest.detail.isError ? (
+      <DetailMissing text="휴게소를 불러오지 못했습니다." onBack={clearSelection} />
+    ) : (
+      <DetailLoading />
+    )
+  ) :
     sel && detailQ.data ? (
       <LifeDetailCard
         item={detailQ.data}
@@ -556,14 +630,9 @@ export const LifeMapPage = () => {
         onFlyTo={(lat, lng) => mapRef.current?.flyTo(lat, lng, undefined, flyInset())}
       />
     ) : sel && detailQ.isLoading ? (
-      <div className="flex flex-1 items-center justify-center py-8 text-sm text-muted-foreground">상세 불러오는 중…</div>
+      <DetailLoading />
     ) : sel && detailQ.isError ? (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
-        항목을 찾을 수 없습니다(데이터가 갱신돼 빠졌을 수 있음).
-        <button type="button" onClick={clearSelection} className="text-xs underline underline-offset-2">
-          목록으로
-        </button>
-      </div>
+      <DetailMissing text="항목을 찾을 수 없습니다(데이터가 갱신돼 빠졌을 수 있음)." onBack={clearSelection} />
     ) : null;
 
   return (
@@ -588,6 +657,8 @@ export const LifeMapPage = () => {
           toilet={layers.toilet ? toiletQ.data : undefined}
           hospital={layers.hospital ? hospitalQ.data : undefined}
           store={layers.store ? storeQ.data : undefined}
+          restMarkers={rest.markers}
+          onSelectRest={rest.select}
           labeledToiletIds={labeledToiletIds}
           labeledHospitalIds={labeledHospitalIds}
           labeledStoreIds={labeledStoreIds}
@@ -615,11 +686,12 @@ export const LifeMapPage = () => {
           <LifeGoToBox open={goToOpen} onOpenChange={setGoToOpen} savedLocation={savedForGoTo} onGo={handleGo} />
           {goToOpen ? null : (
             <>
-              <LifeLayerBar {...layerBarProps} />
-              {detailContent ?? nearbyList(overlayCard)}
+              {/* 휴게소를 볼 때는 다른 레이어의 필터 줄을 접는다 — 네 줄이 패널을 다 차지해 목록이 안 보인다. */}
+              <LifeLayerBar {...layerBarProps} section={restView ? 'layers' : 'all'} />
+              {detailContent ?? (restTab ? restList(overlayCard) : nearbyList(overlayCard))}
             </>
           )}
-          <LifeMapFooter status={statusQ.data} crime={crimeFooter} tour={tourFooter} />
+          <LifeMapFooter status={statusQ.data} crime={crimeFooter} tour={tourFooter} rest={restFooter} restOnly={restView} />
         </aside>
       ) : (
         /* ━━━ 모바일 — 목록 시트 + (선택 시) 상세 시트. topOffset 은 통합 헤더 실측 높이. ━━━ */
@@ -634,16 +706,18 @@ export const LifeMapPage = () => {
             zIndex={20}
           >
             <div className="pb-4" data-testid="life-list-sheet">
-              {nearbyList(
-                <>
-                  <LifeLayerBar section="filters" className="border-b-0 py-1" {...layerBarProps} />
-                  {overlayCard}
-                </>,
-              )}
-              <LifeMapFooter status={statusQ.data} crime={crimeFooter} tour={tourFooter} />
+              {restTab
+                ? restList(overlayCard)
+                : nearbyList(
+                    <>
+                      <LifeLayerBar section="filters" className="border-b-0 py-1" {...layerBarProps} />
+                      {overlayCard}
+                    </>,
+                  )}
+              <LifeMapFooter status={statusQ.data} crime={crimeFooter} tour={tourFooter} rest={restFooter} restOnly={restView} />
             </div>
           </BottomSheet>
-          {sel && (
+          {(sel || rest.selectedId) && (
             <BottomSheet
               key={selectedMarkerId}
               snap={sheets.detailSnap}
@@ -662,3 +736,16 @@ export const LifeMapPage = () => {
     </div>
   );
 };
+
+const DetailLoading = () => (
+  <div className="flex flex-1 items-center justify-center py-8 text-sm text-muted-foreground">상세 불러오는 중…</div>
+);
+
+const DetailMissing = ({ text, onBack }: { text: string; onBack: () => void }) => (
+  <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
+    {text}
+    <button type="button" onClick={onBack} className="text-xs underline underline-offset-2">
+      목록으로
+    </button>
+  </div>
+);

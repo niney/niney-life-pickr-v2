@@ -27,7 +27,8 @@ import { openLabel } from './lifeMapFormat';
 interface Props {
   tab: LifeMapLayer;
   layers: Record<LifeMapLayer, boolean>;
-  onTab: (layer: LifeMapLayer) => void;
+  // 목록 탭(LifeListTabs) — 휴게소 목록과 같은 줄을 쓰므로 페이지가 만들어 넘긴다.
+  tabs: React.ReactNode;
   load: LoadControl<LifeMapNearbyResultType>;
   radiusM: number;
   selectedId: string | null;
@@ -35,31 +36,15 @@ interface Props {
   filters?: React.ReactNode;
 }
 
-export const LifeNearbyList = ({ tab, layers, onTab, load, radiusM, selectedId, onSelect, filters }: Props) => {
+export const LifeNearbyList = ({ tab, layers, tabs, load, radiusM, selectedId, onSelect, filters }: Props) => {
   const layerOn = layers[tab];
   const { state } = load;
   const data = state.kind === 'ready' ? state.data : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 px-3 pt-2">
-        <div className="inline-flex rounded-md border p-0.5" role="tablist" aria-label="주변 목록">
-          {(['toilet', 'cctv', 'hospital', 'store'] as const).map((l) => (
-            <button
-              key={l}
-              type="button"
-              role="tab"
-              aria-selected={tab === l}
-              onClick={() => onTab(l)}
-              className={cn(
-                'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-                tab === l ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {LIFE_MAP_LAYER_LABEL[l]}
-            </button>
-          ))}
-        </div>
-        <span className="ml-auto text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-2 overflow-x-auto px-3 pt-2 [scrollbar-width:none]">
+        {tabs}
+        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
           지도 중심 {formatDistanceM(radiusM)} 안{data ? ` · ${data.total.toLocaleString('ko-KR')}곳` : ''}
         </span>
       </div>

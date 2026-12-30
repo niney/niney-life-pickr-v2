@@ -1,4 +1,4 @@
-import { Cctv, Cross, Footprints, ShieldAlert, Store, Toilet } from 'lucide-react';
+import { Cctv, Coffee, Cross, Footprints, ShieldAlert, Store, Toilet } from 'lucide-react';
 import type { LifeMapStatusResultType } from '@repo/api-contract';
 import {
   LIFE_CCTV_GROUP_COLOR,
@@ -15,6 +15,8 @@ import {
   LIFE_TOILET_COLOR,
   LIFE_TOILET_FEATURES,
   LIFE_TOILET_FILTER_KEYS,
+  REST_AREA_COLOR,
+  REST_AREA_LABEL,
   TOUR_DENSITY_GRADE_COLOR,
   lifeCctvPurposeGroup,
   type LifeCctvPurpose,
@@ -63,6 +65,10 @@ interface Props {
   onToggleStoreKind: (kind: LifeStoreLayerKind) => void;
   onClearStoreKinds: () => void;
   onToggleOverlay: (overlay: LifeMapOverlay) => void;
+  // 고속도로 휴게소 — 자료가 따로라(전국 한 벌) 점 레이어 4종과 별도 값. 건수는 켜서 받은 뒤에만 안다.
+  restOn: boolean;
+  restCount: number | null;
+  onToggleRest: () => void;
   /** 보일 배경 레이어 — 없으면 전부. '여행자 밀도'는 관리자에게만(LifeMapPage). */
   overlays?: readonly LifeMapOverlay[];
   section?: 'all' | 'layers' | 'filters';
@@ -97,6 +103,9 @@ export const LifeLayerBar = ({
   onToggleStoreKind,
   onClearStoreKinds,
   onToggleOverlay,
+  restOn,
+  restCount,
+  onToggleRest,
   overlays = LIFE_MAP_OVERLAYS,
   section = 'all',
   className,
@@ -144,6 +153,21 @@ export const LifeLayerBar = ({
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-pressed={restOn}
+          onClick={onToggleRest}
+          data-testid="life-layer-rest"
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+            restOn ? 'border-foreground/20 bg-foreground/5 text-foreground' : 'border-border text-muted-foreground',
+          )}
+        >
+          <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: REST_AREA_COLOR, opacity: restOn ? 1 : 0.35 }} />
+          <Coffee className="size-3.5" />
+          {REST_AREA_LABEL}
+          {restOn && restCount !== null && <span className="text-[11px] font-normal text-muted-foreground">{countLabel(restCount)}</span>}
+        </button>
         <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
         {overlays.map((o) => {
           const on = overlay === o;

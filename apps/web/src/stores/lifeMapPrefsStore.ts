@@ -25,6 +25,8 @@ interface LifeMapPrefsState {
   hospitalCategories: LifeHospitalCategory[];
   // 생활편의 업종(6종, 다중 선택 — 빈 배열 = 전체).
   storeKinds: LifeStoreLayerKind[];
+  // 고속도로 휴게소 레이어 — 기본 꺼짐(동네 지도에는 거의 안 보이고, 먼 길 갈 때 켜는 것이라).
+  restAreas: boolean;
   overlay: LifeMapOverlay | null;
   crimeMetric: LifeCrimeMetric;
   // 여행자 밀도 배경의 방문 종류(전체/식당만).
@@ -38,6 +40,7 @@ interface LifeMapPrefsState {
   setHospitalCategories: (categories: LifeHospitalCategory[]) => void;
   toggleStoreKind: (kind: LifeStoreLayerKind) => void;
   setStoreKinds: (kinds: LifeStoreLayerKind[]) => void;
+  setRestAreas: (on: boolean) => void;
   toggleOverlay: (overlay: LifeMapOverlay) => void;
   setOverlay: (overlay: LifeMapOverlay | null) => void;
   setCrimeMetric: (metric: LifeCrimeMetric) => void;
@@ -61,6 +64,7 @@ export const useLifeMapPrefsStore = create<LifeMapPrefsState>()(
       toiletFilters: DEFAULT_TOILET_FILTERS,
       hospitalCategories: [],
       storeKinds: [],
+      restAreas: false,
       overlay: null,
       crimeMetric: 'total',
       tourDensityKind: 'all',
@@ -83,6 +87,7 @@ export const useLifeMapPrefsStore = create<LifeMapPrefsState>()(
       toggleStoreKind: (kind) =>
         set((s) => ({ storeKinds: s.storeKinds.includes(kind) ? s.storeKinds.filter((k) => k !== kind) : [...s.storeKinds, kind] })),
       setStoreKinds: (kinds) => set({ storeKinds: kinds }),
+      setRestAreas: (on) => set({ restAreas: on }),
       toggleOverlay: (overlay) => set((s) => ({ overlay: s.overlay === overlay ? null : overlay })),
       setOverlay: (overlay) => set({ overlay }),
       setCrimeMetric: (metric) => set({ crimeMetric: metric }),
@@ -91,10 +96,10 @@ export const useLifeMapPrefsStore = create<LifeMapPrefsState>()(
     }),
     {
       name: 'lp:life-map-prefs',
-      version: 5,
+      version: 6,
       // v1 → v2: 병의원 레이어 추가 — 기존 사용자도 기본 켬, 종별 필터는 전체.
       // v2 → v3: 배경 레이어(범죄 통계)·메트릭 — 기본 꺼짐·전체. v3 → v4: 생활편의(store) 레이어 — 기본 켬, 업종 전체.
-      // v4 → v5: 여행자 밀도 배경의 방문 종류 — 전체.
+      // v4 → v5: 여행자 밀도 배경의 방문 종류 — 전체. v5 → v6: 휴게소 레이어 — 기본 꺼짐.
       migrate: (persisted) => {
         const s = persisted as Partial<LifeMapPrefsState>;
         return {
@@ -102,6 +107,7 @@ export const useLifeMapPrefsStore = create<LifeMapPrefsState>()(
           layers: { cctv: true, toilet: true, hospital: true, store: true, ...(s.layers ?? {}) },
           hospitalCategories: s.hospitalCategories ?? [],
           storeKinds: s.storeKinds ?? [],
+          restAreas: s.restAreas ?? false,
           overlay: s.overlay ?? null,
           crimeMetric: s.crimeMetric ?? 'total',
           tourDensityKind: s.tourDensityKind ?? 'all',
@@ -113,6 +119,7 @@ export const useLifeMapPrefsStore = create<LifeMapPrefsState>()(
         toiletFilters: s.toiletFilters,
         hospitalCategories: s.hospitalCategories,
         storeKinds: s.storeKinds,
+        restAreas: s.restAreas,
         overlay: s.overlay,
         crimeMetric: s.crimeMetric,
         tourDensityKind: s.tourDensityKind,

@@ -83,14 +83,14 @@ export const LifeDetailCard = ({ item, distM, onBack, onFlyTo }: Props) => {
   );
 };
 
-const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
+export const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 py-1.5 text-sm">
     <dt className="text-xs text-muted-foreground">{label}</dt>
     <dd className="min-w-0 break-words">{children}</dd>
   </div>
 );
 
-const PhoneLink = ({ phone }: { phone: string }) => (
+export const PhoneLink = ({ phone }: { phone: string }) => (
   <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1 underline-offset-2 hover:underline">
     <Phone className="size-3" /> {phone}
   </a>

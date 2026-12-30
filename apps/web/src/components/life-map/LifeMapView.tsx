@@ -7,6 +7,7 @@ import { MapKeyGate } from '~/components/map/MapKeyGate';
 import { MapCanvas, type MapAreas, type MapCanvasHandle, type MapMarker, type MapViewport } from '~/components/restaurant/MapCanvas';
 import { MyLocationButton, type MyLocationSavedGo } from '~/components/restaurant/MyLocationButton';
 import { buildLifeMarkers, lifeCellAt, parseLifeMarkerId } from './lifeMapMarkers';
+import { parseRestMarkerId } from './restAreaView';
 
 // 일상지도 지도 뷰 — MapCanvas 한 장에 CCTV 점/셀 + 화장실·병의원·생활편의 원/핀을 한 소스로 그린다
 // (화장실·병의원을 뒤에 넣어 점 위에 오게). 내 위치(파란 점)·저장 위치(보라 점)는 fit 에서
@@ -24,6 +25,9 @@ interface Props {
   toilet: LifeMapPointsResultType | undefined;
   hospital: LifeMapPointsResultType | undefined;
   store: LifeMapPointsResultType | undefined;
+  // 고속도로 휴게소 마커(레이어가 꺼져 있으면 빈 배열).
+  restMarkers: MapMarker[];
+  onSelectRest: (id: string) => void;
   // 라벨을 붙일 화장실/병의원/생활편의 id(주변 목록 + 선택).
   labeledToiletIds?: ReadonlySet<string>;
   labeledHospitalIds?: ReadonlySet<string>;
@@ -55,6 +59,8 @@ export const LifeMapView = forwardRef<MapCanvasHandle, Props>(function LifeMapVi
     toilet,
     hospital,
     store,
+    restMarkers,
+    onSelectRest,
     labeledToiletIds = EMPTY_IDS,
     labeledHospitalIds = EMPTY_IDS,
     labeledStoreIds = EMPTY_IDS,
@@ -85,8 +91,9 @@ export const LifeMapView = forwardRef<MapCanvasHandle, Props>(function LifeMapVi
       ...buildLifeMarkers('toilet', toilet, labeledToiletIds),
       ...buildLifeMarkers('hospital', hospital, labeledHospitalIds),
       ...buildLifeMarkers('store', store, labeledStoreIds),
+      ...restMarkers,
     ],
-    [cctv, toilet, hospital, store, labeledToiletIds, labeledHospitalIds, labeledStoreIds],
+    [cctv, toilet, hospital, store, restMarkers, labeledToiletIds, labeledHospitalIds, labeledStoreIds],
   );
   const overlayMarkers = useMemo<MapMarker[]>(() => {
     const out: MapMarker[] = [];
@@ -107,6 +114,11 @@ export const LifeMapView = forwardRef<MapCanvasHandle, Props>(function LifeMapVi
 
   const handleMarkerSelect = useCallback(
     (markerId: string) => {
+      const restId = parseRestMarkerId(markerId);
+      if (restId) {
+        onSelectRest(restId);
+        return;
+      }
       const parsed = parseLifeMarkerId(markerId);
       if (!parsed) return;
       if (parsed.kind === 'point') {
@@ -117,7 +129,7 @@ export const LifeMapView = forwardRef<MapCanvasHandle, Props>(function LifeMapVi
       const cell = lifeCellAt(source, parsed.index);
       if (cell) onSelectCell(parsed.layer, cell);
     },
-    [cctv, toilet, hospital, store, onSelectPoint, onSelectCell],
+    [cctv, toilet, hospital, store, onSelectPoint, onSelectCell, onSelectRest],
   );
 
   return (
