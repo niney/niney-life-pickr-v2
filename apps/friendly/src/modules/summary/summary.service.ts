@@ -1291,6 +1291,9 @@ export class SummaryService {
   }
 }
 
+// 한 번에 고칠 행 수.
+const STALE_CHUNK = 500;
+
 // 부팅 직후 호출. ReviewSummary 의 status='queued'|'pending'|'running' 행은
 // 직전 인스턴스가 적재/실행 중 비정상 종료되며 남긴 stale — 단일 Fastify
 // 인스턴스 가정(CLAUDE.md) 하에서 부팅 시점엔 실행 중인 요약 작업이 없다.
@@ -1299,26 +1302,35 @@ export class SummaryService {
 // (backfillForRestaurant → failed 행을 다시 'queued' 로 upsert) 와 자연스럽
 // 게 호환되고, rescheduleStaleSummaries 가 같은 placeId 의 행들을 묶어
 // 자동 재큐잉할 수 있다.
+// 서버는 이것이 끝나야 듣기 시작하므로 빨라야 한다 — status 조건만으로 UPDATE 하면 임베딩이 든 표 24만 행을 다 읽어(색인 없음)
+// 켜지는 데 6~24초가 걸렸다(운영 2026-12-31). 대상은 상태가 든 커버링 색인에서 먼저 찾고(로컬 사본 4.3초 → 0.07초) 그 행만 고친다.
 export const cleanupStaleReviewSummaries = async (
   prisma: PrismaClient,
   log?: FastifyBaseLogger | null,
 ): Promise<number> => {
-  const res = await prisma.reviewSummary.updateMany({
-    where: { status: { in: ['queued', 'pending', 'running'] } },
-    data: {
-      status: 'failed',
-      errorCode: 'server_restart',
-      errorMessage: 'Server restarted while summary was in progress',
-      finishedAt: new Date(),
-    },
-  });
-  if (res.count > 0) {
+  const stale = await prisma.$queryRaw<{ reviewId: string }[]>`
+    SELECT "reviewId" FROM "review_summaries" INDEXED BY "review_summaries_agg_idx"
+    WHERE "status" IN ('queued', 'pending', 'running')`;
+  let count = 0;
+  for (let i = 0; i < stale.length; i += STALE_CHUNK) {
+    const res = await prisma.reviewSummary.updateMany({
+      where: { reviewId: { in: stale.slice(i, i + STALE_CHUNK).map((r) => r.reviewId) }, status: { in: ['queued', 'pending', 'running'] } },
+      data: {
+        status: 'failed',
+        errorCode: 'server_restart',
+        errorMessage: 'Server restarted while summary was in progress',
+        finishedAt: new Date(),
+      },
+    });
+    count += res.count;
+  }
+  if (count > 0) {
     log?.warn(
-      { count: res.count },
+      { count },
       '[summary] cleaned up stale queued/pending/running rows on boot',
     );
   }
-  return res.count;
+  return count;
 };
 
 // 부팅 시 cleanupStaleReviewSummaries 직후 호출. 방금 server_restart 로

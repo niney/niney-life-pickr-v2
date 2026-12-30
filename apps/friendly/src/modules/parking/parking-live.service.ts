@@ -5,7 +5,7 @@
 // 끊김 등)은 실시간·이력 모두에서 뺀다.
 
 import { Cron } from 'croner';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   PARKING_AIRPORTS,
   PARKING_FULL_RATIO,
@@ -134,6 +134,30 @@ export const parseIncheonRows = (rows: Record<string, unknown>[], fetchedAt: str
 
 export const airportLotKey = (airportCode: string, name: string): string => `airport:${airportCode}:${name}`;
 
+// 혼잡 이력 저장 — 반드시 한 문장으로. 예전엔 곳마다 한 문장씩 $transaction([...]) 으로 묶었는데, 거래가 쓰기 잠금을 쥔 채 다음 문장을
+// 기다리는 사이 충전기 상태 저장(ev-status, 같은 :x0:00 에 돈다)이 들어오면 드물게 서로를 막는다 — 잠금을 기다리는 쪽이 엔진
+// 스레드를 붙잡고, 쥔 쪽의 다음 문장이 바로 그 스레드에 줄을 서서 busy_timeout 30초를 꼬박 채운 뒤 충전기 쪽이 실패했다(운영 하루
+// 3~4번. 임시 DB 재현: 거래 15,250번 중 8번, 한 문장 11,690번 중 0번 — 2026-12-31). 한 문장은 잠금을 쥔 채 기다릴 틈이 없다.
+export const saveOccupancy = async (prisma: PrismaClient, items: readonly { key: string; rate: number }[], at: Date): Promise<void> => {
+  if (items.length === 0) return;
+  const { dow, hour } = parkingKstSlot(at);
+  // Prisma 는 SQLite DateTime 을 epoch ms 정수로 저장한다 — raw SQL 도 같은 형식으로.
+  const updatedAt = at.getTime();
+  const values = items.map(({ key, rate }) => {
+    const occ = Math.min(1.5, Math.max(0, rate));
+    return Prisma.sql`(${key}, ${dow}, ${hour}, 1, ${occ}, ${rate >= PARKING_FULL_RATIO ? 1 : 0}, ${updatedAt})`;
+  });
+  await prisma.$executeRaw`
+    INSERT INTO "parking_occupancy_stats" ("key", "dow", "hour", "samples", "occSum", "fullCount", "updatedAt")
+    VALUES ${Prisma.join(values)}
+    ON CONFLICT ("key", "dow", "hour") DO UPDATE SET
+      "samples" = "samples" + 1,
+      "occSum" = "occSum" + excluded."occSum",
+      "fullCount" = "fullCount" + excluded."fullCount",
+      "updatedAt" = excluded."updatedAt"
+    WHERE "parking_occupancy_stats"."updatedAt" <= excluded."updatedAt" - ${HISTORY_MIN_GAP_MS}`;
+};
+
 export class ParkingLiveService {
   private cronJob: Cron | null = null;
   private running = false;
@@ -224,24 +248,7 @@ export class ParkingLiveService {
   // 이력 칸 누적 — (key, 요일, 시) 하나당 한 행. 점유율은 초과 주차를 고려해 1.5 로 자른다. 같은 칸을 4분 안에 다시
   // 쓰지 않는다(재기동 직후 폴링·겹친 cron 이 표본을 부풀리지 않게).
   private async recordHistory(items: { key: string; rate: number }[]): Promise<void> {
-    const { dow, hour } = parkingKstSlot(this.now());
-    // Prisma 는 SQLite DateTime 을 epoch ms 정수로 저장한다 — raw SQL 도 같은 형식으로.
-    const updatedAt = this.now().getTime();
-    await this.deps.prisma.$transaction(
-      items.map(({ key, rate }) => {
-        const occ = Math.min(1.5, Math.max(0, rate));
-        const full = rate >= PARKING_FULL_RATIO ? 1 : 0;
-        return this.deps.prisma.$executeRaw`
-          INSERT INTO "parking_occupancy_stats" ("key", "dow", "hour", "samples", "occSum", "fullCount", "updatedAt")
-          VALUES (${key}, ${dow}, ${hour}, 1, ${occ}, ${full}, ${updatedAt})
-          ON CONFLICT ("key", "dow", "hour") DO UPDATE SET
-            "samples" = "samples" + 1,
-            "occSum" = "occSum" + excluded."occSum",
-            "fullCount" = "fullCount" + excluded."fullCount",
-            "updatedAt" = excluded."updatedAt"
-          WHERE "parking_occupancy_stats"."updatedAt" <= excluded."updatedAt" - ${HISTORY_MIN_GAP_MS}`;
-      }),
-    );
+    await saveOccupancy(this.deps.prisma, items, this.now());
   }
 
   // ── 조회 ──
