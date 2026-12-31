@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
+import { MEAL_PATH } from './mealPaths';
 
 // 식단 상세·수정·새 기록을 여는 길(2026-11-08 리뉴얼 3단계).
 //
@@ -61,13 +62,15 @@ export interface MealLinkOptions {
 /**
  * 상세·수정·새 기록으로 가는 링크 값 — `<Link {...link(to)}>`·`navigate(t.to, t)`.
  * 패널이 이미 떠 있으면 그 배경을 그대로 물려준다(패널 하나에 쌓기: 달력 → 기록 → 수정).
+ * 화면으로 연 새 기록(건강식단·식당에서 바로 들어온 것)은 배경이 되지 않는다 — 저장한 뒤의 상세 뒤에 다 쓴 입력 화면이 깔리고,
+ * 새로고침하면 그 화면이 넘겨받은 음식으로 같은 초안을 다시 만들어 '쓰다 둔 기록'이 됐다(2026-12-31).
  */
 export const useMealLink = (): ((to: string, opts?: MealLinkOptions) => MealLinkTarget) => {
   const env = useMealPanelEnv();
   // 배경 화면 안에서는 배경 위치, 패널 안에서는 실제 위치가 나온다(<Routes location> 이 위치 문맥을 바꾼다).
   const location = useLocation();
   return (to, opts = {}) => {
-    if (!env.panelsOn) return { to };
+    if (!env.panelsOn || (env.background === null && location.pathname === MEAL_PATH.new)) return { to };
     const background = env.background ?? location;
     const state: MealPanelState = { mealBackground: background };
     if (opts.siblings) state.mealSiblings = opts.siblings;

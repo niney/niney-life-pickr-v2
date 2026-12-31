@@ -161,6 +161,17 @@ describe('식단 패널 — 데스크톱', () => {
     expect(where()).toBe('/meal/records');
   });
 
+  it('화면으로 연 새 기록을 저장하면 상세도 화면으로 — 다 쓴 입력 화면을 뒤에 깔지 않는다', async () => {
+    server.use(http.post('/api/v1/meals', () => HttpResponse.json(ENTRIES.e1, { status: 201 })));
+    renderApp('/meal/new');
+    fireEvent.change(await screen.findByLabelText('음식 이름'), { target: { value: '김치찌개' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(where()).toBe('/meal/e1'));
+    expect(await screen.findByRole('heading', { name: /점심$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('음식 이름')).not.toBeInTheDocument();
+  });
+
   it('↓ 는 목록의 다음 기록, ↑ 는 이전 기록, Esc 는 닫기', async () => {
     renderApp();
     fireEvent.click(await screen.findByRole('link', { name: /김치찌개/ }));
