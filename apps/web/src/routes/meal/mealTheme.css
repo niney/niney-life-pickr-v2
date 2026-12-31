@@ -517,7 +517,9 @@ html.dark:has(.meal-app) {
   .meal-drop-active { outline: var(--meal-line) dashed var(--foreground); outline-offset: 6px; }
   .meal-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
   .meal-photos[data-count='1'] { grid-template-columns: minmax(0, 1fr); }
-  .meal-photos[data-count='1'] img { aspect-ratio: 4 / 3; }
+  /* 한 장은 정사각형 — 대부분 세로 사진이라 4:3 이면 위아래가 44% 잘린다. 주소로 바로 연 넓은 화면(본문 약 800px)에서만
+     높이를 묶는다(패널 폭 약 580px 까지는 그대로 정사각형). */
+  .meal-photos[data-count='1'] > button > * { max-height: 37rem; }
   .meal-photos[data-count='2'], .meal-photos[data-count='4'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   /* ── 상세 ── 음식 줄(이름 굵게 · 오른쪽 kcal) */

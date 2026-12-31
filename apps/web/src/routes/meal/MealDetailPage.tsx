@@ -390,7 +390,8 @@ const EntryLabel = ({ items }: { items: MealItem[] }) => {
   );
 };
 
-// 사진 칸 — 누르면 그 장부터 크게 보고 좌우로 넘긴다.
+// 사진 칸 — 썸네일을 먼저 그리고 원본으로 바꾼다(칸이 580px 안팎이라 320px 썸네일은 흐리다). 누르면 그 장부터 크게 보고
+// 좌우로 넘긴다.
 const PhotoGrid = ({ tokens }: { tokens: string[] }) => {
   const [viewing, setViewing] = useState<number | null>(null);
   return (
@@ -403,7 +404,7 @@ const PhotoGrid = ({ tokens }: { tokens: string[] }) => {
           aria-label={`사진 ${i + 1} 크게 보기`}
           className="block cursor-zoom-in"
         >
-          <MealPhotoImg token={token} className="aspect-square w-full" />
+          <MealPhotoImg token={token} variant="full" className="aspect-square w-full" />
         </button>
       ))}
       {viewing !== null ? (

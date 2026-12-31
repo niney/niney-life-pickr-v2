@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -89,9 +89,11 @@ const entry = {
   updatedAt: '2026-09-27T03:40:00.000Z',
 };
 
-const renderDetail = () =>
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const renderDetail = (client = newClient()) =>
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/meal/e1']}>
         <Routes>
           <Route path="/meal/records" element={<p>목록 화면</p>} />
@@ -309,25 +311,102 @@ describe('MealDetailPage', () => {
     expect(await screen.findByText('기록을 찾을 수 없어요.')).toBeInTheDocument();
   });
 
-  it('사진을 누르면 그 장부터 크게 보고, 원본을 받아 바꿔 그리며 Esc 로 닫는다', async () => {
+  describe('사진', () => {
     // jsdom 에는 objectURL 이 없다 — 받은 바이트 수로 썸네일(8)과 원본(16)을 구분하는 스텁.
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
-    let made = 0;
-    URL.createObjectURL = vi.fn((blob: Blob) => `blob:test/${blob.size}-${(made += 1)}`);
-    URL.revokeObjectURL = vi.fn();
-    const fullAsked: string[] = [];
-    try {
-      const tokens = ['a'.repeat(8), 'b'.repeat(8)];
+    const tokens = ['a'.repeat(8), 'b'.repeat(8)];
+    const useEntryWithPhotos = (photoTokens: string[]) =>
       server.use(
         http.get(ENTRY_URL, () =>
           HttpResponse.json({
             ...entry,
-            photos: tokens.map((token, i) => ({ token, width: 40, height: 30, byteSize: 100, sortOrder: i })),
+            photos: photoTokens.map((token, i) => ({ token, width: 40, height: 30, byteSize: 100, sortOrder: i })),
           }),
         ),
         http.get('/api/v1/meals/photos/:token/thumb', () =>
           HttpResponse.arrayBuffer(new ArrayBuffer(8), { headers: { 'Content-Type': 'image/jpeg' } }),
         ),
+      );
+    const cellSrc = () => screen.getByRole('button', { name: '사진 1 크게 보기' }).querySelector('img')?.getAttribute('src');
+
+    beforeEach(() => {
+      let made = 0;
+      URL.createObjectURL = vi.fn((blob: Blob) => `blob:test/${blob.size}-${(made += 1)}`);
+      URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+      URL.createObjectURL = original.create;
+      URL.revokeObjectURL = original.revoke;
+      vi.unstubAllGlobals();
+    });
+
+    it('칸에 썸네일을 먼저 그리고 원본이 오면 바꾼다', async () => {
+      useEntryWithPhotos(tokens.slice(0, 1));
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.get('/api/v1/meals/photos/:token', async () => {
+          await held;
+          return HttpResponse.arrayBuffer(new ArrayBuffer(16), { headers: { 'Content-Type': 'image/jpeg' } });
+        }),
+      );
+      renderDetail();
+      await screen.findByRole('button', { name: '사진 1 크게 보기' });
+      await waitFor(() => expect(cellSrc()).toMatch(/^blob:test\/8-/));
+      release();
+      await waitFor(() => expect(cellSrc()).toMatch(/^blob:test\/16-/));
+    });
+
+    it('원본을 못 받으면 썸네일이 남는다', async () => {
+      useEntryWithPhotos(tokens.slice(0, 1));
+      let asked = 0;
+      server.use(
+        http.get('/api/v1/meals/photos/:token', () => {
+          asked += 1;
+          return new HttpResponse(null, { status: 500 });
+        }),
+      );
+      renderDetail();
+      await screen.findByRole('button', { name: '사진 1 크게 보기' });
+      await waitFor(() => expect(asked).toBe(1));
+      await waitFor(() => expect(cellSrc()).toMatch(/^blob:test\/8-/));
+      expect(screen.queryByText('!')).not.toBeInTheDocument();
+    });
+
+    it('목록에서 받아 둔 썸네일이 있어도, 화면 가까이 오면 원본을 받는다', async () => {
+      const seen: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+            seen.push(callback);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      useEntryWithPhotos(tokens.slice(0, 1));
+      let asked = 0;
+      server.use(
+        http.get('/api/v1/meals/photos/:token', () => {
+          asked += 1;
+          return HttpResponse.arrayBuffer(new ArrayBuffer(16), { headers: { 'Content-Type': 'image/jpeg' } });
+        }),
+      );
+      const client = newClient();
+      client.setQueryData(['meal', 'photo-url', tokens[0], 'thumb'], 'blob:test/8-list');
+      renderDetail(client);
+      await screen.findByRole('button', { name: '사진 1 크게 보기' });
+      expect(cellSrc()).toBe('blob:test/8-list');
+      expect(asked).toBe(0);
+      act(() => seen.at(-1)!([{ isIntersecting: true }]));
+      await waitFor(() => expect(cellSrc()).toMatch(/^blob:test\/16-/));
+    });
+
+    it('누르면 그 장부터 크게 보고, 칸이 받은 원본을 다시 받지 않고 쓰며 Esc 로 닫는다', async () => {
+      const fullAsked: string[] = [];
+      useEntryWithPhotos(tokens);
+      server.use(
         http.get('/api/v1/meals/photos/:token', ({ params }) => {
           fullAsked.push(String(params.token));
           return HttpResponse.arrayBuffer(new ArrayBuffer(16), { headers: { 'Content-Type': 'image/jpeg' } });
@@ -349,9 +428,6 @@ describe('MealDetailPage', () => {
 
       fireEvent.keyDown(window, { key: 'Escape' });
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    } finally {
-      URL.createObjectURL = original.create;
-      URL.revokeObjectURL = original.revoke;
-    }
+    });
   });
 });
