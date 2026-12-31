@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fp from 'fastify-plugin';
-import { env, isTest } from '../config/env.js';
+import { env, isProd, isTest } from '../config/env.js';
 import { AiConfigService } from '../modules/ai/ai.config.service.js';
 import { buildLlmProviderEnv } from '../modules/ai/llm-provider-env.js';
 import { getMenuServingResolver } from '../modules/food/brand-food.data.js';
@@ -112,10 +112,12 @@ export default fp(
     app.decorate('mealNutrition', new MealNutritionService(app.prisma, { refs: app.foodNutrientRefs }));
 
     // 부팅 직후 1회 + 매일 — DB 고아 행뿐 아니라 DB 기록 전에 종료돼 파일만 남은 경우도 정리한다.
+    // DB 에 행이 없는 파일 정리는 운영에서만 — 개발에선 같은 폴더에서 다른 DB(사본·빈 DB)로 서버를 켜는 일이 있어, 원래 DB 의
+    // 사진이 전부 '행 없는 파일'로 보여 지워진다(2026-12-31 로컬 식단 사진 24장).
     const runPhotoGc = async (): Promise<void> => {
       await mealPhotos.drainDeletionOutbox();
       await mealPhotos.sweepOrphans();
-      await mealPhotos.sweepUntrackedFiles();
+      if (isProd) await mealPhotos.sweepUntrackedFiles();
       await sweepMealRecognitionDebugDumps();
     };
     void runPhotoGc().catch((e: unknown) => {

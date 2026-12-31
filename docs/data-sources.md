@@ -212,7 +212,8 @@ for oi in z.infolist():                                        # 27개 대분류
 원본은 다시 받으면 되지만 **아래 둘은 복구 불가**다.
 
 - `apps/friendly/data/prod.db` — 크롤링·리뷰 분석·병합 결과·사용자 식단 기록
-- `apps/friendly/data/meal-photos/` — 사용자가 올린 식단 사진(DB 에 경로만 있다)
+- `apps/friendly/data/meal-photos/` — 사용자가 올린 식단 사진(DB 에 경로만 있다). 운영 모드 서버는 켤 때 붙은 DB 에 행이 없는
+  사진 파일을 지운다 — 이 폴더에서 `NODE_ENV=production` 으로 다른 DB 를 붙여 켜지 말 것(개발 모드는 지우지 않는다, 2026-12-31~)
 
 자세한 절차는 [deploy-friendly.md](deploy-friendly.md).
 
