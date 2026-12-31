@@ -236,6 +236,8 @@ pnpm --filter friendly sync:my-meals         # 반영 + 로컬에 없는 사진 
 - 반영 전 그 계정 식단을 `data/meal-sync/<시각>-before.json` 에 남긴다. 되돌리기:
   `sync:my-meals --from-file data/meal-sync/<시각>-before.json --email <이메일>`. 결과는 `data/meal-sync/last-run.txt` 에도 적힌다.
 - 서버 음식 id 가 로컬 카탈로그에 없으면(따로 적재하면 cuid 가 다르다) 같은 이름의 로컬 음식으로 맞추고, 없으면 그대로 둔다.
+  건강식단에서 [이 레시피로 기록]한 음식(바꿔 보기 조합·저울 음식 포함)은 누른 DB 에만 생기므로, 로컬에 없으면 서버와 같은 id 로
+  만들어 잇는다 — 기록 상세의 '이야기 보기'와 영양 점검이 그대로 이어진다. 로컬 원고에 없는 편이면 이을 수 없다.
 
 > 테스트는 `.env` 의 `DATABASE_URL`(= prod.db)을 쓰지 않는다(2026-12-23~). `vitest.config.ts` 가 실행마다 임시 파일을
 > 정하고 `src/test-utils/global-db.ts` 가 현재 스키마로 빈 DB 를 만들었다 지운다 — 셸에서 준 `DATABASE_URL` 도 무시한다.

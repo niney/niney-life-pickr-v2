@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import type { MealStoryFoodResultType, MealStoryNutrientType } from '@repo/api-contract';
 import { normalizeTerm } from '../../lib/text.js';
 import { inferFoodAllergens, serializeFoodAllergenMetadata } from '../food/food-allergen.js';
@@ -9,6 +9,8 @@ import type { LoadedMealStory } from './meal-story.store.js';
 // 처음 누를 때 만들고, 원고 숫자가 바뀌었으면 고친다. 이름이 다른 음식과 겹치면 '(건강식단)'(그것도 겹치면 slug)을 붙인다.
 // 바꿔 보기(2026-12-25)에서 재료를 바꿨으면 그 조합의 값으로 따로 맞춘다(sourceId meal-story:<slug>:<조합>, 이름
 // '반반 비빔국수(닭가슴살)') — 고른 대로 기록에 들어간다.
+
+type Db = PrismaClient | Prisma.TransactionClient;
 
 export class MealStoryFoodError extends Error {
   constructor(
@@ -22,6 +24,7 @@ export class MealStoryFoodError extends Error {
 const SOURCE_ID_PREFIX = 'meal-story:';
 const sourceIdOf = (slug: string): string => `${SOURCE_ID_PREFIX}${slug}`;
 const swapSourceIdOf = (slug: string, swap: string): string => `${SOURCE_ID_PREFIX}${slug}:${swap}`;
+const balanceSourceIdOf = (slug: string, id: string): string => `meal-scale:${slug}:${id}`;
 /** 레시피 그대로의 조합('000') — 바꾼 재료가 없다. */
 const isBaseSwap = (swap: string | undefined): boolean => !swap || /^0+$/.test(swap);
 
@@ -124,35 +127,32 @@ export const recipeFoodValues = (loaded: LoadedMealStory, swap?: string) => {
 };
 
 export const ensureMealStoryFood = async (
-  prisma: PrismaClient,
+  prisma: Db,
   loaded: LoadedMealStory,
   swap?: string,
+  newId?: string,
 ): Promise<MealStoryFoodResultType> => {
   if (!loaded.script.recipe) throw new MealStoryFoodError('no_recipe', '이 스토리에는 레시피가 없습니다');
   const values = recipeFoodValues(loaded, swap);
   if (!values) throw new MealStoryFoodError('no_swap', '이 스토리에 없는 조합입니다');
   const sourceId = isBaseSwap(swap) ? sourceIdOf(loaded.script.slug) : swapSourceIdOf(loaded.script.slug, swap!);
-  return ensureCatalogFood(prisma, loaded.script.slug, sourceId, values);
+  return ensureCatalogFood(prisma, loaded.script.slug, sourceId, values, newId);
 };
 
 // 원고에 실린 저울 재료마다 고정한 한 가지 분량만 등록한다. 실제 먹은 양은 개인 기록의 servings에만 남는다.
 // 레시피·바꿔 보기와 다른 출처 키라 목록의 recipeFoodId / swapFoodIds에 섞이지 않는다.
 export const ensureBalanceFood = async (
-  prisma: PrismaClient,
+  prisma: Db,
   loaded: LoadedMealStory,
   id: string,
+  newId?: string,
 ): Promise<MealStoryFoodResultType> => {
-  const scene = loaded.script.scenes.find((sc) => sc.type === 'balance');
-  const item = scene && [scene.reference, ...scene.options].find((it) => it.food === id);
-  const food = loaded.script.foods.find((it) => it.id === id);
-  const per100 = loaded.balancePer100?.get(id);
-  if (loaded.story.look !== 'scale' || !item || !food || !per100 || loaded.issues.length) {
-    throw new MealStoryFoodError('no_balance_food', '저울에 없는 음식입니다');
-  }
-  const { servingG, dishType } = item;
+  const target = balanceFoods(loaded).find((it) => it.id === id);
+  if (!target) throw new MealStoryFoodError('no_balance_food', '저울에 없는 음식입니다');
+  const { name, label, per100, servingG, dishType } = target;
   const serving = (k: MealStoryNutrientType) => (per100[k] == null ? null : (per100[k] * servingG) / 100);
-  const result = await ensureCatalogFood(prisma, loaded.script.slug, `meal-scale:${loaded.script.slug}:${id}`, {
-    name: `${food.label} ${servingG}g`,
+  const result = await ensureCatalogFood(prisma, loaded.script.slug, balanceSourceIdOf(loaded.script.slug, id), {
+    name,
     dishType,
     cuisine: 'other',
     servingG,
@@ -164,16 +164,69 @@ export const ensureBalanceFood = async (
     sugarG: serving('sugarG'),
     kcalPer100g: per100.kcal ?? null,
     nutrientsPer100gJson: JSON.stringify(Object.fromEntries(PER100_KEYS.filter((k) => per100[k] != null).map((k) => [k, per100[k]]))),
-    ingredients: [food.label],
-  });
+    ingredients: [label],
+  }, newId);
   return { ...result, servingG };
 };
 
+/** 저울 장면에서 기록할 수 있는 음식 — 저울 편이 아니거나 원고에 문제가 있으면 없다. */
+const balanceFoods = (loaded: LoadedMealStory) => {
+  const scene = loaded.script.scenes.find((sc) => sc.type === 'balance');
+  if (loaded.story.look !== 'scale' || !scene || loaded.issues.length) return [];
+  return [scene.reference, ...scene.options].flatMap((item) => {
+    const label = loaded.script.foods.find((it) => it.id === item.food)?.label;
+    const per100 = loaded.balancePer100?.get(item.food);
+    if (!label || !per100) return [];
+    const { food: id, servingG, dishType } = item;
+    return [{ id, label, name: `${label} ${servingG}g`, per100, servingG, dishType }];
+  });
+};
+
+/** 스토리에서 기록할 때 카탈로그에 생기는 음식 하나 — name 은 기록 항목에 적히는 이름, sourceId 는 카탈로그 행의 출처 키. */
+export interface MealStoryFoodTarget {
+  name: string;
+  sourceId: string;
+  /** 카탈로그에 맞춘다(없으면 만든다). newId 를 주면 새로 만들 때 그 id 를 쓴다. */
+  ensure: (prisma: Db, newId?: string) => Promise<MealStoryFoodResultType>;
+}
+
+/**
+ * 스토리들에서 기록할 수 있는 음식 전부(레시피 그대로 · 바꿔 보기 조합 · 저울 음식) — 식단 동기화(meal-sync.ts)가 다른 DB 에서
+ * 만들어진 음식을 이름으로 알아보고 이 DB 에도 맞춘다.
+ */
+export const mealStoryFoodTargets = (stories: readonly LoadedMealStory[]): MealStoryFoodTarget[] =>
+  stories.flatMap((loaded) => {
+    const { slug, recipe } = loaded.script;
+    const swaps = Object.entries(loaded.swapNutrition).filter(([swap]) => !isBaseSwap(swap));
+    return [
+      ...(recipe
+        ? [
+            {
+              name: recipe.name,
+              sourceId: sourceIdOf(slug),
+              ensure: (prisma: Db, newId?: string) => ensureMealStoryFood(prisma, loaded, undefined, newId),
+            },
+            ...swaps.map(([swap, { name }]) => ({
+              name,
+              sourceId: swapSourceIdOf(slug, swap),
+              ensure: (prisma: Db, newId?: string) => ensureMealStoryFood(prisma, loaded, swap, newId),
+            })),
+          ]
+        : []),
+      ...balanceFoods(loaded).map(({ id, name }) => ({
+        name,
+        sourceId: balanceSourceIdOf(slug, id),
+        ensure: (prisma: Db, newId?: string) => ensureBalanceFood(prisma, loaded, id, newId),
+      })),
+    ];
+  });
+
 const ensureCatalogFood = async (
-  prisma: PrismaClient,
+  prisma: Db,
   slug: string,
   sourceId: string,
   values: NonNullable<ReturnType<typeof recipeFoodValues>>,
+  newId?: string,
 ): Promise<MealStoryFoodResultType> => {
   const allergens = serializeFoodAllergenMetadata(inferFoodAllergens(values.ingredients));
   const nutrition = {
@@ -208,6 +261,7 @@ const ensureCatalogFood = async (
     try {
       const row = await prisma.foodItem.create({
         data: {
+          ...(newId ? { id: newId } : {}),
           name,
           nameNorm,
           aliasesJson: '[]',

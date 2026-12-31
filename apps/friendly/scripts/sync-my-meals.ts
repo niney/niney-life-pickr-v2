@@ -9,6 +9,7 @@
 // - 비밀번호는 실행할 때마다 묻고 어디에도 남기지 않는다(2026-11 개발 서버 사고 뒤 정한 것). 로그아웃은 부르지 않는다 —
 //   이 서버의 로그아웃은 그 계정의 모든 기기 토큰을 끊는다(auth.route.ts tokenVersion).
 // - 대상은 .env 의 DATABASE_URL(지금은 data/prod.db)에서 같은 이메일의 계정. 서버에 없는 로컬 기록은 지운다(서버와 똑같게).
+// - 건강식단 레시피로 적은 음식이 로컬에 없으면 만들어 잇는다(내보내기에는 음식 자체가 실리지 않는다).
 // - 범위: 기록·사진·안 먹음·식단 설정. 추천 이력은 건드리지 않는다. 규칙은 src/modules/meal/meal-sync.ts.
 // - 반영하기 전 그 계정의 지금 식단을 data/meal-sync/<시각>-before.json 에 남기고, 결과는 data/meal-sync/last-run.txt 에도 적는다.
 // - 개발 서버가 떠 있어도 된다(한 트랜잭션, 잠금은 기다린다).
@@ -31,6 +32,8 @@ import {
   type MealSyncEntryBrief,
   type MealSyncPlan,
 } from '../src/modules/meal/meal-sync.js';
+import { mealStoryStore } from '../src/modules/meal-story/meal-story.instance.js';
+import { mealStoryFoodTargets } from '../src/modules/meal-story/meal-story.service.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PHOTO_DIR = join(ROOT, 'data', 'meal-photos');
@@ -306,6 +309,9 @@ const planLines = (plan: MealSyncPlan, photoMissing: number): string[] => {
     `  식단 설정: ${pref}`,
     `  음식 id: 이름으로 다시 맞춤 ${plan.food.remapped}개 · 로컬 카탈로그에 없음 ${plan.food.unknown.length}종` +
       (plan.food.unknown.length > 0 ? ` (${plan.food.unknown.slice(0, 10).join(', ')})` : ''),
+    ...(plan.storyFoods.length > 0
+      ? [`  건강식단 음식: 로컬에 만들어 이음 ${plan.storyFoods.length}종 (${plan.storyFoods.map((f) => f.target.name).join(', ')})`]
+      : []),
     `  사진 파일: 로컬에 없는 것 ${photoMissing}장 / 기록의 사진 ${plan.photoTokens.length}장` +
       (plan.droppedPhotoTokens.length > 0 ? ` · 지울 것 ${plan.droppedPhotoTokens.length}장` : ''),
   ];
@@ -357,7 +363,9 @@ async function main(): Promise<void> {
         ` · 내보낸 시각 ${source.exportedAt}`,
     );
 
-    const plan = await planMealSync(prisma, user.id, source);
+    // 초안까지 — 관리자는 초안 레시피로도 기록한다.
+    const stories = await mealStoryStore().list({ includeDrafts: true });
+    const plan = await planMealSync(prisma, user.id, source, mealStoryFoodTargets(stories));
     const missing = missingPhotos(user.id, plan.photoTokens);
     for (const line of planLines(plan, missing.length)) say(line);
 

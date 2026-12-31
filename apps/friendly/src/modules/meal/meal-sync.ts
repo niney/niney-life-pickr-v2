@@ -22,6 +22,7 @@ import {
 } from '@repo/api-contract';
 import { chunk } from '../../lib/array.js';
 import { normalizeTerm } from '../../lib/text.js';
+import type { MealStoryFoodTarget } from '../meal-story/meal-story.service.js';
 import { MEAL_DATA_EXPORT_PHOTO_NOTICE, toMealDataExportEntry } from './meal-data.service.js';
 import { noExtrasToJson } from './meal-extras.js';
 import { toMealPreference } from './meal-preference.service.js';
@@ -56,6 +57,11 @@ export interface MealSyncPlan {
   preference: { action: 'none' | 'same' | 'update'; value: MealPreferenceType | null };
   /** 서버의 음식 id 가 로컬 카탈로그에 없어 이름으로 다시 맞춘 항목 수와, 이름으로도 못 찾은 음식 이름. */
   food: { remapped: number; unknown: string[] };
+  /**
+   * 건강식단 스토리에서 기록한 음식 중 로컬 카탈로그에 없는 것 — 반영할 때 서버와 같은 id 로 만든다. 이 음식은 [이 레시피로 기록]을
+   * 누른 DB 에만 생기고 내보내기에는 실리지 않아, 그대로 두면 기록 상세의 '이야기 보기'와 영양 점검이 끊긴다(2026-12-31).
+   */
+  storyFoods: Array<{ id: string; target: MealStoryFoodTarget }>;
   /** 지우거나 바꾸는 기록에서 빠지는 사진 토큰 — 반영한 뒤 로컬 파일도 지운다. */
   droppedPhotoTokens: string[];
   /** 기록에 붙지 않은 내 사진 행 중 서버 토큰과 겹치는 것 — 반영할 때 먼저 지운다. */
@@ -65,7 +71,7 @@ export interface MealSyncPlan {
 }
 
 export const mealSyncHasChanges = (plan: MealSyncPlan): boolean =>
-  plan.added.length + plan.changed.length + plan.removed.length + plan.skips.add.length + plan.skips.remove.length > 0 ||
+  plan.added.length + plan.changed.length + plan.removed.length + plan.skips.add.length + plan.skips.remove.length + plan.storyFoods.length > 0 ||
   plan.preference.action === 'update';
 
 const skipKey = (skip: { date: string; slot: string }): string => `${skip.date}|${skip.slot}`;
@@ -95,11 +101,13 @@ const localEntries = async (prisma: PrismaClient, userId: string): Promise<Entry
 /**
  * 서버 음식 id 가 로컬 카탈로그에 없으면 같은 이름(nameNorm)의 로컬 음식으로 바꾼다. 카탈로그 id 는 적재할 때 만드는 cuid 라
  * 서버와 로컬이 따로 적재한 음식은 이름이 같아도 id 가 다르다. 이름으로도 없으면 서버 id 를 그대로 둔다(스냅샷, FK 아님).
+ * 그 이름이 스토리에서 기록하는 음식이면 출처 키로 로컬 행을 찾고, 없으면 서버 id 로 만들 목록(storyFoods)에 넣는다.
  */
 const remapFoodIds = async (
   prisma: PrismaClient,
   entries: Entry[],
-): Promise<{ entries: Entry[]; remapped: number; unknown: string[] }> => {
+  storyTargets: readonly MealStoryFoodTarget[],
+): Promise<{ entries: Entry[]; remapped: number; unknown: string[]; storyFoods: MealSyncPlan['storyFoods'] }> => {
   const foodIds = entries.flatMap((entry) => entry.items.flatMap((item) => (item.foodId ? [item.foodId] : [])));
   const known = new Set(
     (await findInChunks(foodIds, (part) => prisma.foodItem.findMany({ where: { id: { in: part } }, select: { id: true } }))).map(
@@ -116,6 +124,33 @@ const remapFoodIds = async (
       )
     ).map((row) => [row.nameNorm, row.id]),
   );
+  // 두 스토리가 같은 이름을 쓰면 어느 쪽인지 알 수 없다 — 잇지 않는다.
+  const targets = new Map<string, MealStoryFoodTarget | null>();
+  for (const target of storyTargets) {
+    const key = normalizeTerm(target.name);
+    targets.set(key, targets.has(key) ? null : target);
+  }
+  const wanted = [...new Set(missingNames)].flatMap((name) => targets.get(name) ?? []);
+  const bySourceId = new Map(
+    (
+      await findInChunks(
+        wanted.map((target) => target.sourceId),
+        (part) =>
+          prisma.foodItem.findMany({ where: { source: 'manual', sourceId: { in: part } }, select: { id: true, sourceId: true } }),
+      )
+    ).map((row) => [row.sourceId!, row.id]),
+  );
+  const storyFoods: MealSyncPlan['storyFoods'] = [];
+  const localFoodId = (serverId: string, name: string): string | undefined => {
+    const nameNorm = normalizeTerm(name);
+    const target = targets.get(nameNorm);
+    const mine = (target && bySourceId.get(target.sourceId)) ?? byName.get(nameNorm);
+    if (mine || !target) return mine;
+    bySourceId.set(target.sourceId, serverId);
+    storyFoods.push({ id: serverId, target });
+    return serverId;
+  };
+
   let remapped = 0;
   const unknown = new Set<string>();
   const mapped = entries.map((entry) => {
@@ -124,27 +159,29 @@ const remapFoodIds = async (
       ...entry,
       items: entry.items.map((item) => {
         if (!item.foodId || known.has(item.foodId)) return item;
-        const local = byName.get(normalizeTerm(item.name));
-        if (!local) {
-          unknown.add(item.name);
-          return item;
-        }
+        const local = localFoodId(item.foodId, item.name);
+        if (!local) unknown.add(item.name);
+        if (!local || local === item.foodId) return item;
         remapped += 1;
         return { ...item, foodId: local };
       }),
     };
   });
-  return { entries: mapped, remapped, unknown: [...unknown].sort() };
+  return { entries: mapped, remapped, unknown: [...unknown].sort(), storyFoods };
 };
 
-/** 로컬 계정(userId)을 서버 내보내기(source)와 같게 만들 계획 — DB 는 읽기만 한다. */
+/**
+ * 로컬 계정(userId)을 서버 내보내기(source)와 같게 만들 계획 — DB 는 읽기만 한다. storyTargets 는 이 코드의 스토리에서
+ * 기록할 수 있는 음식(mealStoryFoodTargets) — 주지 않으면 스토리 음식도 '카탈로그에 없음'으로 남는다.
+ */
 export async function planMealSync(
   prisma: PrismaClient,
   userId: string,
   source: MealDataExportType,
+  storyTargets: readonly MealStoryFoodTarget[] = [],
 ): Promise<MealSyncPlan> {
   const server = MealDataExport.parse(source);
-  const { entries: incoming, remapped, unknown } = await remapFoodIds(prisma, server.entries);
+  const { entries: incoming, remapped, unknown, storyFoods } = await remapFoodIds(prisma, server.entries, storyTargets);
   const local = new Map((await localEntries(prisma, userId)).map((entry) => [entry.id, entry]));
 
   const added: Entry[] = [];
@@ -226,6 +263,7 @@ export async function planMealSync(
     skips,
     preference,
     food: { remapped, unknown },
+    storyFoods,
     droppedPhotoTokens,
     orphanPhotoTokens,
     photoTokens: incoming.flatMap((entry) => entry.photos.map((photo) => photo.token)),
@@ -239,6 +277,11 @@ export async function applyMealSync(prisma: PrismaClient, plan: MealSyncPlan): P
   const replacedIds = [...plan.changed.map((entry) => entry.id), ...plan.removed.map((entry) => entry.id)];
   await prisma.$transaction(
     async (tx) => {
+      for (const { id, target } of plan.storyFoods) {
+        const { foodId } = await target.ensure(tx, id);
+        // 계획을 세운 뒤 로컬 화면에서 같은 레시피로 기록했다 — 기록이 가리킬 id 가 달라졌으니 계획부터 다시.
+        if (foodId !== id) throw new MealSyncError(`'${target.name}' 음식이 그사이 로컬에 생겼습니다 — 다시 실행하세요.`);
+      }
       for (const ids of chunk(plan.skips.remove.map((skip) => skip.id), IN_CHUNK)) {
         await tx.mealSkip.deleteMany({ where: { userId, id: { in: ids } } });
       }
