@@ -80,6 +80,7 @@ export * from './meal/nutrientFlow.js';
 export * from './meal/groupBars.js';
 export * from './meal/nutritionGroups.js';
 export * from './meal/storyMatch.js';
+export * from './meal/recipePick.js';
 export * from './meal/storyTopic.js';
 export * from './meal/today.js';
 export * from './query/loadState.js';

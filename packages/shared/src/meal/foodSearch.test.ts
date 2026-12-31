@@ -74,6 +74,7 @@ const entryItem = (name: string, kcal: number | null): MealEntryType['items'][nu
   source: 'manual',
   menuName: null,
   menuPrice: null,
+  recipe: null,
   sortOrder: 0,
   kcal,
   proteinG: null,

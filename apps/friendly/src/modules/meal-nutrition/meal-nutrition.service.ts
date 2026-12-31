@@ -20,6 +20,7 @@ import { isNutrientProfileRow, type NutrientRefTarget } from '../food/food-nutri
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
 import { parseJsonStringArray } from '../food/food.service.js';
 import { extrasKnownDates } from '../meal/meal-extras.js';
+import { parseMealItemRecipe, recipeCatalogNutrition } from '../meal/meal-item-recipe.js';
 import { mealMutationBarrier } from '../meal/meal-mutation-barrier.js';
 import { MealPreferenceService } from '../meal/meal-preference.service.js';
 import { skippedByDate } from '../meal/meal-skip.service.js';
@@ -111,6 +112,8 @@ export interface AnalysisItem {
   kcal: number | null;
   proteinG: number | null;
   sodiumMg: number | null;
+  /** 건강식단 레시피에서 뺀 재료·바꾼 재료(meal_items.recipeJson) — 있으면 카탈로그 행의 영양 대신 그대로의 값을 본다. */
+  recipeJson?: string | null;
 }
 
 export interface AnalysisCatalogRow extends ServingCatalogRow {
@@ -194,6 +197,16 @@ const isDrinkRow = (row: AnalysisCatalogRow | null, itemDishType: string | null)
     ((row.dishType !== null && DRINK_DISH_TYPES.has(row.dishType)) ||
       (row.source === 'curated' && DRINK_CURATED_CATEGORIES.has(row.sourceCategory ?? ''))));
 
+/** 항목의 카탈로그 행 — 레시피에서 재료를 빼거나 바꾼 항목은 영양 칸만 그대로의 값으로 바꾼 행. */
+export const catalogRowOf = (
+  it: Pick<AnalysisItem, 'foodId' | 'recipeJson'>,
+  rowsById: ReadonlyMap<string, AnalysisCatalogRow>,
+): AnalysisCatalogRow | null => {
+  const row = it.foodId ? (rowsById.get(it.foodId) ?? null) : null;
+  const recipe = row ? parseMealItemRecipe(it.recipeJson) : null;
+  return row && recipe ? { ...row, ...recipeCatalogNutrition(recipe.values, recipe.servingG) } : row;
+};
+
 /** 항목 하나의 영양소 풀이 — 점검(analyzeMealNutrition)과 통계의 묶음별 몫(groupMealNutrition)이 같은 규칙을 쓴다. */
 export interface ItemNutrients {
   row: AnalysisCatalogRow | null;
@@ -228,7 +241,7 @@ export const resolveItemNutrients = (
   refRows: ReadonlyMap<string, AnalysisCatalogRow>,
   macroRows?: ReadonlyMap<string, AnalysisCatalogRow>,
 ): ItemNutrients => {
-  const row = it.foodId ? (rowsById.get(it.foodId) ?? null) : null;
+  const row = catalogRowOf(it, rowsById);
   const itemNorm = it.nameNorm || normalizeTerm(it.name);
   const drink = isDrinkRow(row, it.dishType);
   const own = row && isNutrientProfileRow(row) ? row : null;
@@ -500,7 +513,7 @@ export const analyzeMealNutrition = (input: AnalyzeInput): MealNutritionAnalysis
     NUTRIENT_DEFS.map((d) => [d.key, { amount: 0, coveredKcal: 0, bySource: new Map() }]),
   );
   for (const it of used) {
-    const row = it.foodId ? (rowsById.get(it.foodId) ?? null) : null;
+    const row = catalogRowOf(it, rowsById);
     if (it.kcal === null) {
       if (row?.source === 'mfds-raw' && PRODUCE_RAW_CATEGORIES.has(row.sourceCategory ?? '')) {
         produceGapCount += 1;
@@ -913,6 +926,7 @@ export class MealNutritionService {
               kcal: true,
               proteinG: true,
               sodiumMg: true,
+              recipeJson: true,
             },
           },
         },
@@ -929,6 +943,7 @@ export class MealNutritionService {
         kcal: i.kcal,
         proteinG: i.proteinG,
         sodiumMg: i.sodiumMg,
+        recipeJson: i.recipeJson,
       })),
     );
     const [{ rowsById, refRowsByName }, skips] = await Promise.all([
@@ -1014,7 +1029,7 @@ export class MealNutritionService {
     const targets: NutrientRefTarget[] = [];
     for (const it of items) {
       if (it.kcal === null) continue;
-      const row = it.foodId ? rowsById.get(it.foodId) : undefined;
+      const row = catalogRowOf(it, rowsById);
       if (row) {
         if (isNutrientProfileRow(row) || isDrinkRow(row, it.dishType) || !row.nameNorm) continue;
         targets.push({ name: row.name, nameNorm: row.nameNorm, dishType: row.dishType, nutritionFrom: row.nutritionFrom });
@@ -1037,7 +1052,7 @@ export class MealNutritionService {
     const targets: NutrientRefTarget[] = [];
     for (const it of items) {
       if (it.kcal === null) continue;
-      const row = it.foodId ? rowsById.get(it.foodId) : undefined;
+      const row = catalogRowOf(it, rowsById);
       if (row) {
         if (hasMacroGrams(row) || isDrinkRow(row, it.dishType) || !row.nameNorm) continue;
         targets.push({ name: row.name, nameNorm: row.nameNorm, dishType: row.dishType, nutritionFrom: row.nutritionFrom });

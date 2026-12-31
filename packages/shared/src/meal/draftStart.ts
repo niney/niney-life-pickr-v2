@@ -1,5 +1,4 @@
 import type {
-  FrequentMealItemType,
   MealEntryType,
   MealExtraKindType,
   MealSlotType,
@@ -20,9 +19,11 @@ import {
   useMealDraftStore,
   type MealDraftInit,
   type MealDraftItem,
+  type MealQuickItem,
   type MealDraftPhoto,
 } from '../stores/mealDraftStore.js';
 import { mealDraftNoExtras } from './extras.js';
+import { recipePickOf } from './recipePick.js';
 
 // 새 기록 시작 — 입력 화면 밖(식단 홈의 빈 끼니 칸·자주 먹은 음식·식당의 '먹었어요' 등)에서 끼니·음식을 정해 들고 들어간다.
 // 2026-12-23: 웹(routes/meal)에서 옮겼다 — 앱 입력 화면이 '쓰다 둔 기록'과 '고친 내용' 판정을 같이 쓴다.
@@ -109,10 +110,13 @@ export const mealFirstEmptySlot = (filled: readonly MealSlotType[]): MealSlotTyp
   MAIN_SLOTS.find((slot) => !filled.includes(slot));
 
 /** 자주 먹은 음식을 draft 에 넣는다 — 같은 음식이 이미 있으면 그대로 둔다(칩과 달리 다시 눌러도 빠지지 않는다). */
-export const addQuickMealItem = (quick: FrequentMealItemType): void => {
+export const addQuickMealItem = (quick: MealQuickItem): void => {
   const store = useMealDraftStore.getState();
   const key = mealItemNameKey(quick.name);
-  if (!store.items.some((item) => mealItemNameKey(item.name) === key)) store.toggleQuickItem(quick);
+  const existing = store.items.find((item) => mealItemNameKey(item.name) === key);
+  if (!existing) store.toggleQuickItem(quick);
+  // 이미 넣어 둔 레시피 음식이면 줄은 그대로 두고 방금 고른 재료만 옮긴다.
+  else if (quick.recipe && existing.foodId === quick.foodId) store.updateItem(existing.clientId, { recipe: recipePickOf(quick.recipe) });
 };
 
 type MealDraftSnapshot = ReturnType<typeof useMealDraftStore.getState>;
@@ -191,7 +195,7 @@ export interface MealEntryAsk {
   /** 그날로('YYYY-MM-DD' — 어제 빈 끼니·빠진 날·달력의 이 날 기록하기). 없으면 오늘. */
   date?: string;
   /** 이 음식을 넣어(자주 먹은 음식·건강식단 레시피). */
-  quick?: FrequentMealItemType;
+  quick?: MealQuickItem;
   /** 이 식당으로(식당 상세의 '먹었어요'). */
   place?: { placeId: string; placeName: string };
   /** 통째로 채운 새 기록(같은 메뉴로 새 기록·추천의 먹은 메뉴). slot 을 함께 주면 그 끼니·평소 시각으로 옮긴다. */

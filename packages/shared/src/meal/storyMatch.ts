@@ -52,6 +52,12 @@ export const storyForFood = (
 ): MealStoryListItemType | null =>
   foodId ? (items.find((s) => s.recipeFoodId === foodId || (s.swapFoodIds ?? []).includes(foodId)) ?? null) : null;
 
+/** 레시피 그대로의 음식('반반 비빔국수')이면 그 이야기 — 재료를 펼칠 수 있다. 예전에 조합으로 만든 음식('…(두부)')은 아니다. */
+export const recipeStoryForFood = (
+  items: readonly MealStoryListItemType[],
+  foodId: string | null | undefined,
+): MealStoryListItemType | null => (foodId ? (items.find((s) => s.recipeFoodId === foodId) ?? null) : null);
+
 /** 이야기로 잇는 말 — '줄이는 법 보기' · '채우는 법 보기'. 이을 판정이 아니면 null. */
 export const storyLeadFor = (status: string | null | undefined): string | null => {
   const direction = storyDirectionFor(status);

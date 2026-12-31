@@ -13,6 +13,7 @@ import {
   useMealPlaceMenus,
   type MealDraftItem,
 } from '@repo/shared';
+import { MealRecipePicker } from './MealRecipePicker';
 import { FOOD_DISH_TYPE_LABEL, MEAL_PORTIONS, MEAL_PORTION_LABEL, formatMenuPrice } from '@repo/utils';
 
 // 식단 항목 한 줄(웹) — 이름(자동완성) + 사진 인식의 다른 후보 + 주식/반찬 + 양 + 인분 + 삭제.
@@ -289,6 +290,10 @@ export const MealItemInputRow = ({
             </button>
           ))}
         </div>
+      ) : null}
+
+      {item.foodId !== null || item.recipe ? (
+        <MealRecipePicker item={item} large={compact} onChange={(recipe) => onChange({ recipe })} />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5">

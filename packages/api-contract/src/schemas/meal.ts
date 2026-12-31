@@ -11,6 +11,7 @@ import {
 } from '../constants.js';
 import { MealAllergen } from './allergen.js';
 import { FoodCuisine, FoodDishType, FoodMainIngredient } from './food.js';
+import { MealItemRecipe, MealRecipePick } from './meal-recipe.js';
 
 // 식단 관리(meal) — 사용자 개인의 한 끼 기록 + 사진 인식 + 통계 + 선호 설정 + 다음 끼니 추천.
 // docs/PLAN-meal.md. 전 표면 로그인 필수(공개·공유 표면 없음).
@@ -186,6 +187,8 @@ export const MealItem = z.object({
   // 그 집에서 부르는 이름("묵은지김치찌개")이다 — 화면은 이 이름을 앞에 보여 준다. 식당 메뉴가 아니면 둘 다 null.
   menuName: z.string().nullable(),
   menuPrice: z.number().int().nullable(),
+  // 건강식단 레시피에서 뺀 재료·바꾼 재료와 그대로의 1인분 값. 레시피 그대로거나 레시피 음식이 아니면 null(이 칸이 없던 내보내기도).
+  recipe: MealItemRecipe.nullable().default(null),
 });
 export type MealItemType = z.infer<typeof MealItem>;
 
@@ -260,6 +263,8 @@ export const FrequentMealItem = z.object({
   from: z.enum(['history', 'default']),
   // 넣으면 붙을 열량 — 내 기록은 지난번 그 양 그대로의 값, 기본 목록은 반찬 1인분. 모르면 null.
   kcal: z.number().nullable().optional(),
+  // 지난번에 건강식단 레시피에서 재료를 빼거나 바꿨으면 그 고름 — kcal 이 그대로의 값이라 함께 싣는다.
+  recipe: MealItemRecipe.nullable().optional(),
 });
 export type FrequentMealItemType = z.infer<typeof FrequentMealItem>;
 
@@ -377,6 +382,9 @@ export const MealItemInput = z.object({
   // 식당 메뉴에서 넣은 항목의 그 집 메뉴명·가격(원). 서버는 받은 값을 그대로 스냅샷으로 남긴다(식당과 대조하지 않는다).
   menuName: z.string().trim().min(1).max(MEAL_MENU_NAME_MAX).nullable().optional(),
   menuPrice: z.number().int().min(0).max(MEAL_MENU_PRICE_MAX).nullable().optional(),
+  // 건강식단 레시피에서 뺀 재료·바꾼 재료 — 값은 서버가 센다. null 은 레시피 그대로(또는 레시피 음식이 아님), 보내지 않으면
+  // (이 칸을 모르는 옛 앱) 고치는 기록에 남아 있던 고름을 지키고 새 기록이면 없는 것으로 본다.
+  recipe: MealRecipePick.nullable().optional(),
 });
 export type MealItemInputType = z.infer<typeof MealItemInput>;
 

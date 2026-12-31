@@ -3,6 +3,7 @@ import { extname } from 'node:path';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import {
+  MealRecipeParts,
   MealStory,
   MealStoryFoodBody,
   MealStoryFoodResult,
@@ -72,6 +73,25 @@ const mealStoryRoutes: FastifyPluginAsync = async (app) => {
       const loaded = await store.get(req.params.slug, { includeDrafts: await isAdmin(req) });
       if (!loaded) throw app.httpErrors.notFound('스토리를 찾을 수 없습니다');
       return loaded.story;
+    },
+  });
+
+  typed.get(Routes.MealStory.recipe(':slug'), {
+    config: { rateLimit: RATE.mealStoryRead },
+    schema: {
+      tags: ['meal-story'],
+      summary: '건강식단 레시피의 재료 — 재료마다의 1인분 값과 대신 넣을 수 있는 것',
+      description:
+        '선택 인증 — 초안은 관리자만. 기록 화면이 재료를 펼쳐 놓고 안 넣은 것·바꾼 것을 고르게 한다. 고른 것은 식단 기록 항목의 ' +
+        'recipe({slug, removed, swaps})로 보내고 값은 서버가 센다. 그 편을 볼 수 없거나 레시피가 없으면 404.',
+      security: OPTIONAL_BEARER,
+      params: MealStorySlugParams,
+      response: { 200: MealRecipeParts },
+    },
+    handler: async (req) => {
+      const loaded = await store.get(req.params.slug, { includeDrafts: await isAdmin(req) });
+      if (!loaded?.recipeParts) throw app.httpErrors.notFound('레시피를 찾을 수 없습니다');
+      return loaded.recipeParts;
     },
   });
 

@@ -313,6 +313,8 @@ const FoodRow = ({ item, label }: { item: MealItem; label: string }) => {
           {label}
         </p>
         {sub.length > 0 ? <p className="meal-food-sub">{sub.join(' · ')}</p> : null}
+        {/* 건강식단 레시피에서 실제로 뺀 재료·바꾼 재료 */}
+        {item.recipe ? <p className="meal-food-recipe">{item.recipe.summary}</p> : null}
         {item.nutritionBasis === 'donor_estimate' || item.nutritionBasis === 'typical_portion' ? (
           <p className="meal-food-note">{item.nutritionFrom ?? '유사 음식'} 기준 추정</p>
         ) : item.nutritionBasis === 'missing' ? (

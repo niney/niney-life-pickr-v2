@@ -311,6 +311,13 @@ describe('MealDetailPage', () => {
     expect(await screen.findByText('기록을 찾을 수 없어요.')).toBeInTheDocument();
   });
 
+  it('건강식단 레시피에서 뺀 재료·바꾼 재료를 음식 아래에 적는다', async () => {
+    const recipe = { slug: 'bibim', removed: ['cucumber'], swaps: { egg: 'tofu' }, summary: '달걀 대신 두부 · 오이 뺌', servingG: 400, values: { kcal: 351 } };
+    server.use(http.get(ENTRY_URL, () => HttpResponse.json({ ...entry, items: [{ ...entry.items[0], recipe }] })));
+    renderDetail();
+    expect(await screen.findByText('달걀 대신 두부 · 오이 뺌')).toBeInTheDocument();
+  });
+
   describe('사진', () => {
     // jsdom 에는 objectURL 이 없다 — 받은 바이트 수로 썸네일(8)과 원본(16)을 구분하는 스텁.
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };

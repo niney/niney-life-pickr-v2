@@ -391,6 +391,8 @@ export const MealStory = {
   detail: (slug: string) => `${API_PREFIX}/meal-stories/${slug}`,
   // 장면 사진 — <img> 가 바로 부른다(인증 없음).
   image: (slug: string, file: string) => `${API_PREFIX}/meal-stories/${slug}/images/${file}`,
+  // 기록 화면이 재료를 펼쳐 놓는 레시피 — 재료마다의 1인분 값과 대신 넣을 수 있는 것.
+  recipe: (slug: string) => `${API_PREFIX}/meal-stories/${slug}/recipe`,
   // [이 레시피로 기록](POST, 로그인) — 레시피를 카탈로그 음식으로 맞추고 그 id 를 준다.
   food: (slug: string) => `${API_PREFIX}/meal-stories/${slug}/food`,
 } as const;

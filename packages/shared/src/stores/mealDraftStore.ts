@@ -10,12 +10,14 @@ import {
   type MealPlaceMenuFoodType,
   type MealPlaceMenuType,
   type MealPortionType,
+  type MealRecipePickType,
   type MealRecommendationType,
   type MealSlotType,
   type MealTypeType,
   type RecognizedDishType,
 } from '@repo/api-contract';
 import { MEAL_DAY_EXTRA_KINDS, guessMealSlot, toLocalDateKey } from '@repo/utils';
+import { recipePickOf } from '../meal/recipePick.js';
 import { createInjectableStorage } from './injectableStorage.js';
 
 // 식단 입력 draft — 사진 인식 → 편집 → 저장 사이에서 앱이 백그라운드로 가거나 종료돼도
@@ -257,7 +259,12 @@ export interface MealDraftItem {
   // 식당 메뉴에서 넣은 항목의 그 집 메뉴명·가격(원) — name 은 통계가 묶는 표준명이다. 구버전 persist 값에는 없다.
   menuName?: string | null;
   menuPrice?: number | null;
+  // 건강식단 레시피에서 뺀 재료·바꾼 재료. 레시피 그대로거나 레시피 음식이 아니면 null. 구버전 persist 값에는 없다.
+  recipe?: MealRecipePickType | null;
 }
+
+/** 넣을 항목 — 빠른 추가 칩·음식 찾기·지난 끼니·건강식단 레시피가 같은 모양으로 준다. recipe 는 고른 것만 있어도 된다. */
+export type MealQuickItem = Omit<FrequentMealItemType, 'recipe'> & { recipe?: MealRecipePickType | null };
 
 export interface MealDraftPhoto {
   token: string;
@@ -321,7 +328,7 @@ interface MealDraftState {
     options?: { mode?: 'append' | 'replace-recognized' },
   ) => void;
   // 빠른 추가 칩 — 같은 이름이 이미 있으면 빼고, 없으면 넣는다(이름이 빈 줄이 있으면 그 자리에).
-  toggleQuickItem: (item: FrequentMealItemType) => void;
+  toggleQuickItem: (item: MealQuickItem) => void;
   // '같이 먹은 것'의 '없음' — 이 종류들에 모두 답해 두었으면 풀고, 아니면 답한 것으로 둔다.
   toggleNoExtras: (kinds: readonly MealExtraKindType[]) => void;
   // 식당 정하기·바꾸기·지우기(null). 식당이 바뀌면 앞 식당의 메뉴 연결은 풀고(음식은 남긴다), 식사 방식이 비어
@@ -539,7 +546,10 @@ export const useMealDraftStore = create<MealDraftState>()(
             const renamed =
               patch.name !== undefined && mealItemNameKey(patch.name) !== mealItemNameKey(it.name);
             const unlink = renamed && !('menuName' in patch) ? { menuName: null, menuPrice: null } : {};
-            return { ...it, ...patch, ...unlink, userEdited: true };
+            // 다른 음식이 되면 그 레시피에서 고른 재료도 뜻이 없다.
+            const refood = renamed || (patch.foodId !== undefined && patch.foodId !== it.foodId);
+            const unpick = refood && !('recipe' in patch) ? { recipe: null } : {};
+            return { ...it, ...patch, ...unlink, ...unpick, userEdited: true };
           }),
           updatedAt: Date.now(),
         })),
@@ -638,6 +648,7 @@ export const useMealDraftStore = create<MealDraftState>()(
             catalogMatchScore: quick.foodId ? 1 : null,
             source: quick.foodId ? 'catalog' : 'manual',
             candidates: [],
+            recipe: recipePickOf(quick.recipe),
           };
           // 새 기록의 빈 첫 줄처럼 이름이 빈 줄이 있으면 그 자리를 채운다 — 빈 줄을 남기면 지워야 한다.
           const blank = s.items.findIndex((it) => it.name.trim().length === 0);
@@ -937,6 +948,7 @@ export const mealDraftInitFromEntry = (entry: MealEntryType): MealDraftInit => (
     userEdited: true,
     menuName: it.menuName ?? null,
     menuPrice: it.menuPrice ?? null,
+    recipe: recipePickOf(it.recipe),
   })),
   recognition: null,
 });
@@ -970,6 +982,7 @@ export const mealDraftInitForRepeat = (entry: MealEntryType, now: Date): MealDra
     // 장소를 그대로 가져가니 그 집 메뉴 연결도 함께 간다.
     menuName: item.menuName ?? null,
     menuPrice: item.menuPrice ?? null,
+    recipe: recipePickOf(item.recipe),
   })),
 });
 
@@ -1035,4 +1048,5 @@ export const draftItemToInput = (item: MealDraftItem): MealItemInputType => ({
   source: item.source,
   menuName: item.menuName ?? null,
   menuPrice: item.menuName ? (item.menuPrice ?? null) : null,
+  recipe: item.recipe ?? null,
 });

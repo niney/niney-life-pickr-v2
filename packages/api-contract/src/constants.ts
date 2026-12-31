@@ -35,6 +35,8 @@ export const VOTE_VOTERS_FULL_MESSAGE_PREFIX = '참여 인원이 가득 찼어�
 // ── 식단 ─────────────────────────────────────────────────────────────────────
 export const MEAL_MAX_PHOTOS_PER_ENTRY = 5;
 export const MEAL_MAX_ITEMS_PER_ENTRY = 20;
+// 건강식단 레시피 한 그릇에서 뺀 재료·바꾼 재료의 수 상한(레시피 재료는 많아야 열 남짓).
+export const MEAL_MAX_RECIPE_CHANGES = 30;
 // 처음 넣을 때 반찬(곁들임)으로 넣는 조리 형태 — 김치·나물을 주식으로 넣으면 통상 1인분으로 커져 열량이 부푼다.
 // 음식 찾기(웹)가 넣는 기본값과 검색 결과의 1인분 열량(서버)이 같은 규칙을 쓴다.
 export const MEAL_SIDE_DEFAULT_DISH_TYPES: readonly string[] = ['kimchi', 'namul'];

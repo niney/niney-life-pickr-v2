@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { FrequentMealItemType, MealStoryFoodBodyType, MealStoryFoodResultType, MealStoryListResultType } from '@repo/api-contract';
+import type { MealRecipePickType, MealStoryFoodBodyType, MealStoryFoodResultType, MealStoryListResultType } from '@repo/api-contract';
 import { mealStoryApi } from '../api/meal-story.api.js';
 import { useAuthStore } from '../stores/authStore.js';
+import { recipePickOfSwap } from '../meal/recipePick.js';
+import type { MealQuickItem } from '../stores/mealDraftStore.js';
 
 // 건강식단 스토리 — 원고는 배포로만 바뀌어 오래 둔다. 관리자는 초안까지 받으니 키를 나눈다(로그인·로그아웃 뒤 섞이지 않게).
 const STALE = 5 * 60_000;
@@ -40,11 +42,29 @@ export const useMealStory = (slug: string | undefined) => {
   });
 };
 
+const recipeQuery = (slug: string, audience: 'admin' | 'public') => ({
+  queryKey: ['meal-story', 'recipe', slug, audience] as const,
+  queryFn: () => mealStoryApi.recipe(slug),
+  staleTime: STALE,
+  // 내려간 편이면 404 — 재료를 펼치지 않을 뿐이라 다시 묻지 않는다.
+  retry: false,
+});
+
+/** 레시피의 재료(기록 화면이 안 넣은 것·바꾼 것을 고르게 한다). slug 가 없으면 묻지 않는다. */
+export const useMealRecipeParts = (slug: string | null | undefined) => {
+  const audience = useAudience();
+  return useQuery({ ...recipeQuery(slug ?? '', audience), enabled: !!slug });
+};
+
 /** 레시피 그대로의 조합('000')인가 — 바꾼 재료가 없다. */
 const isBaseSwap = (swap: string | undefined): boolean => !swap || /^0+$/.test(swap);
 
 /** 웹·앱에서 같은 항목으로 시작한다. 저울 음식은 확인한 g을 고정 분량 기준 인분 수로 변환한다. */
-export const mealStoryQuickItem = (food: MealStoryFoodResultType, grams?: number): FrequentMealItemType => ({
+export const mealStoryQuickItem = (
+  food: MealStoryFoodResultType,
+  grams?: number,
+  recipe?: MealRecipePickType | null,
+): MealQuickItem => ({
   name: food.name,
   foodId: food.foodId,
   dishType: food.dishType,
@@ -57,6 +77,7 @@ export const mealStoryQuickItem = (food: MealStoryFoodResultType, grams?: number
   count: 0,
   lastEatenDate: null,
   from: 'default',
+  recipe: recipe ?? null,
 });
 
 /**
@@ -96,6 +117,22 @@ export const useMealStoryFood = () => {
     onSuccess: (food, input) => {
       if (typeof input !== 'string' && 'balance' in input) return;
       rememberMealStoryFood(qc, typeof input === 'string' ? { slug: input } : input, food.foodId);
+    },
+  });
+};
+
+/**
+ * [이 레시피로 기록](웹) — 레시피 음식 하나로 새 기록의 항목을 만든다. 냉장고 바꿔 보기에서 고른 조합이면 그 재료를 항목의 고름으로
+ * 옮긴다(조합마다 음식을 만들지 않는다 — 기록 화면에서 이어서 빼거나 바꿀 수 있다).
+ */
+export const useMealRecipeStart = () => {
+  const qc = useQueryClient();
+  const audience = useAudience();
+  return useMutation({
+    mutationFn: async ({ slug, swap }: { slug: string; swap?: string }): Promise<MealQuickItem> => {
+      const [food, parts] = await Promise.all([mealStoryApi.food(slug), isBaseSwap(swap) ? null : qc.fetchQuery(recipeQuery(slug, audience))]);
+      rememberMealStoryFood(qc, { slug }, food.foodId);
+      return mealStoryQuickItem(food, undefined, parts ? recipePickOfSwap(parts, swap!) : null);
     },
   });
 };

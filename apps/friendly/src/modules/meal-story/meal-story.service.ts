@@ -1,14 +1,16 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import type { MealStoryFoodResultType, MealStoryNutrientType } from '@repo/api-contract';
+import type { MealRecipeValuesType, MealStoryFoodResultType, MealStoryNutrientType } from '@repo/api-contract';
 import { normalizeTerm } from '../../lib/text.js';
 import { inferFoodAllergens, serializeFoodAllergenMetadata } from '../food/food-allergen.js';
+import { RECIPE_PER100_KEYS, recipeCatalogNutrition } from '../meal/meal-item-recipe.js';
 import type { LoadedMealStory } from './meal-story.store.js';
 
 // [이 레시피로 기록] — 스토리 레시피를 카탈로그 음식(source manual, sourceId meal-story:<slug>)으로 맞춘다. 식단 기록은
 // 카탈로그 행으로 영양을 계산하므로, 스토리에 보인 1인분 값이 그대로 기록에 들어가게 한다(빌린 값이 아니라 직접 값).
 // 처음 누를 때 만들고, 원고 숫자가 바뀌었으면 고친다. 이름이 다른 음식과 겹치면 '(건강식단)'(그것도 겹치면 slug)을 붙인다.
 // 바꿔 보기(2026-12-25)에서 재료를 바꿨으면 그 조합의 값으로 따로 맞춘다(sourceId meal-story:<slug>:<조합>, 이름
-// '반반 비빔국수(닭가슴살)') — 고른 대로 기록에 들어간다.
+// '반반 비빔국수(닭가슴살)') — 고른 대로 기록에 들어간다. 2026-12-31 부터 웹은 레시피 음식 하나에 고른 재료를 항목마다 남기고
+// (meal-story.recipe.ts), 조합 음식은 앱(WebView)과 그 전에 적은 기록이 쓴다.
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -58,21 +60,6 @@ export const mealStoryFoodIds = async (
   return out;
 };
 
-const PER100_KEYS: readonly Exclude<MealStoryNutrientType, 'kcal'>[] = [
-  'carbG',
-  'proteinG',
-  'fatG',
-  'sugarG',
-  'fiberG',
-  'sodiumMg',
-  'potassiumMg',
-  // 레시피 영양에 그 줄이 있을 때만 들어간다(칼슘 편) — 기록의 영양 점검이 이 값으로 칼슘을 센다.
-  'calciumMg',
-  'vitaminCMg',
-];
-
-const round2 = (v: number): number => Math.round(v * 100) / 100;
-
 /** 바꿔 보기의 조합에서 레시피 재료 대신 넣은 것의 그램(1인분 무게를 다시 잰다). 조합이 아니면 레시피 그대로. */
 const swappedGrams = (loaded: LoadedMealStory, swap: string | undefined): number[] | null => {
   const spec = loaded.script.recipe;
@@ -100,28 +87,14 @@ export const recipeFoodValues = (loaded: LoadedMealStory, swap?: string) => {
   if (!isBaseSwap(swap) && !combo) return null;
   const grams = swappedGrams(loaded, swap);
   if (!grams) return null;
-  const perServing = new Map((combo?.rows ?? recipe.nutrition).map((r) => [r.key, r.figure.value]));
+  const perServing: MealRecipeValuesType = {};
+  for (const r of combo?.rows ?? recipe.nutrition) if (r.figure.value !== null) perServing[r.key] = r.figure.value;
   const servingG = Math.round(grams.reduce((s, g) => s + g, 0) / spec.servings);
-  const per100 = (v: number | null | undefined): number | null =>
-    v === null || v === undefined || servingG <= 0 ? null : round2((v * 100) / servingG);
-  const nutrients: Record<string, number> = {};
-  for (const k of PER100_KEYS) {
-    const v = per100(perServing.get(k));
-    if (v !== null) nutrients[k] = v;
-  }
   return {
     name: combo?.name ?? spec.name,
     dishType: spec.dishType,
     cuisine: spec.cuisine ?? ('other' as const),
-    servingG,
-    kcal: perServing.get('kcal') ?? null,
-    carbG: perServing.get('carbG') ?? null,
-    proteinG: perServing.get('proteinG') ?? null,
-    fatG: perServing.get('fatG') ?? null,
-    sodiumMg: perServing.get('sodiumMg') ?? null,
-    sugarG: perServing.get('sugarG') ?? null,
-    kcalPer100g: per100(perServing.get('kcal')),
-    nutrientsPer100gJson: Object.keys(nutrients).length > 0 ? JSON.stringify(nutrients) : null,
+    ...recipeCatalogNutrition(perServing, servingG),
     ingredients: combo?.foods ?? recipe.ingredients.map((i) => i.food),
   };
 };
@@ -163,7 +136,7 @@ export const ensureBalanceFood = async (
     sodiumMg: serving('sodiumMg'),
     sugarG: serving('sugarG'),
     kcalPer100g: per100.kcal ?? null,
-    nutrientsPer100gJson: JSON.stringify(Object.fromEntries(PER100_KEYS.filter((k) => per100[k] != null).map((k) => [k, per100[k]]))),
+    nutrientsPer100gJson: JSON.stringify(Object.fromEntries(RECIPE_PER100_KEYS.filter((k) => per100[k] != null).map((k) => [k, per100[k]]))),
     ingredients: [label],
   }, newId);
   return { ...result, servingG };

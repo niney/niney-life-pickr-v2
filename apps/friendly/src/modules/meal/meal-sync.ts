@@ -25,6 +25,7 @@ import { normalizeTerm } from '../../lib/text.js';
 import type { MealStoryFoodTarget } from '../meal-story/meal-story.service.js';
 import { MEAL_DATA_EXPORT_PHOTO_NOTICE, toMealDataExportEntry } from './meal-data.service.js';
 import { noExtrasToJson } from './meal-extras.js';
+import { mealItemRecipeToJson } from './meal-item-recipe.js';
 import { toMealPreference } from './meal-preference.service.js';
 
 type Entry = MealDataExportEntryType;
@@ -344,6 +345,7 @@ export async function applyMealSync(prisma: PrismaClient, plan: MealSyncPlan): P
             nutritionBasis: item.nutritionBasis,
             menuName: item.menuName,
             menuPrice: item.menuPrice,
+            recipeJson: mealItemRecipeToJson(item.recipe),
           })),
         });
       }

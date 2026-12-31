@@ -1,4 +1,6 @@
 import type {
+  MealRecipePartsType,
+  MealRecipeValuesType,
   MealStoryFigureType,
   MealStoryIngredientType,
   MealStoryListItemType,
@@ -40,6 +42,11 @@ export interface ResolvedMealStory {
    * 맞출 때 쓴다. 화면에는 열량·단백질·나트륨만 간다(swap 장면의 combos). 바꿔 보기가 없으면 빈 것.
    */
   swapNutrition: Record<string, { name: string; rows: MealStoryNutritionRowType[]; foods: string[] }>;
+  /**
+   * 기록 화면이 펼쳐 놓는 재료 — 재료마다의 1인분 값(반올림 전)과 바꿔 보기에 적힌 대신 넣을 것. 뺀 것·바꾼 것대로의 셈은
+   * api-contract mealRecipeTotals 가 하고, 아무것도 안 바꾸면 영양정보 장면의 값과 같다. 레시피가 없으면 null.
+   */
+  recipeParts: MealRecipePartsType | null;
   /** 저울 음식의 기록용 원본. 화면에는 비교할 눈금만 보낸다. */
   balancePer100?: Map<string, MealStoryPer100Type>;
 }
@@ -306,7 +313,9 @@ export const resolveMealStory = (
     icon: i.icon ?? null,
   }));
   if (recipe) {
-    for (const i of recipe.ingredients) {
+    for (const [k, i] of recipe.ingredients.entries()) {
+      // 재료는 식품 id 로 가리킨다(바꿔 보기·기록에서 뺀 재료) — 같은 식품이 두 줄이면 어느 줄인지 모른다.
+      if (recipe.ingredients.findIndex((o) => o.food === i.food) !== k) issues.push(`재료 ${i.label}: 식품 '${i.food}' 가 두 번 나온다 — 한 줄로 합친다`);
       if (!foods.has(i.food)) issues.push(`재료 ${i.label}: 식품 '${i.food}' 가 foods 에 없다`);
     }
   }
@@ -319,6 +328,44 @@ export const resolveMealStory = (
   }
   const nutritionRows = (keys: readonly MealStoryNutrientType[], where: string): MealStoryNutritionRowType[] =>
     keys.map((key) => ({ key, label: MEAL_STORY_NUTRIENTS[key].label, figure: recipeFigure(key, undefined, where) }));
+
+  // 기록 화면의 재료 — 짧은 이름은 냉장고에 붙인 것, 없으면 식품 이름에서 괄호를 뗀 것('참깨(볶은 것)' → '참깨').
+  const recipeParts = (): MealRecipePartsType | null => {
+    if (!recipe) return null;
+    const swap = script.scenes.find((s) => s.type === 'swap');
+    const shelfLabel = new Map(
+      (swap?.type === 'swap' ? swap.shelves : []).flatMap((sh) => sh.items.flatMap((it) => (it.label ? [[it.ingredient, it.label] as const] : []))),
+    );
+    const part = (id: string, grams: number, label: string, says: string) => {
+      const food = foods.get(id);
+      const values: MealRecipeValuesType = {};
+      for (const n of recipeNutrients) {
+        const v = food?.per100[n];
+        if (v !== null && v !== undefined) values[n] = (v * grams) / 100 / recipe.servings;
+      }
+      return {
+        id,
+        label,
+        detail: `${says} ${grams.toLocaleString('ko-KR')}${food?.ml ? 'ml' : 'g'}`,
+        grams: grams / recipe.servings,
+        values,
+      };
+    };
+    return {
+      slug: script.slug,
+      name: recipe.name,
+      ingredients: recipe.ingredients.map((i) => {
+        const slot = swap?.type === 'swap' ? swap.slots.findIndex((sl) => sl.ingredient === i.food) : -1;
+        const options = swap?.type === 'swap' && slot >= 0 ? swap.slots[slot]!.options : [];
+        const label = shelfLabel.get(i.food) ?? (foods.get(i.food)?.label ?? i.label).replace(/\s*\([^)]*\)/g, '').trim();
+        return {
+          ...part(i.food, i.grams, label, i.label),
+          options: options.map((o) => part(o.food, o.grams, o.label, [o.label, o.sub].filter(Boolean).join(' '))),
+          slot: slot >= 0 ? slot : null,
+        };
+      }),
+    };
+  };
 
   const image = (file: string | undefined, where: string): string | null => {
     if (!file) return null;
@@ -868,5 +915,5 @@ export const resolveMealStory = (
     recipeFoodId: null,
     swapFoodIds: [],
   };
-  return { story, listItem, issues: [...new Set(issues)], swapNutrition, balancePer100 };
+  return { story, listItem, issues: [...new Set(issues)], swapNutrition, recipeParts: recipeParts(), balancePer100 };
 };

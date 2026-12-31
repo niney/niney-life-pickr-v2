@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FoodDishType } from './food.js';
+import { MealRecipeNutrient } from './meal-recipe.js';
 import { MealNutrientKey, MealStatsNutrientKey } from './meal.js';
 
 // 건강식단 스토리(2026-11-09) — 주제 하나(나트륨 줄이기 …)를 장면 여러 장으로 넘겨 보는 손수 만든 콘텐츠. 누구나 본다.
@@ -13,18 +14,7 @@ export const MEAL_STORY_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const MEAL_STORY_IMAGE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:jpg|jpeg|png|webp)$/;
 
 /** 스토리가 다루는 영양 값(100g당·1인분) — 식품 표준데이터에서 늘 채워지는 것만. */
-export const MealStoryNutrient = z.enum([
-  'kcal',
-  'carbG',
-  'proteinG',
-  'fatG',
-  'sugarG',
-  'fiberG',
-  'sodiumMg',
-  'potassiumMg',
-  'calciumMg',
-  'vitaminCMg',
-]);
+export const MealStoryNutrient = MealRecipeNutrient;
 export type MealStoryNutrientType = z.infer<typeof MealStoryNutrient>;
 
 /**

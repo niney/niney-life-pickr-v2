@@ -16076,6 +16076,242 @@
         }
       }
     },
+    "/api/v1/meal-stories/{slug}/recipe": {
+      "get": {
+        "summary": "건강식단 레시피의 재료 — 재료마다의 1인분 값과 대신 넣을 수 있는 것",
+        "tags": [
+          "meal-story"
+        ],
+        "description": "선택 인증 — 초안은 관리자만. 기록 화면이 재료를 펼쳐 놓고 안 넣은 것·바꾼 것을 고르게 한다. 고른 것은 식단 기록 항목의 recipe({slug, removed, swaps})로 보내고 값은 서버가 센다. 그 편을 볼 수 없거나 레시피가 없으면 404.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-auth": "optional",
+        "x-rate-limit": {
+          "max": 120,
+          "timeWindow": "1 minute"
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ingredients": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "grams": {
+                            "type": "number"
+                          },
+                          "values": {
+                            "type": "object",
+                            "required": [
+                              "kcal",
+                              "carbG",
+                              "proteinG",
+                              "fatG",
+                              "sugarG",
+                              "fiberG",
+                              "sodiumMg",
+                              "potassiumMg",
+                              "calciumMg",
+                              "vitaminCMg"
+                            ],
+                            "properties": {
+                              "kcal": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "carbG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "proteinG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "fatG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "sugarG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "fiberG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "sodiumMg": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "potassiumMg": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "calciumMg": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "vitaminCMg": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "type": "string"
+                                },
+                                "grams": {
+                                  "type": "number"
+                                },
+                                "values": {
+                                  "type": "object",
+                                  "required": [
+                                    "kcal",
+                                    "carbG",
+                                    "proteinG",
+                                    "fatG",
+                                    "sugarG",
+                                    "fiberG",
+                                    "sodiumMg",
+                                    "potassiumMg",
+                                    "calciumMg",
+                                    "vitaminCMg"
+                                  ],
+                                  "properties": {
+                                    "kcal": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "carbG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "proteinG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "fatG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "sugarG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "fiberG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "sodiumMg": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "potassiumMg": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "calciumMg": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "vitaminCMg": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "detail",
+                                "grams",
+                                "values"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "slot": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "detail",
+                          "grams",
+                          "values",
+                          "options",
+                          "slot"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "slug",
+                    "name",
+                    "ingredients"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meals": {
       "get": {
         "summary": "내 식단 기록 목록 — 기간·끼니·유형·검색어 필터, 최신순 커서 페이지네이션",
@@ -16443,6 +16679,110 @@
                                 "menuPrice": {
                                   "type": "integer",
                                   "nullable": true
+                                },
+                                "recipe": {
+                                  "type": "object",
+                                  "properties": {
+                                    "slug": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "removed": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 60,
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "maxItems": 30
+                                    },
+                                    "swaps": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "maxLength": 60,
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      }
+                                    },
+                                    "summary": {
+                                      "type": "string",
+                                      "maxLength": 400
+                                    },
+                                    "servingG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "values": {
+                                      "type": "object",
+                                      "required": [
+                                        "kcal",
+                                        "carbG",
+                                        "proteinG",
+                                        "fatG",
+                                        "sugarG",
+                                        "fiberG",
+                                        "sodiumMg",
+                                        "potassiumMg",
+                                        "calciumMg",
+                                        "vitaminCMg"
+                                      ],
+                                      "properties": {
+                                        "kcal": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "carbG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "proteinG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "fatG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "sugarG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "fiberG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "sodiumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "potassiumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "calciumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "vitaminCMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "required": [
+                                    "slug",
+                                    "removed",
+                                    "swaps",
+                                    "summary",
+                                    "servingG",
+                                    "values"
+                                  ],
+                                  "additionalProperties": false,
+                                  "nullable": true,
+                                  "default": null
                                 }
                               },
                               "required": [
@@ -17001,6 +17341,40 @@
                           "minimum": 0,
                           "maximum": 100000000,
                           "nullable": true
+                        },
+                        "recipe": {
+                          "type": "object",
+                          "properties": {
+                            "slug": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "removed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "maxItems": 30
+                            },
+                            "swaps": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "slug",
+                            "removed",
+                            "swaps"
+                          ],
+                          "additionalProperties": false,
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -17484,6 +17858,110 @@
                           "menuPrice": {
                             "type": "integer",
                             "nullable": true
+                          },
+                          "recipe": {
+                            "type": "object",
+                            "properties": {
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "removed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "maxItems": 30
+                              },
+                              "swaps": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                }
+                              },
+                              "summary": {
+                                "type": "string",
+                                "maxLength": 400
+                              },
+                              "servingG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "values": {
+                                "type": "object",
+                                "required": [
+                                  "kcal",
+                                  "carbG",
+                                  "proteinG",
+                                  "fatG",
+                                  "sugarG",
+                                  "fiberG",
+                                  "sodiumMg",
+                                  "potassiumMg",
+                                  "calciumMg",
+                                  "vitaminCMg"
+                                ],
+                                "properties": {
+                                  "kcal": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "carbG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "proteinG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fatG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sugarG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fiberG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sodiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "potassiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "calciumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "vitaminCMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "slug",
+                              "removed",
+                              "swaps",
+                              "summary",
+                              "servingG",
+                              "values"
+                            ],
+                            "additionalProperties": false,
+                            "nullable": true,
+                            "default": null
                           }
                         },
                         "required": [
@@ -18556,6 +19034,110 @@
                                   "minimum": 0,
                                   "maximum": 100000000,
                                   "nullable": true
+                                },
+                                "recipe": {
+                                  "type": "object",
+                                  "properties": {
+                                    "slug": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "removed": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 60,
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "maxItems": 30
+                                    },
+                                    "swaps": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "maxLength": 60,
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      }
+                                    },
+                                    "summary": {
+                                      "type": "string",
+                                      "maxLength": 400
+                                    },
+                                    "servingG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "values": {
+                                      "type": "object",
+                                      "required": [
+                                        "kcal",
+                                        "carbG",
+                                        "proteinG",
+                                        "fatG",
+                                        "sugarG",
+                                        "fiberG",
+                                        "sodiumMg",
+                                        "potassiumMg",
+                                        "calciumMg",
+                                        "vitaminCMg"
+                                      ],
+                                      "properties": {
+                                        "kcal": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "carbG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "proteinG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "fatG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "sugarG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "fiberG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "sodiumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "potassiumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "calciumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "vitaminCMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "required": [
+                                    "slug",
+                                    "removed",
+                                    "swaps",
+                                    "summary",
+                                    "servingG",
+                                    "values"
+                                  ],
+                                  "additionalProperties": false,
+                                  "nullable": true,
+                                  "default": null
                                 }
                               },
                               "required": [
@@ -19833,6 +20415,110 @@
                                 "minimum": 0,
                                 "maximum": 100000000,
                                 "nullable": true
+                              },
+                              "recipe": {
+                                "type": "object",
+                                "properties": {
+                                  "slug": {
+                                    "type": "string",
+                                    "maxLength": 60,
+                                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                  },
+                                  "removed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "maxItems": 30
+                                  },
+                                  "swaps": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    }
+                                  },
+                                  "summary": {
+                                    "type": "string",
+                                    "maxLength": 400
+                                  },
+                                  "servingG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "values": {
+                                    "type": "object",
+                                    "required": [
+                                      "kcal",
+                                      "carbG",
+                                      "proteinG",
+                                      "fatG",
+                                      "sugarG",
+                                      "fiberG",
+                                      "sodiumMg",
+                                      "potassiumMg",
+                                      "calciumMg",
+                                      "vitaminCMg"
+                                    ],
+                                    "properties": {
+                                      "kcal": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "carbG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "proteinG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fatG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sugarG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fiberG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sodiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "potassiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "calciumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "vitaminCMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "slug",
+                                  "removed",
+                                  "swaps",
+                                  "summary",
+                                  "servingG",
+                                  "values"
+                                ],
+                                "additionalProperties": false,
+                                "nullable": true,
+                                "default": null
                               }
                             },
                             "required": [
@@ -20944,6 +21630,110 @@
                                 "menuPrice": {
                                   "type": "integer",
                                   "nullable": true
+                                },
+                                "recipe": {
+                                  "type": "object",
+                                  "properties": {
+                                    "slug": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "removed": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 60,
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "maxItems": 30
+                                    },
+                                    "swaps": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "maxLength": 60,
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      }
+                                    },
+                                    "summary": {
+                                      "type": "string",
+                                      "maxLength": 400
+                                    },
+                                    "servingG": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "values": {
+                                      "type": "object",
+                                      "required": [
+                                        "kcal",
+                                        "carbG",
+                                        "proteinG",
+                                        "fatG",
+                                        "sugarG",
+                                        "fiberG",
+                                        "sodiumMg",
+                                        "potassiumMg",
+                                        "calciumMg",
+                                        "vitaminCMg"
+                                      ],
+                                      "properties": {
+                                        "kcal": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "carbG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "proteinG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "fatG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "sugarG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "fiberG": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "sodiumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "potassiumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "calciumMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "vitaminCMg": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "required": [
+                                    "slug",
+                                    "removed",
+                                    "swaps",
+                                    "summary",
+                                    "servingG",
+                                    "values"
+                                  ],
+                                  "additionalProperties": false,
+                                  "nullable": true,
+                                  "default": null
                                 }
                               },
                               "required": [
@@ -22268,6 +23058,109 @@
                               "kcal": {
                                 "type": "number",
                                 "nullable": true
+                              },
+                              "recipe": {
+                                "type": "object",
+                                "properties": {
+                                  "slug": {
+                                    "type": "string",
+                                    "maxLength": 60,
+                                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                  },
+                                  "removed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "maxItems": 30
+                                  },
+                                  "swaps": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    }
+                                  },
+                                  "summary": {
+                                    "type": "string",
+                                    "maxLength": 400
+                                  },
+                                  "servingG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "values": {
+                                    "type": "object",
+                                    "required": [
+                                      "kcal",
+                                      "carbG",
+                                      "proteinG",
+                                      "fatG",
+                                      "sugarG",
+                                      "fiberG",
+                                      "sodiumMg",
+                                      "potassiumMg",
+                                      "calciumMg",
+                                      "vitaminCMg"
+                                    ],
+                                    "properties": {
+                                      "kcal": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "carbG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "proteinG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fatG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sugarG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fiberG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sodiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "potassiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "calciumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "vitaminCMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "slug",
+                                  "removed",
+                                  "swaps",
+                                  "summary",
+                                  "servingG",
+                                  "values"
+                                ],
+                                "additionalProperties": false,
+                                "nullable": true
                               }
                             },
                             "required": [
@@ -22401,6 +23294,109 @@
                               "kcal": {
                                 "type": "number",
                                 "nullable": true
+                              },
+                              "recipe": {
+                                "type": "object",
+                                "properties": {
+                                  "slug": {
+                                    "type": "string",
+                                    "maxLength": 60,
+                                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                  },
+                                  "removed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "maxItems": 30
+                                  },
+                                  "swaps": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    }
+                                  },
+                                  "summary": {
+                                    "type": "string",
+                                    "maxLength": 400
+                                  },
+                                  "servingG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "values": {
+                                    "type": "object",
+                                    "required": [
+                                      "kcal",
+                                      "carbG",
+                                      "proteinG",
+                                      "fatG",
+                                      "sugarG",
+                                      "fiberG",
+                                      "sodiumMg",
+                                      "potassiumMg",
+                                      "calciumMg",
+                                      "vitaminCMg"
+                                    ],
+                                    "properties": {
+                                      "kcal": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "carbG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "proteinG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fatG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sugarG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fiberG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sodiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "potassiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "calciumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "vitaminCMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "slug",
+                                  "removed",
+                                  "swaps",
+                                  "summary",
+                                  "servingG",
+                                  "values"
+                                ],
+                                "additionalProperties": false,
+                                "nullable": true
                               }
                             },
                             "required": [
@@ -22533,6 +23529,109 @@
                               },
                               "kcal": {
                                 "type": "number",
+                                "nullable": true
+                              },
+                              "recipe": {
+                                "type": "object",
+                                "properties": {
+                                  "slug": {
+                                    "type": "string",
+                                    "maxLength": 60,
+                                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                  },
+                                  "removed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    },
+                                    "maxItems": 30
+                                  },
+                                  "swaps": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string",
+                                      "maxLength": 60,
+                                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                    }
+                                  },
+                                  "summary": {
+                                    "type": "string",
+                                    "maxLength": 400
+                                  },
+                                  "servingG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "values": {
+                                    "type": "object",
+                                    "required": [
+                                      "kcal",
+                                      "carbG",
+                                      "proteinG",
+                                      "fatG",
+                                      "sugarG",
+                                      "fiberG",
+                                      "sodiumMg",
+                                      "potassiumMg",
+                                      "calciumMg",
+                                      "vitaminCMg"
+                                    ],
+                                    "properties": {
+                                      "kcal": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "carbG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "proteinG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fatG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sugarG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "fiberG": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "sodiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "potassiumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "calciumMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      "vitaminCMg": {
+                                        "type": "number",
+                                        "minimum": 0
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "slug",
+                                  "removed",
+                                  "swaps",
+                                  "summary",
+                                  "servingG",
+                                  "values"
+                                ],
+                                "additionalProperties": false,
                                 "nullable": true
                               }
                             },
@@ -23028,6 +24127,109 @@
                           },
                           "kcal": {
                             "type": "number",
+                            "nullable": true
+                          },
+                          "recipe": {
+                            "type": "object",
+                            "properties": {
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "removed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "maxItems": 30
+                              },
+                              "swaps": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                }
+                              },
+                              "summary": {
+                                "type": "string",
+                                "maxLength": 400
+                              },
+                              "servingG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "values": {
+                                "type": "object",
+                                "required": [
+                                  "kcal",
+                                  "carbG",
+                                  "proteinG",
+                                  "fatG",
+                                  "sugarG",
+                                  "fiberG",
+                                  "sodiumMg",
+                                  "potassiumMg",
+                                  "calciumMg",
+                                  "vitaminCMg"
+                                ],
+                                "properties": {
+                                  "kcal": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "carbG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "proteinG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fatG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sugarG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fiberG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sodiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "potassiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "calciumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "vitaminCMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "slug",
+                              "removed",
+                              "swaps",
+                              "summary",
+                              "servingG",
+                              "values"
+                            ],
+                            "additionalProperties": false,
                             "nullable": true
                           }
                         },
@@ -29984,6 +31186,110 @@
                           "menuPrice": {
                             "type": "integer",
                             "nullable": true
+                          },
+                          "recipe": {
+                            "type": "object",
+                            "properties": {
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "removed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "maxItems": 30
+                              },
+                              "swaps": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                }
+                              },
+                              "summary": {
+                                "type": "string",
+                                "maxLength": 400
+                              },
+                              "servingG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "values": {
+                                "type": "object",
+                                "required": [
+                                  "kcal",
+                                  "carbG",
+                                  "proteinG",
+                                  "fatG",
+                                  "sugarG",
+                                  "fiberG",
+                                  "sodiumMg",
+                                  "potassiumMg",
+                                  "calciumMg",
+                                  "vitaminCMg"
+                                ],
+                                "properties": {
+                                  "kcal": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "carbG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "proteinG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fatG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sugarG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fiberG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sodiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "potassiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "calciumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "vitaminCMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "slug",
+                              "removed",
+                              "swaps",
+                              "summary",
+                              "servingG",
+                              "values"
+                            ],
+                            "additionalProperties": false,
+                            "nullable": true,
+                            "default": null
                           }
                         },
                         "required": [
@@ -30514,6 +31820,40 @@
                           "minimum": 0,
                           "maximum": 100000000,
                           "nullable": true
+                        },
+                        "recipe": {
+                          "type": "object",
+                          "properties": {
+                            "slug": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "removed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "maxItems": 30
+                            },
+                            "swaps": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "slug",
+                            "removed",
+                            "swaps"
+                          ],
+                          "additionalProperties": false,
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -30800,6 +32140,110 @@
                           "menuPrice": {
                             "type": "integer",
                             "nullable": true
+                          },
+                          "recipe": {
+                            "type": "object",
+                            "properties": {
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 60,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "removed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "maxItems": 30
+                              },
+                              "swaps": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "maxLength": 60,
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                }
+                              },
+                              "summary": {
+                                "type": "string",
+                                "maxLength": 400
+                              },
+                              "servingG": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "values": {
+                                "type": "object",
+                                "required": [
+                                  "kcal",
+                                  "carbG",
+                                  "proteinG",
+                                  "fatG",
+                                  "sugarG",
+                                  "fiberG",
+                                  "sodiumMg",
+                                  "potassiumMg",
+                                  "calciumMg",
+                                  "vitaminCMg"
+                                ],
+                                "properties": {
+                                  "kcal": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "carbG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "proteinG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fatG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sugarG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "fiberG": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "sodiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "potassiumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "calciumMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "vitaminCMg": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "slug",
+                              "removed",
+                              "swaps",
+                              "summary",
+                              "servingG",
+                              "values"
+                            ],
+                            "additionalProperties": false,
+                            "nullable": true,
+                            "default": null
                           }
                         },
                         "required": [

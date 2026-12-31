@@ -4,7 +4,7 @@
 > 인증·CORS·에러·한도 설명은 [README.md](README.md), 스키마 전체는 [openapi.json](openapi.json).
 
 - 기준 URL: `https://ninelife.kr` (경로에 `/api/v1` 포함)
-- 엔드포인트 219개 — 공개 86 · 선택 인증 21 · 로그인 112. 어드민(`/api/v1/admin/**`)은 제외.
+- 엔드포인트 220개 — 공개 86 · 선택 인증 22 · 로그인 112. 어드민(`/api/v1/admin/**`)은 제외.
 - 인증: `공개` = 토큰 불필요, `선택` = 토큰 없이도 되고 있으면 회원으로 처리(한도·자동 저장 등), `로그인` = `Authorization: Bearer <token>` 필수.
 - 한도: 라우트별 IP당 요청 수. 빈 칸은 전역 백스톱(IP당 분당 1000). `설정값` = 어드민 설정(usage-quota)에서 결정.
 - 입력: 쿼리 파라미터(`*` 필수), `header` = 요청 헤더, `body` = JSON 본문. 경로 파라미터는 경로에 `:name` 형태로 표시.
@@ -166,6 +166,7 @@
 | GET | `/api/v1/meal-stories/:slug` | 선택 | 120/분 |  | 건강식단 스토리 한 편 — 장면·레시피·출처(숫자는 서버가 계산한 값) |
 | POST | `/api/v1/meal-stories/:slug/food` | 로그인 |  | body | 건강식단 기록 — 스토리의 레시피나 저울 음식을 카탈로그에 맞추고 그 id를 준다 |
 | GET | `/api/v1/meal-stories/:slug/images/:file` | 공개 | 300/분 |  | 건강식단 스토리 사진 |
+| GET | `/api/v1/meal-stories/:slug/recipe` | 선택 | 120/분 |  | 건강식단 레시피의 재료 — 재료마다의 1인분 값과 대신 넣을 수 있는 것 |
 
 ## media
 

@@ -1,5 +1,6 @@
 import {
   Routes,
+  type MealRecipePartsType,
   type MealStoryFoodBodyType,
   type MealStoryFoodResultType,
   type MealStoryListResultType,
@@ -11,6 +12,8 @@ import { apiFetch } from './client.js';
 export const mealStoryApi = {
   list: () => apiFetch<MealStoryListResultType>(Routes.MealStory.list),
   get: (slug: string) => apiFetch<MealStoryType>(Routes.MealStory.detail(encodeURIComponent(slug))),
+  /** 기록 화면이 펼쳐 놓는 재료 — 재료마다의 1인분 값과 대신 넣을 수 있는 것. */
+  recipe: (slug: string) => apiFetch<MealRecipePartsType>(Routes.MealStory.recipe(encodeURIComponent(slug))),
   /** 레시피·조합 또는 저울 음식의 카탈로그 id를 받는다. 예전 조합 문자열 호출도 지원한다. */
   food: (slug: string, selection?: string | MealStoryFoodBodyType) =>
     apiFetch<MealStoryFoodResultType>(

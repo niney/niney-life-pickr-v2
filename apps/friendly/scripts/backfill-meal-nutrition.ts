@@ -52,7 +52,8 @@ const main = async (): Promise<void> => {
   const lexicon = await food.servingLexicon();
   const products = new MfdsFoodService(prisma);
   const items = await prisma.mealItem.findMany({
-    where: { ...(REFRESH || PRODUCTS ? {} : { kcal: null }), ...(NAMES.length > 0 ? { name: { in: NAMES } } : {}) },
+    // 레시피에서 재료를 빼거나 바꾼 항목은 고른 대로 센 값이라 카탈로그 값으로 덮지 않는다.
+    where: { recipeJson: null, ...(REFRESH || PRODUCTS ? {} : { kcal: null }), ...(NAMES.length > 0 ? { name: { in: NAMES } } : {}) },
     select: {
       id: true,
       name: true,

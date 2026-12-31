@@ -4,7 +4,7 @@ import { configure, fireEvent, render, screen, waitFor, within } from '@testing-
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import type { MealStoryFigureType, MealStorySceneType, MealStoryType } from '@repo/api-contract';
+import type { MealRecipePartsType, MealStoryFigureType, MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { useAuthStore } from '@repo/shared';
 import { server } from '~/test/msw';
 import { MealEntry } from '../meal/MealEntry';
@@ -93,9 +93,26 @@ const story: MealStoryType = {
   sources: [{ id: 'mfds-raw', label: '식약처 원재료 표준데이터', url: null }],
 };
 
+// 기록 화면이 받는 재료 — 바꿔 보기의 칸 차례(slot)로 고른 조합을 재료로 옮긴다.
+const part = (id: string, kcal: number) => ({ id, label: id, detail: id, grams: 10, values: { kcal } });
+const parts: MealRecipePartsType = {
+  slug: 'fridge-test',
+  name: '반반 비빔국수',
+  ingredients: [
+    { ...part('noodle', 300), options: [], slot: null },
+    { ...part('konjac', 10), options: [part('cabbage', 28), part('squash', 23)], slot: 0 },
+    { ...part('gochujang', 47), options: [part('soy', 31)], slot: 1 },
+  ],
+};
+
 const Where = () => {
   const loc = useLocation();
-  return <p data-testid="where">{`${loc.pathname}${loc.search}`}</p>;
+  return (
+    <>
+      <p data-testid="where">{`${loc.pathname}${loc.search}`}</p>
+      <output data-testid="quick">{JSON.stringify((loc.state as { mealEntry?: { ask?: { quick?: unknown } } } | null)?.mealEntry?.ask?.quick ?? null)}</output>
+    </>
+  );
 };
 const renderAt = (path: string) =>
   render(
@@ -200,19 +217,26 @@ describe('냉장고로 보기', () => {
     expect(where()).toBe(`/login?next=${encodeURIComponent(`/meal/stories/${story.slug}?s=2&k=11`)}`);
   });
 
-  it('로그인했으면 몸에 조합(swap)을 실어 보낸다 — 레시피 그대로면 몸 없이', async () => {
+  it('로그인했으면 레시피 음식 하나로 — 고른 조합은 그 음식에 넣은 재료로 옮겨 새 기록에 넘긴다', async () => {
     useAuthStore.setState({ token: 't', user: { id: 'u1', email: 'u@x.com', role: 'USER', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }, isGuest: false });
     const bodies: unknown[] = [];
     server.use(
       http.post(`${LIST_URL}/${story.slug}/food`, async ({ request }) => {
         bodies.push(request.headers.get('content-type') ? await request.json() : null);
-        return HttpResponse.json({ foodId: 'f-11', name: '반반 비빔국수(데친 양배추·진간장)', dishType: 'noodle' });
+        return HttpResponse.json({ foodId: 'f-1', name: '반반 비빔국수', dishType: 'noodle' });
       }),
+      http.get(`${LIST_URL}/${story.slug}/recipe`, () => HttpResponse.json(parts)),
     );
     renderAt(`/meal/stories/${story.slug}?k=11`);
     fireEvent.click(await screen.findByRole('button', { name: '고른 대로 기록' }));
     await waitFor(() => expect(where()).toBe('/meal/new'));
-    expect(bodies).toEqual([{ swap: '11' }]);
+    // 조합마다 음식을 만들지 않는다 — 몸 없이 레시피 음식을 받는다.
+    expect(bodies).toEqual([null]);
+    expect(JSON.parse(screen.getByTestId('quick').textContent ?? 'null')).toMatchObject({
+      name: '반반 비빔국수',
+      foodId: 'f-1',
+      recipe: { slug: story.slug, removed: [], swaps: { konjac: 'cabbage', gochujang: 'soy' } },
+    });
   });
 
   it('글로 보기 — 재료마다 대신 넣을 것과 레시피 그대로와의 차이, 이름 붙인 조합. 위 단추로 냉장고로 돌아간다', async () => {

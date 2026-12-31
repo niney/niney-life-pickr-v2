@@ -10,7 +10,8 @@ import {
   MEAL_SLOT_LABEL,
   mealDateLabel,
 } from '@repo/utils';
-import { mealItemNameKey, useMealDraftStore, type MealDraftItem } from '../stores/mealDraftStore.js';
+import { mealItemNameKey, useMealDraftStore, type MealDraftItem, type MealQuickItem } from '../stores/mealDraftStore.js';
+import { recipePickOf } from './recipePick.js';
 
 // 음식 찾기 시트(웹 휴대폰·앱 공통, 2026-11-08) — 넣을 항목 만들기, 검색어 다듬기, 내 기록과 음식 목록의 겹침
 // 정리, 줄의 보조 문구. 화면(시트 모양·키보드)은 플랫폼마다 따로, 넣고 빼는 규칙은 여기 하나로 둔다.
@@ -96,13 +97,14 @@ export const mealQuickFromEntryItem = (
   lastEatenDate: null,
   from: 'history',
   kcal: it.kcal,
+  recipe: it.recipe ?? null,
 });
 
 /**
  * 줄 하나를 바꿀 때 — 이름·연결·분류·양만 바꾸고 사진 인식 계보(recognitionDishId)는 남긴다. 고른 후보 순위는
  * 지운다(인식 후보에서 고른 게 아니다).
  */
-export const mealItemReplacePatch = (q: FrequentMealItemType): Partial<MealDraftItem> => ({
+export const mealItemReplacePatch = (q: MealQuickItem): Partial<MealDraftItem> => ({
   name: q.name,
   foodId: q.foodId,
   dishType: q.dishType,
@@ -116,6 +118,7 @@ export const mealItemReplacePatch = (q: FrequentMealItemType): Partial<MealDraft
   catalogMatchScore: q.foodId ? 1 : null,
   selectedCandidateRank: null,
   source: q.foodId ? 'catalog' : 'manual',
+  recipe: recipePickOf(q.recipe),
 });
 
 /** 자주 먹은 음식·내 기록 줄의 보조 문구 — "4번 · 반찬 · 지난번 많이". */
@@ -125,6 +128,7 @@ export const mealQuickSub = (m: FrequentMealItemType): string =>
     m.isMain ? null : '반찬',
     m.from === 'history' && m.portion ? `지난번 ${MEAL_PORTION_LABEL[m.portion]}` : null,
     m.from === 'history' && m.servings ? `지난번 ${m.servings}인분` : null,
+    m.from === 'history' && m.recipe ? `지난번 ${m.recipe.summary}` : null,
   ]
     .filter(Boolean)
     .join(' · ');

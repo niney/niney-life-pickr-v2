@@ -379,6 +379,7 @@ export class MealNutritionStatsService {
               kcal: true,
               proteinG: true,
               sodiumMg: true,
+              recipeJson: true,
             },
           },
         },

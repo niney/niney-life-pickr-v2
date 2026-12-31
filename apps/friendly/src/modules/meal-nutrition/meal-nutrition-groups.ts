@@ -315,6 +315,7 @@ export class MealNutritionGroupsService {
             kcal: true,
             proteinG: true,
             sodiumMg: true,
+            recipeJson: true,
           },
         },
       },

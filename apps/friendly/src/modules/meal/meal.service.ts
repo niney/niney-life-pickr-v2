@@ -20,6 +20,7 @@ import {
   MealSlot,
   MealType,
   RecognizedDish,
+  sameMealRecipePick,
   type CreateMealEntryInputType,
   type FoodCuisineType,
   type FrequentMealItemsQueryType,
@@ -34,6 +35,7 @@ import {
   type MealExtrasQueryType,
   type MealExtrasResultType,
   type MealItemInputType,
+  type MealItemRecipeType,
   type MealItemType,
   type MealTimePresetsResultType,
   type RecentMealItemResultType,
@@ -52,9 +54,10 @@ import {
 import { normalizeTerm } from '../../lib/text.js';
 import { FoodService } from '../food/food.service.js';
 import type { MenuServingResolver } from '../food/brand-food.js';
-import { mealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
+import { mealServingNutrition, type MealServingNutrition, type ServingCatalogRow } from '../food/food-serving.js';
 import type { MfdsFoodService } from '../food/mfds-food.service.js';
 import { isEstimableMenu } from '../food/menu-ask-rules.js';
+import type { MealRecipeResolver } from '../meal-story/meal-story.recipe.js';
 import type { MealNutritionEstimator } from './meal-nutrition-estimate.js';
 import type { FoodNutrientRefService } from '../food/food-nutrient-ref.service.js';
 import {
@@ -71,6 +74,7 @@ import {
   type FrequentDefault,
   type FrequentOccurrence,
 } from './meal-frequent.js';
+import { mealItemRecipeToJson, parseMealItemRecipe } from './meal-item-recipe.js';
 import { mealMutationBarrier } from './meal-mutation-barrier.js';
 import type { MealPhotoFileRef, MealPhotoService } from './meal-photo.service.js';
 
@@ -205,6 +209,7 @@ const toItem = (r: PrismaMealItem): MealItemType => ({
   nutritionBasis: enumOrNull(MealNutritionBasis, r.nutritionBasis) ?? 'missing',
   menuName: r.menuName,
   menuPrice: r.menuPrice,
+  recipe: parseMealItemRecipe(r.recipeJson),
 });
 
 const toPhoto = (r: PrismaMealPhoto): MealPhotoType => ({
@@ -282,9 +287,19 @@ export interface MealServiceDeps {
   menuServing?: Pick<MenuServingResolver, 'resolveItem' | 'uniqueByName'>;
   /** 포장 제품 값(식약처 가공식품 DB — '신라면'·'햇반'). 없으면 건너뛴다. */
   products?: Pick<MfdsFoodService, 'lookup'>;
+  /** 건강식단 레시피에서 뺀 재료·바꾼 재료 → 레시피 음식과 그대로의 1인분 값. 없으면 고름을 받아도 레시피 그대로로 저장한다. */
+  recipes?: Pick<MealRecipeResolver, 'resolve'>;
   /** 영양 기준 음식 — 비타민·무기질이 없는 이름을 저장 뒤 백그라운드로 표준 음식에 잇는다(영양소 점검용). */
   nutrientRefs?: Pick<FoodNutrientRefService, 'schedule'>;
 }
+
+/** 저장하는 사람 — 관리자는 건강식단 초안의 레시피로도 기록한다. */
+export interface MealWriteOptions {
+  includeDrafts?: boolean;
+}
+
+/** 고치는 기록의 지금 항목 가운데 레시피 재료를 고른 것 — 고름을 안 보낸 옛 앱의 수정이나 내려간 편의 고름을 지킨다. */
+type KeptRecipe = { foodId: string | null; nameNorm: string; recipe: MealItemRecipeType };
 
 export class MealService {
   private readonly food: FoodService;
@@ -480,6 +495,7 @@ export class MealService {
         servings: true,
         portionSource: true,
         kcal: true,
+        recipeJson: true,
         entry: { select: { id: true, eatenAt: true, eatenDate: true, slot: true } },
       },
       orderBy: { entry: { eatenAt: 'desc' } },
@@ -501,6 +517,7 @@ export class MealService {
       servings: r.servings,
       portionSource: enumOrNull(MealPortionSource, r.portionSource),
       kcal: r.kcal,
+      recipe: parseMealItemRecipe(r.recipeJson),
     }));
   }
 
@@ -546,19 +563,43 @@ export class MealService {
     });
   }
 
+  // 이 항목에 적을 '실제로 넣은 재료' — 고른 것이 있으면 원고로 풀어 레시피 음식·1인분 값을 얻는다. 원고로 못 풀면(그 편이
+  // 내려갔거나 재료가 바뀜) 저장돼 있던 같은 고름을 그대로 두고, 그것도 없으면 레시피 그대로로 본다(값을 지어내지 않는다).
+  private async recipeFor(
+    item: MealItemInputType,
+    kept: readonly KeptRecipe[],
+    opts: MealWriteOptions,
+  ): Promise<{ foodId: string | null; dishType: FoodDishTypeType | null; recipe: MealItemRecipeType | null } | null> {
+    if (item.recipe === null) return null;
+    const picked = item.recipe;
+    if (picked === undefined) {
+      const nameNorm = normalizeTerm(item.name);
+      const same = kept.find((k) => k.foodId !== null && k.foodId === item.foodId && k.nameNorm === nameNorm);
+      return same ? { foodId: same.foodId, dishType: null, recipe: same.recipe } : null;
+    }
+    const resolved = await this.deps.recipes?.resolve(picked, { includeDrafts: opts.includeDrafts === true });
+    if (resolved) return resolved;
+    const same = kept.find((k) => sameMealRecipePick(k.recipe, picked));
+    return same ? { foodId: same.foodId, dishType: null, recipe: same.recipe } : null;
+  }
+
   // 항목 입력 → DB 행 데이터. 분류가 비어 있으면 카탈로그 매칭으로 채운다.
   // placeName 은 기록의 식당 이름 — 프랜차이즈면 그 업체가 제공한 값을 먼저 쓴다.
   private async buildItemData(
     items: MealItemInputType[],
     placeName: string | null,
+    opts: MealWriteOptions = {},
+    kept: readonly KeptRecipe[] = [],
   ): Promise<Omit<Prisma.MealItemCreateManyEntryInput, 'entryId'>[]> {
     const out: Omit<Prisma.MealItemCreateManyEntryInput, 'entryId'>[] = [];
     const lexicon = await this.food.servingLexicon();
     for (const [i, item] of items.entries()) {
       const name = item.name.trim();
       const nameNorm = normalizeTerm(name);
-      let foodId = item.foodId ?? null;
-      let dishType = item.dishType ?? null;
+      const picked = await this.recipeFor(item, kept, opts);
+      const recipe = picked?.recipe ?? null;
+      let foodId = picked?.foodId ?? item.foodId ?? null;
+      let dishType = item.dishType ?? picked?.dishType ?? null;
       let mainIngredient = item.mainIngredient ?? null;
       let cuisine = item.cuisine ?? null;
       let invalidSuppliedFoodId = false;
@@ -597,13 +638,22 @@ export class MealService {
         }
       }
       // 한 끼 1인분 — 카탈로그 1인분이 식약처 시료·급식 중량(≤100g)이면 주식은 통상 1인분으로 환산한다.
-      let nutrition = served ?? mealServingNutrition(catalogRow, { isMain: item.isMain }, lexicon);
+      // 레시피에서 재료를 빼거나 바꿨으면 그대로 센 값(레시피 음식의 값은 다 넣은 한 그릇이다).
+      let nutrition: MealServingNutrition = recipe
+        ? {
+            kcal: recipe.values.kcal ?? null,
+            proteinG: recipe.values.proteinG ?? null,
+            sodiumMg: recipe.values.sodiumMg ?? null,
+            nutritionFrom: null,
+            basis: 'direct',
+          }
+        : (served ?? mealServingNutrition(catalogRow, { isMain: item.isMain }, lexicon));
       // 카탈로그가 그 이름의 영양을 모르면(비슷한 이름뿐이거나, 없거나, 외식 어휘 '신라면'처럼 영양 없는 행) 포장 제품의
       // 이름인지 본다 — '신라면'은 '라면'의 값이 아니라 그 제품이 표시한 값. 식당 메뉴·업체 값·사용자가 고른 카탈로그 음식은
       // 그대로. 흔한 음식 이름은 제품으로 보지 않는다(mfds-food.ts).
       const catalogKnowsName =
         (fallbackMatch?.matchedBy === 'exact' || fallbackMatch?.matchedBy === 'alias') && nutrition.basis !== 'missing';
-      if (!served && !validSuppliedFoodId && !item.menuName && !catalogKnowsName) {
+      if (!recipe && !served && !validSuppliedFoodId && !item.menuName && !catalogKnowsName) {
         const product = (await this.deps.products?.lookup(name)) ?? null;
         if (product) nutrition = product;
       }
@@ -668,18 +718,20 @@ export class MealService {
         // 식당 메뉴 스냅샷 — 받은 그대로 남긴다. 가격은 메뉴명이 있을 때만 뜻이 있다.
         menuName: item.menuName ?? null,
         menuPrice: item.menuName ? (item.menuPrice ?? null) : null,
+        recipeJson: mealItemRecipeToJson(recipe),
       });
     }
     return out;
   }
 
-  async create(userId: string, input: CreateMealEntryInputType): Promise<MealEntryType> {
-    return mealMutationBarrier.runExclusive(userId, () => this.createUnlocked(userId, input));
+  async create(userId: string, input: CreateMealEntryInputType, opts: MealWriteOptions = {}): Promise<MealEntryType> {
+    return mealMutationBarrier.runExclusive(userId, () => this.createUnlocked(userId, input, opts));
   }
 
   private async createUnlocked(
     userId: string,
     input: CreateMealEntryInputType,
+    opts: MealWriteOptions,
   ): Promise<MealEntryType> {
     const originRecommendationId = input.originRecommendationId?.trim() || null;
     if ((input.source === 'recommendation') !== (originRecommendationId !== null)) {
@@ -690,7 +742,7 @@ export class MealService {
     if (input.photoTokens.length > 0) {
       await this.deps.photos.validateForEntry(userId, null, input.photoTokens);
     }
-    const itemData = await this.buildItemData(input.items, input.placeName ?? null);
+    const itemData = await this.buildItemData(input.items, input.placeName ?? null, opts);
     const entry = await this.prisma.$transaction(async (tx) => {
       let recommendationFeedback: {
         id: string;
@@ -832,18 +884,27 @@ export class MealService {
     userId: string,
     id: string,
     input: UpdateMealEntryInputType,
+    opts: MealWriteOptions = {},
   ): Promise<MealEntryType> {
-    return mealMutationBarrier.runExclusive(userId, () => this.updateUnlocked(userId, id, input));
+    return mealMutationBarrier.runExclusive(userId, () => this.updateUnlocked(userId, id, input, opts));
   }
 
   private async updateUnlocked(
     userId: string,
     id: string,
     input: UpdateMealEntryInputType,
+    opts: MealWriteOptions,
   ): Promise<MealEntryType> {
     const existing = await this.prisma.mealEntry.findFirst({
       where: { id, userId },
-      select: { id: true, eatenDate: true, slot: true, placeName: true, noExtrasJson: true },
+      select: {
+        id: true,
+        eatenDate: true,
+        slot: true,
+        placeName: true,
+        noExtrasJson: true,
+        items: { where: { recipeJson: { not: null } }, select: { foodId: true, nameNorm: true, recipeJson: true } },
+      },
     });
     if (!existing) throw new MealServiceError('not_found', '기록을 찾을 수 없습니다.');
     // 다른 날로 옮길 때만 그 날의 끼니 상한을 본다(같은 날 수정은 수가 늘지 않는다).
@@ -869,7 +930,11 @@ export class MealService {
     if (input.photoTokens !== undefined && input.photoTokens.length > 0) data.photoPurgedAt = null;
     // 영양/카탈로그 조회는 트랜잭션 밖에서 끝내 잠금 시간을 짧게 유지한다.
     const placeName = input.placeName !== undefined ? input.placeName : existing.placeName;
-    const itemData = input.items !== undefined ? await this.buildItemData(input.items, placeName) : null;
+    const kept = existing.items.flatMap((i): KeptRecipe[] => {
+      const recipe = parseMealItemRecipe(i.recipeJson);
+      return recipe ? [{ foodId: i.foodId, nameNorm: i.nameNorm, recipe }] : [];
+    });
+    const itemData = input.items !== undefined ? await this.buildItemData(input.items, placeName, opts, kept) : null;
     // '없음' 답 — 보내지 않았으면 저장된 답 그대로(답을 모르는 옛 앱이 고쳐도 남는다). 음식이 바뀌면 어긋나는 답은 풀린다.
     if (input.noExtras !== undefined || itemData !== null) {
       const foods =

@@ -47,6 +47,7 @@ import {
   toRecommendationEvent,
 } from '../meal-recommendation/meal-recommendation.service.js';
 import { noExtrasToJson } from './meal-extras.js';
+import { mealItemRecipeToJson } from './meal-item-recipe.js';
 import { mealDataGeneration, mealMutationBarrier } from './meal-mutation-barrier.js';
 import { purgeMealRecognitionDebugDumpsForUser } from './meal-recognition-debug.store.js';
 import type { MealPhotoService } from './meal-photo.service.js';
@@ -1188,6 +1189,7 @@ export class MealDataService {
                 nutritionBasis: item.nutritionBasis,
                 menuName: item.menuName ?? null,
                 menuPrice: item.menuPrice ?? null,
+                recipeJson: mealItemRecipeToJson(item.recipe),
               })),
             ),
           });

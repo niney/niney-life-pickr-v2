@@ -51,6 +51,8 @@ import { MealDataError, MealDataService } from './meal-data.service.js';
 import { MealPhotoError, isValidMealPhotoToken } from './meal-photo.service.js';
 import { MealPreferenceService } from './meal-preference.service.js';
 import { createRestoreIntake } from './meal-restore-intake.js';
+import { mealStoryStore } from '../meal-story/meal-story.instance.js';
+import { MealRecipeResolver } from '../meal-story/meal-story.recipe.js';
 import { MealService, MealServiceError } from './meal.service.js';
 import { MealStatsService } from './meal-stats.service.js';
 
@@ -69,6 +71,7 @@ const mealRoutes: FastifyPluginAsync = async (app) => {
     estimator: app.mealNutritionEstimator,
     menuServing: getMenuServingResolver(),
     products: new MfdsFoodService(app.prisma, { logger: app.log }),
+    recipes: new MealRecipeResolver(app.prisma, mealStoryStore(app.log)),
     nutrientRefs: app.foodNutrientRefs,
   });
   const mealData = new MealDataService(app.prisma, { photos });
@@ -132,7 +135,7 @@ const mealRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async (req, reply) => {
       try {
-        const entry = await meals.create(req.user.userId, req.body);
+        const entry = await meals.create(req.user.userId, req.body, { includeDrafts: req.user.role === 'ADMIN' });
         return reply.code(201).send(entry);
       } catch (e) {
         return throwAsHttp(e);
@@ -406,7 +409,7 @@ const mealRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async (req) => {
       try {
-        return await meals.update(req.user.userId, req.params.id, req.body);
+        return await meals.update(req.user.userId, req.params.id, req.body, { includeDrafts: req.user.role === 'ADMIN' });
       } catch (e) {
         return throwAsHttp(e);
       }

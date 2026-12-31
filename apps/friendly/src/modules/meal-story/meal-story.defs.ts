@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { roundForUnit } from '@repo/api-contract';
 import type { MealStoryLookType, MealStoryNutrientType, MealStorySceneType, MealStoryType } from '@repo/api-contract';
 import { KDRI_AGE_GROUPS, nutrientReference, type KdriAgeGroup, type KdriNutrient } from '../meal-nutrition/kdri.js';
 import { NUTRIENT_DEFS } from '../meal-nutrition/meal-nutrition.defs.js';
@@ -92,11 +93,8 @@ export const mealStoryPosterName = (story: Pick<MealStoryType, 'look' | 'topic' 
   return `poster-${createHash('sha1').update(JSON.stringify(drawn)).digest('hex').slice(0, 8)}.jpg`;
 };
 
-/** 단위대로 반올림 — mg·kcal·% 는 정수, g 은 10 미만이면 소수 한 자리. */
-export const roundForUnit = (value: number, unit: string): number => {
-  if (unit === 'g') return value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
-  return Math.round(value);
-};
+/** 단위대로 반올림 — 웹이 고른 재료로 다시 셀 때와 같은 함수(api-contract meal-recipe.aggregates). */
+export { roundForUnit };
 
 export const formatAmount = (value: number, unit: string): string =>
   `${roundForUnit(value, unit).toLocaleString('ko-KR')}${unit}`;

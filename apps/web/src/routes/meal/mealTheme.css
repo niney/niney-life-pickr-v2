@@ -446,6 +446,19 @@ html.dark:has(.meal-app) {
   .meal-opt-action { border-style: dashed; }
   .meal-opt-sm { min-height: 1.875rem; padding: 0 0.6rem; font-size: 0.8125rem; }
   .meal-opt-dashed { border-style: dashed; color: var(--muted-foreground); }
+  /* 건강식단 레시피의 재료 — 넣은 것은 실선, 뺀 것은 점선에 줄 긋기, 바꾼 것은 굵게(먹색 단추가 아홉 개 늘어서면 무엇을 골랐는지 안 보인다) */
+  .meal-recipe { padding: 0.65rem 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .meal-recipe-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.75rem; margin-bottom: 0.5rem; }
+  .meal-recipe-title { font-size: 0.8125rem; font-weight: 700; }
+  .meal-recipe-sum { font-size: 0.8125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .meal-ing { min-height: 2.25rem; padding: 0 0.75rem; font-size: 0.875rem; font-weight: 600; background: var(--card); border: 1px solid var(--foreground); border-radius: var(--radius); }
+  .meal-ing-sm { min-height: 1.875rem; padding: 0 0.6rem; font-size: 0.8125rem; }
+  .meal-ing[aria-pressed='false'] { border-style: dashed; border-color: var(--input); color: var(--muted-foreground); font-weight: 400; text-decoration: line-through; }
+  .meal-ing.is-swapped { font-weight: 800; box-shadow: inset 0 0 0 1px var(--foreground); }
+  .meal-ing:disabled { opacity: 0.5; }
+  .meal-recipe-swap { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted-foreground); }
+  .meal-recipe-note { margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted-foreground); }
+  .meal-recipe-reset { margin-left: 0.5rem; padding: 0.3rem 0; font-weight: 700; color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
   .meal-item { padding: 0.75rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
   .meal-item:focus-within { border-color: var(--foreground); }
   .meal-listbox { overflow: hidden; background: var(--card); border: var(--meal-line) solid var(--foreground); }
@@ -528,6 +541,7 @@ html.dark:has(.meal-app) {
   .meal-food-name { font-size: 1.0625rem; font-weight: 800; line-height: 1.35; }
   .meal-food-tag { margin-right: 0.4rem; padding: 0.05rem 0.35rem; font-size: 0.6875rem; font-weight: 800; vertical-align: 0.15em; border: 1.5px solid currentColor; border-radius: 3px; color: var(--muted-foreground); }
   .meal-food-sub { margin-top: 0.15rem; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .meal-food-recipe { margin-top: 0.15rem; font-size: 0.8125rem; font-weight: 600; }
   .meal-food-note { margin-top: 0.15rem; font-size: 0.75rem; font-style: italic; color: var(--meal-faint); }
   /* 건강식단 레시피로 적은 음식 — 그 이야기로 */
   .meal-food-story { display: inline-block; margin-top: 0.1rem; padding: 0.3rem 0; font-size: 0.75rem; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }

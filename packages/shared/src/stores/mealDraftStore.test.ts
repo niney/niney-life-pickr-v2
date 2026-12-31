@@ -902,6 +902,7 @@ describe('meal draft 시작 도우미', () => {
         nutritionBasis: 'direct',
         menuName: '묵은지 김치찌개',
         menuPrice: 9000,
+        recipe: null,
       },
     ],
     photos: [{ token: 'photo-token-1', width: 10, height: 10, byteSize: 100, sortOrder: 0 }],

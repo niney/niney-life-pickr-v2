@@ -10,6 +10,7 @@ import type {
   FoodDishTypeType,
   FoodMainIngredientType,
   FrequentMealItemType,
+  MealItemRecipeType,
   MealPortionSourceType,
   MealPortionType,
   MealSlotType,
@@ -50,6 +51,8 @@ export interface FrequentOccurrence {
   portionSource: MealPortionSourceType | null;
   /** 그 기록에 붙은 열량(양 배수 포함). */
   kcal?: number | null;
+  /** 건강식단 레시피에서 뺀 재료·바꾼 재료 — kcal 이 그대로의 값이라 함께 돌려준다. */
+  recipe?: MealItemRecipeType | null;
 }
 
 /** 기본 목록 한 줄 — 카탈로그에서 찾은 연결(없으면 이름만). */
@@ -130,6 +133,7 @@ export const rankFrequentMealItems = (
       lastEatenDate: g.latest.eatenDate,
       from: 'history',
       kcal: g.latest.kcal ?? null,
+      recipe: g.latest.recipe ?? null,
     });
     taken.add(key);
   }
