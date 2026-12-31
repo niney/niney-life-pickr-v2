@@ -1048,5 +1048,5 @@ export const draftItemToInput = (item: MealDraftItem): MealItemInputType => ({
   source: item.source,
   menuName: item.menuName ?? null,
   menuPrice: item.menuName ? (item.menuPrice ?? null) : null,
-  recipe: item.recipe ?? null,
+  recipe: recipePickOf(item.recipe),
 });

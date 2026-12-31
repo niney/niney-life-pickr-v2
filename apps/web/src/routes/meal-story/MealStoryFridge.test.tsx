@@ -99,10 +99,11 @@ const parts: MealRecipePartsType = {
   slug: 'fridge-test',
   name: '반반 비빔국수',
   ingredients: [
-    { ...part('noodle', 300), options: [], slot: null },
-    { ...part('konjac', 10), options: [part('cabbage', 28), part('squash', 23)], slot: 0 },
-    { ...part('gochujang', 47), options: [part('soy', 31)], slot: 1 },
+    { ...part('noodle', 300), options: [], similar: [], slot: null },
+    { ...part('konjac', 10), options: [part('cabbage', 28), part('squash', 23)], similar: [], slot: 0 },
+    { ...part('gochujang', 47), options: [part('soy', 31)], similar: [], slot: 1 },
   ],
+  pantry: [],
 };
 
 const Where = () => {
@@ -235,7 +236,7 @@ describe('냉장고로 보기', () => {
     expect(JSON.parse(screen.getByTestId('quick').textContent ?? 'null')).toMatchObject({
       name: '반반 비빔국수',
       foodId: 'f-1',
-      recipe: { slug: story.slug, removed: [], swaps: { konjac: 'cabbage', gochujang: 'soy' } },
+      recipe: { slug: story.slug, removed: [], swaps: { konjac: 'cabbage', gochujang: 'soy' }, added: [] },
     });
   });
 

@@ -457,6 +457,23 @@ html.dark:has(.meal-app) {
   .meal-ing.is-swapped { font-weight: 800; box-shadow: inset 0 0 0 1px var(--foreground); }
   .meal-ing:disabled { opacity: 0.5; }
   .meal-recipe-swap { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted-foreground); }
+  .meal-ing-add { display: inline-flex; align-items: center; gap: 0.25rem; border-style: dashed; }
+  .meal-recipe-added { margin-top: 0.6rem; border-top: 1px dashed var(--border); }
+  .meal-recipe-added li { display: flex; align-items: center; gap: 0.375rem; padding: 0.4rem 0; border-bottom: 1px dashed var(--border); }
+  .meal-recipe-portion { flex-shrink: 0; padding: 0 0.6rem; }
+  .meal-recipe-added-name { flex: 1; min-width: 0; font-size: 0.875rem; font-weight: 700; }
+  .meal-recipe-added-name small { font-size: 0.75rem; font-weight: 400; color: var(--muted-foreground); }
+  .meal-recipe-x { display: grid; flex-shrink: 0; place-items: center; width: 2rem; height: 2rem; color: var(--muted-foreground); }
+  .meal-recipe-add { margin-top: 0.6rem; padding: 0.7rem; background: var(--muted); border-radius: var(--radius); }
+  .meal-recipe-find { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.6rem; background: var(--card); border: 1px solid var(--input); border-radius: var(--radius); }
+  .meal-recipe-find:focus-within { border-color: var(--foreground); }
+  /* 16px — iOS 가 입력칸을 누를 때 화면을 키우지 않게 */
+  .meal-recipe-find .meal-recipe-reset { font-size: 0.8125rem; }
+  .meal-recipe-find input { min-width: 0; flex: 1; height: 2.5rem; background: transparent; font-size: 1rem; outline: none; }
+  .meal-recipe-tabs { display: flex; gap: 0 1rem; margin: 0.35rem 0 0.5rem; overflow-x: auto; }
+  .meal-recipe-tabs button { flex-shrink: 0; padding: 0.4rem 0; font-size: 0.8125rem; color: var(--muted-foreground); border-bottom: 2px solid transparent; }
+  .meal-recipe-tabs button[aria-pressed='true'] { font-weight: 700; color: var(--foreground); border-bottom-color: var(--foreground); }
+  .meal-recipe-find + .flex { margin-top: 0.6rem; }
   .meal-recipe-note { margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted-foreground); }
   .meal-recipe-reset { margin-left: 0.5rem; padding: 0.3rem 0; font-weight: 700; color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
   .meal-item { padding: 0.75rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }

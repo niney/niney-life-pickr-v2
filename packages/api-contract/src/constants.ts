@@ -37,6 +37,9 @@ export const MEAL_MAX_PHOTOS_PER_ENTRY = 5;
 export const MEAL_MAX_ITEMS_PER_ENTRY = 20;
 // 건강식단 레시피 한 그릇에서 뺀 재료·바꾼 재료의 수 상한(레시피 재료는 많아야 열 남짓).
 export const MEAL_MAX_RECIPE_CHANGES = 30;
+// 레시피에 없는데 넣은 재료의 수·직접 적은 이름의 길이 상한.
+export const MEAL_MAX_RECIPE_ADDED = 15;
+export const MEAL_MAX_RECIPE_ADDED_NAME = 20;
 // 처음 넣을 때 반찬(곁들임)으로 넣는 조리 형태 — 김치·나물을 주식으로 넣으면 통상 1인분으로 커져 열량이 부푼다.
 // 음식 찾기(웹)가 넣는 기본값과 검색 결과의 1인분 열량(서버)이 같은 규칙을 쓴다.
 export const MEAL_SIDE_DEFAULT_DISH_TYPES: readonly string[] = ['kimchi', 'namul'];

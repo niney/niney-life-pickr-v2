@@ -14,7 +14,8 @@ import type { MealStoryFigureType, MealStoryType } from '@repo/api-contract';
 import { checkMealStory, kickerClashWarnings, type ImageInfo } from '../src/modules/meal-story/meal-story.check.js';
 import { formatAmount } from '../src/modules/meal-story/meal-story.defs.js';
 import { buildMealStoryFoods, foodDbsOf, loadFoodTables, missingFoodFiles } from '../src/modules/meal-story/meal-story.foods.js';
-import { MealStoryFoodsFile, type MealStoryFoodsFileType } from '../src/modules/meal-story/meal-story.script.js';
+import { MEAL_PANTRY_FILE, MealPantryScript, mealPantryDir, resolveMealPantry } from '../src/modules/meal-story/meal-pantry.js';
+import { MealStoryFoodsFile, type MealStoryFoodsFileType, type MealStoryScriptType } from '../src/modules/meal-story/meal-story.script.js';
 import {
   MEAL_STORY_FOODS_FILE,
   MEAL_STORY_IMAGE_DIR,
@@ -75,6 +76,25 @@ const imagesOf = async (dir: string): Promise<ImageInfo[]> => {
     out.push({ file, bytes: (await stat(p)).size, width: meta?.width ?? null, height: meta?.height ?? null });
   }
   return out;
+};
+
+// 흔한 재료 목록(content/meal-pantry) — 못 푼 재료, 레시피 재료마다 권할 것이 적혔는지, foods.json 이 표준데이터와 같은지.
+const checkPantry = async (recipeFoodIds: ReadonlySet<string>): Promise<string[]> => {
+  const dir = mealPantryDir();
+  const script = MealPantryScript.parse(JSON.parse(await readFile(join(dir, MEAL_PANTRY_FILE), 'utf8')));
+  const foodsFile = MealStoryFoodsFile.parse(JSON.parse(await readFile(join(dir, MEAL_STORY_FOODS_FILE), 'utf8')));
+  const errors = [...resolveMealPantry(script, foodsFile).issues];
+  for (const id of recipeFoodIds) if (!script.similar[id]) errors.push(`similar 에 레시피 재료 '${id}' 가 없다 — 권할 것이 없으면 빈 목록으로 적는다`);
+  const asStory = { foods: script.foods, scenes: [], sources: [] } as unknown as MealStoryScriptType;
+  const { tables } = loadFoodTables([process.cwd(), REPO_ROOT], foodDbsOf(asStory));
+  if (missingFoodFiles(asStory, tables).length === 0) {
+    const rebuilt = buildMealStoryFoods(asStory, tables);
+    errors.push(...rebuilt.problems);
+    if (JSON.stringify(rebuilt.file) !== JSON.stringify(foodsFile)) errors.push('foods.json 이 표준데이터와 다르다 — pnpm --filter friendly build:meal-stories --slug=pantry');
+  }
+  console.log(`\n[흔한 재료 목록] ${script.foods.length}가지`);
+  for (const e of errors) console.log(`  ✗ ${e}`);
+  return errors;
 };
 
 const main = async (): Promise<void> => {
@@ -145,6 +165,10 @@ const main = async (): Promise<void> => {
     for (const r of result.review) console.log(`    ${r}`);
     for (const s of loaded.story.sources) console.log(`    [${s.id}] ${s.label}${s.url ? ` ${s.url}` : ''}`);
     if (result.errors.length > 0) failed = true;
+  }
+  if (!ONLY) {
+    const ids = new Set([...loadedBySlug.values()].flatMap((l) => (l instanceof Error ? [] : (l.script.recipe?.ingredients ?? []).map((i) => i.food))));
+    if ((await checkPantry(ids)).length > 0) failed = true;
   }
   if (failed) {
     console.log('\n점검 실패');

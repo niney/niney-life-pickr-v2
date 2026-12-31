@@ -166,7 +166,7 @@
 | GET | `/api/v1/meal-stories/:slug` | 선택 | 120/분 |  | 건강식단 스토리 한 편 — 장면·레시피·출처(숫자는 서버가 계산한 값) |
 | POST | `/api/v1/meal-stories/:slug/food` | 로그인 |  | body | 건강식단 기록 — 스토리의 레시피나 저울 음식을 카탈로그에 맞추고 그 id를 준다 |
 | GET | `/api/v1/meal-stories/:slug/images/:file` | 공개 | 300/분 |  | 건강식단 스토리 사진 |
-| GET | `/api/v1/meal-stories/:slug/recipe` | 선택 | 120/분 |  | 건강식단 레시피의 재료 — 재료마다의 1인분 값과 대신 넣을 수 있는 것 |
+| GET | `/api/v1/meal-stories/:slug/recipe` | 선택 | 120/분 |  | 건강식단 레시피의 재료 — 재료마다의 1인분 값, 대신 넣을 수 있는 것, 더 넣을 흔한 재료 |
 
 ## media
 

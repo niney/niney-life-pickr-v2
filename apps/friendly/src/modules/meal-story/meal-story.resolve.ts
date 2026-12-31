@@ -33,6 +33,11 @@ import type {
 // 못 푼 가리킴(없는 식품·출처·단계)은 issues 로 모은다. 서버는 issues 가 있어도 보여 주고(값은 null), 점검 스크립트와
 // 내용 테스트는 issues 를 실패로 센다.
 
+/** 원고만으로 아는 재료 — 흔한 재료 목록(pantry)과 권할 것(similar)은 meal-pantry.ts 가 붙인다. */
+export type MealRecipeOwnParts = Omit<MealRecipePartsType, 'ingredients' | 'pantry'> & {
+  ingredients: Array<Omit<MealRecipePartsType['ingredients'][number], 'similar'>>;
+};
+
 export interface ResolvedMealStory {
   story: MealStoryType;
   listItem: MealStoryListItemType;
@@ -46,7 +51,9 @@ export interface ResolvedMealStory {
    * 기록 화면이 펼쳐 놓는 재료 — 재료마다의 1인분 값(반올림 전)과 바꿔 보기에 적힌 대신 넣을 것. 뺀 것·바꾼 것대로의 셈은
    * api-contract mealRecipeTotals 가 하고, 아무것도 안 바꾸면 영양정보 장면의 값과 같다. 레시피가 없으면 null.
    */
-  recipeParts: MealRecipePartsType | null;
+  recipeParts: MealRecipeOwnParts | null;
+  /** 그 셈이 다루는 영양소 — 레시피 영양 표의 줄. */
+  recipeNutrients: readonly MealStoryNutrientType[];
   /** 저울 음식의 기록용 원본. 화면에는 비교할 눈금만 보낸다. */
   balancePer100?: Map<string, MealStoryPer100Type>;
 }
@@ -330,7 +337,7 @@ export const resolveMealStory = (
     keys.map((key) => ({ key, label: MEAL_STORY_NUTRIENTS[key].label, figure: recipeFigure(key, undefined, where) }));
 
   // 기록 화면의 재료 — 짧은 이름은 냉장고에 붙인 것, 없으면 식품 이름에서 괄호를 뗀 것('참깨(볶은 것)' → '참깨').
-  const recipeParts = (): MealRecipePartsType | null => {
+  const recipeParts = (): MealRecipeOwnParts | null => {
     if (!recipe) return null;
     const swap = script.scenes.find((s) => s.type === 'swap');
     const shelfLabel = new Map(
@@ -915,5 +922,5 @@ export const resolveMealStory = (
     recipeFoodId: null,
     swapFoodIds: [],
   };
-  return { story, listItem, issues: [...new Set(issues)], swapNutrition, recipeParts: recipeParts(), balancePer100 };
+  return { story, listItem, issues: [...new Set(issues)], swapNutrition, recipeParts: recipeParts(), recipeNutrients, balancePer100 };
 };

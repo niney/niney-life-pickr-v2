@@ -14,6 +14,9 @@ import { buildApp } from '../../app.js';
 import { seedAuthUsers } from '../../test-utils/seed-users.js';
 import { useIsolatedDatabase, type IsolatedDatabase } from '../../test-utils/temp-db.js';
 import { resolveItemNutrients, type AnalysisCatalogRow } from '../meal-nutrition/meal-nutrition.service.js';
+import { MEAL_RECIPE_PORTION_FACTOR } from '@repo/api-contract';
+import { MEAL_PORTION_FACTOR } from '@repo/utils';
+import { loadMealPantry, mealRecipePartsOf } from './meal-pantry.js';
 import { mealStoryStore } from './meal-story.instance.js';
 import { recipeFoodValues } from './meal-story.service.js';
 import type { LoadedMealStory } from './meal-story.store.js';
@@ -22,18 +25,21 @@ import type { LoadedMealStory } from './meal-story.store.js';
 // 고름을 지키는지 본다(숫자를 적어 두지 않고 원고에서 다시 센다 — 원고가 바뀌어도 규칙이 맞으면 통과한다).
 
 const SLUG = 'kcal-bibim-noodle-swaps';
-const base = (slug: string): MealRecipePickType => ({ slug, removed: [], swaps: {} });
+const base = (slug: string): MealRecipePickType => ({ slug, removed: [], swaps: {}, added: [] });
 
 describe('레시피 재료의 셈', () => {
   let stories: LoadedMealStory[];
+  let partsOf: (s: LoadedMealStory) => MealRecipePartsType;
   beforeAll(async () => {
     stories = (await mealStoryStore().list({ includeDrafts: true })).filter((s) => s.recipeParts !== null);
+    const pantry = await loadMealPantry();
+    partsOf = (s) => mealRecipePartsOf(s, pantry)!;
   });
 
   it('아무것도 안 바꾸면 영양정보 장면의 값·레시피 음식의 무게와 같다 — 레시피가 있는 모든 편', () => {
     expect(stories.length).toBeGreaterThanOrEqual(5);
     for (const s of stories) {
-      const totals = mealRecipeTotals(s.recipeParts!, base(s.script.slug));
+      const totals = mealRecipeTotals(partsOf(s), base(s.script.slug));
       for (const row of s.story.recipe!.nutrition) expect(totals.values[row.key] ?? null, `${s.script.slug} ${row.key}`).toBe(row.figure.value);
       expect(totals.servingG).toBe(recipeFoodValues(s)!.servingG);
       expect(new Set(s.recipeParts!.ingredients.map((i) => i.id)).size).toBe(s.recipeParts!.ingredients.length);
@@ -43,7 +49,7 @@ describe('레시피 재료의 셈', () => {
 
   it('바꾼 재료의 값은 바꿔 보기의 조합 값과 같다 — 모든 조합', () => {
     const s = stories.find((x) => x.script.slug === SLUG)!;
-    const parts = s.recipeParts!;
+    const parts = partsOf(s);
     const bySlot = parts.ingredients.filter((i) => i.slot !== null);
     const combos = Object.entries(s.swapNutrition);
     expect(combos.length).toBeGreaterThan(100);
@@ -54,10 +60,32 @@ describe('레시피 재료의 셈', () => {
           return at > 0 ? [[i.id, i.options[at - 1]!.id]] : [];
         }),
       );
-      const totals = mealRecipeTotals(parts, { removed: [], swaps });
+      const totals = mealRecipeTotals(parts, { removed: [], swaps, added: [] });
       for (const row of combo.rows) expect(totals.values[row.key] ?? null, `${key} ${row.key}`).toBe(row.figure.value);
       expect(totals.servingG).toBe(recipeFoodValues(s, key)!.servingG);
     }
+  });
+
+  it('넣은 재료 — 보통 넣는 양에 조금·많이를 곱해 더하고, 이름만 적은 것은 세지 않는다. 레시피가 안 세는 영양소는 싣지 않는다', () => {
+    expect(MEAL_RECIPE_PORTION_FACTOR).toEqual(MEAL_PORTION_FACTOR);
+    const s = stories.find((x) => x.script.slug === SLUG)!;
+    const parts = partsOf(s);
+    const kimchi = parts.pantry.find((i) => i.id === 'kimchi')!;
+    const added = [
+      { id: 'kimchi', name: '배추김치', portion: 'large' as const },
+      { id: null, name: '들깨가루', portion: 'normal' as const },
+    ];
+    const before = mealRecipeTotals(parts, base(SLUG));
+    const after = mealRecipeTotals(parts, { removed: [], swaps: {}, added });
+    expect(after.values.kcal! - before.values.kcal!).toBeCloseTo(kimchi.values.kcal! * 1.5, -0.4);
+    expect(after.values.sodiumMg! - before.values.sodiumMg!).toBeCloseTo(kimchi.values.sodiumMg! * 1.5, -0.4);
+    expect(after.servingG).toBe(before.servingG + 75);
+    expect(mealRecipeSummary(parts, { removed: [], swaps: {}, added })).toBe('배추김치(많이)·들깨가루(열량 모름) 넣음');
+    const counted = new Set(s.story.recipe!.nutrition.map((r) => r.key));
+    for (const item of parts.pantry) expect(Object.keys(item.values).every((k) => counted.has(k as never)), item.id).toBe(true);
+    // 칼슘을 세는 편은 넣은 재료의 칼슘도 싣는다.
+    const calcium = partsOf(stories.find((x) => x.script.slug === 'calcium-anchovy-kale-rice')!);
+    expect(calcium.pantry.find((i) => i.id === 'tofu')!.values.calciumMg).toBeGreaterThan(0);
   });
 });
 
@@ -81,8 +109,13 @@ describe('레시피 재료를 고른 기록', () => {
     send('POST', '/api/v1/meals', { eatenAt: '2026-08-10T10:00:00.000Z', eatenDate: '2026-08-10', slot: 'dinner', items }, headers);
   const swapped = () => parts.ingredients.find((i) => i.options.length > 0)!;
   const plain = () => parts.ingredients.filter((i) => i.options.length === 0);
-  // 하나를 바꾸고 하나를 뺀다.
-  const pick = (): MealRecipePickType => ({ slug: SLUG, removed: [plain()[0]!.id], swaps: { [swapped().id]: swapped().options[0]!.id } });
+  // 하나를 바꾸고 하나를 빼고 하나를 넣는다.
+  const pick = (): MealRecipePickType => ({
+    slug: SLUG,
+    removed: [plain()[0]!.id],
+    swaps: { [swapped().id]: swapped().options[0]!.id },
+    added: [{ id: 'cheese', name: '슬라이스 치즈', portion: 'small' }],
+  });
 
   beforeAll(async () => {
     isolated = await useIsolatedDatabase();
@@ -123,8 +156,20 @@ describe('레시피 재료를 고른 기록', () => {
       nutritionBasis: 'direct',
       recipe: { ...pick(), summary: mealRecipeSummary(parts, pick()), ...totals },
     });
-    expect(saved.recipe!.summary).toBe(`${swapped().label} 대신 ${swapped().options[0]!.label} · ${plain()[0]!.label} 뺌`);
+    expect(saved.recipe!.summary).toBe(`${swapped().label} 대신 ${swapped().options[0]!.label} · ${plain()[0]!.label} 뺌 · 슬라이스 치즈(조금) 넣음`);
     expect(await app.prisma.foodItem.count()).toBe(before);
+  });
+
+  it('넣은 재료만 있어도 남고, 이름은 목록의 것으로 바로잡는다 — 넣기 전의 고름(added 없음)도 그대로 받는다', async () => {
+    const only = { ...base(SLUG), added: [{ id: 'kimchi', name: '엉뚱한 이름', portion: 'normal' as const }, { id: null, name: ' 들깨가루 ', portion: 'normal' as const }] };
+    const saved = (await create([item({ recipe: only })])).items[0]!;
+    expect(saved.recipe!.added).toEqual([
+      { id: 'kimchi', name: '배추김치', portion: 'normal' },
+      { id: null, name: '들깨가루', portion: 'normal' },
+    ]);
+    expect(saved.kcal).toBe(mealRecipeTotals(parts, only).values.kcal);
+    const { added: _added, ...old } = pick();
+    expect((await create([item({ recipe: old as MealRecipePickType })])).items[0]!.recipe).toMatchObject({ ...old, added: [] });
   });
 
   it('레시피 그대로 고르면 고름을 남기지 않는다(카탈로그 음식의 값 그대로)', async () => {
@@ -161,9 +206,10 @@ describe('레시피 재료를 고른 기록', () => {
       const kept = (await send('PATCH', `/api/v1/meals/${entry.id}`, { items: [item({ recipe: pick(), servings: 2 })] }, user)).items[0]!;
       expect(kept).toMatchObject({ recipe: snapshot, kcal: 400, proteinG: 10, sodiumMg: null });
     }
-    const unknown = { slug: SLUG, removed: ['no-such-food'], swaps: {} };
+    const unknown = { slug: SLUG, removed: ['no-such-food'], swaps: {}, added: [] };
     expect((await create([item({ recipe: unknown })])).items[0]!.recipe).toBeNull();
-    const all = { slug: SLUG, removed: parts.ingredients.map((i) => i.id), swaps: {} };
+    expect((await create([item({ recipe: { ...base(SLUG), added: [{ id: 'no-such-food', name: '없는 것', portion: 'normal' }] } })])).items[0]!.recipe).toBeNull();
+    const all = { slug: SLUG, removed: parts.ingredients.map((i) => i.id), swaps: {}, added: [] };
     expect((await create([item({ recipe: all })])).items[0]!.recipe).toBeNull();
   });
 

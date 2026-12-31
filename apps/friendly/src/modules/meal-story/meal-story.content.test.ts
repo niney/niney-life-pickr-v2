@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MealStory, MealStoryListItem } from '@repo/api-contract';
 import { checkMealStory } from './meal-story.check.js';
 import { MEAL_STORY_PER100_KEYS } from './meal-story.foods.js';
+import { loadMealPantry, mealRecipePartsOf } from './meal-pantry.js';
 import { MealStoryFoodsFile } from './meal-story.script.js';
 import { loadMealStoryDir } from './meal-story.store.js';
 
@@ -45,6 +46,26 @@ describe('건강식단 스토리 원고', () => {
     const file = MealStoryFoodsFile.parse(JSON.parse(readFileSync(foodsPath, 'utf8')));
     for (const [id, food] of Object.entries(file.foods)) {
       expect(Object.keys(food.per100), `${id} — pnpm --filter friendly build:meal-stories`).toEqual([...MEAL_STORY_PER100_KEYS]);
+    }
+  });
+});
+
+describe('흔한 재료 목록(content/meal-pantry)', () => {
+  it('모든 재료에 값이 있고, 권할 재료는 목록에 있는 것만 가리킨다', async () => {
+    const pantry = await loadMealPantry(resolve(CONTENT, '../meal-pantry'));
+    expect(pantry.issues).toEqual([]);
+    expect(pantry.items.length).toBeGreaterThanOrEqual(60);
+    // 화면에서 이름으로 고른다 — 같은 이름이 둘이면 어느 것인지 모른다.
+    expect(new Set(pantry.items.map((i) => i.label)).size).toBe(pantry.items.length);
+  });
+
+  it('레시피 재료마다 뺐을 때 권할 것을 적어 두었다(없으면 빈 목록) — 새 편을 쓰면 여기서 걸린다', async () => {
+    const pantry = await loadMealPantry(resolve(CONTENT, '../meal-pantry'));
+    for (const slug of slugs) {
+      const loaded = await loadMealStoryDir(join(CONTENT, slug));
+      for (const ing of loaded.script.recipe?.ingredients ?? []) expect(pantry.similar[ing.food], `${slug} ${ing.food}`).toBeDefined();
+      const parts = mealRecipePartsOf(loaded, pantry);
+      if (parts) for (const ing of parts.ingredients) expect(ing.options.length + ing.similar.length, `${slug} ${ing.id}`).toBeLessThanOrEqual(4);
     }
   });
 });

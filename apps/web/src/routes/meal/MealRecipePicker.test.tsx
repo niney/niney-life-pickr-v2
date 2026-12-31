@@ -14,9 +14,14 @@ const parts: MealRecipePartsType = {
   slug: 'bibim',
   name: '반반 비빔국수',
   ingredients: [
-    { ...part('noodle', '소면', 200, 5), options: [], slot: null },
-    { ...part('egg', '달걀', 73, 7), options: [part('tofu', '두부', 74, 8), part('tuna', '참치', 60, 12)], slot: 0 },
-    { ...part('cucumber', '오이', 7, 1), options: [], slot: null },
+    { ...part('noodle', '소면', 200, 5), options: [], similar: [], slot: null },
+    { ...part('egg', '달걀', 73, 7), options: [part('tofu', '두부', 74, 8), part('tuna', '참치', 60, 12)], similar: [], slot: 0 },
+    { ...part('cucumber', '오이', 7, 1), options: [], similar: ['cabbage'], slot: null },
+  ],
+  pantry: [
+    { ...part('kimchi', '배추김치', 20, 1), detail: '배추김치 1/3컵 50g', grams: 50, group: '김치·채소', aliases: ['김치'] },
+    { ...part('cabbage', '양배추', 15, 1), detail: '양배추 한 줌 50g', grams: 50, group: '김치·채소', aliases: [] },
+    { ...part('cheese', '슬라이스 치즈', 67, 3), detail: '슬라이스 치즈 1장 20g', grams: 20, group: '햄·치즈', aliases: [] },
   ],
 };
 const listItem = { slug: 'bibim', status: 'draft', title: '국수', summary: '', topic: null, kicker: null, publishedAt: '2026-12-25', coverUrl: null, sceneCount: 1, look: 'fridge', recipeFoodId: 'food-1', swapFoodIds: ['food-old'] };
@@ -63,7 +68,7 @@ describe('MealRecipePicker', () => {
     expect(chip('오이')).toHaveAttribute('aria-pressed', 'false');
     expect(await box()).toHaveTextContent('약 273kcal · 단백질 12g');
     expect(await box()).toHaveTextContent('오이 뺌');
-    expect(sent()).toEqual({ slug: 'bibim', removed: ['cucumber'], swaps: {} });
+    expect(sent()).toEqual({ slug: 'bibim', removed: ['cucumber'], swaps: {}, added: [] });
     // 다시 누르면 레시피 그대로 — 고름을 보내지 않는다.
     fireEvent.click(chip('오이'));
     expect(sent()).toBeNull();
@@ -76,25 +81,89 @@ describe('MealRecipePicker', () => {
     fireEvent.click(chip('달걀'));
     const swap = screen.getByRole('group', { name: '달걀 대신 넣은 것' });
     fireEvent.click(within(swap).getByRole('button', { name: '두부' }));
-    expect(sent()).toEqual({ slug: 'bibim', removed: [], swaps: { egg: 'tofu' } });
+    expect(sent()).toEqual({ slug: 'bibim', removed: [], swaps: { egg: 'tofu' }, added: [] });
     expect(await box()).toHaveTextContent('달걀 대신 두부');
     expect(await box()).toHaveTextContent('약 281kcal');
     // 고른 것을 다시 누르면 안 넣은 것으로.
     fireEvent.click(within(swap).getByRole('button', { name: '두부' }));
-    expect(sent()).toEqual({ slug: 'bibim', removed: ['egg'], swaps: {} });
+    expect(sent()).toEqual({ slug: 'bibim', removed: ['egg'], swaps: {}, added: [] });
     fireEvent.click(screen.getByRole('button', { name: '레시피대로' }));
     expect(sent()).toBeNull();
   });
 
+  it('재료 넣기 — 묶음에서 골라 보통 양으로 넣고, 조금·많이로 바꾸고, 이름으로도 찾는다', async () => {
+    renderRow();
+    await box();
+    fireEvent.click(screen.getByRole('button', { name: '재료 넣기' }));
+    const panel = screen.getByRole('group', { name: '재료 넣기' });
+    fireEvent.click(within(panel).getByRole('button', { name: '햄·치즈' }));
+    fireEvent.click(within(panel).getByRole('button', { name: '슬라이스 치즈' }));
+    expect(await box()).toHaveTextContent('약 347kcal');
+    const added = screen.getByRole('list', { name: '더 넣은 재료' });
+    expect(added).toHaveTextContent('슬라이스 치즈 1장 20g');
+    fireEvent.click(within(added).getByRole('button', { name: '슬라이스 치즈 많이' }));
+    expect(added).toHaveTextContent('약 30g');
+    expect(await box()).toHaveTextContent('약 381kcal');
+    // 다른 이름으로 찾아 엔터 — 넣고 나면 찾던 말을 비워 이어서 넣는다.
+    const find = within(panel).getByRole('textbox', { name: '재료 찾기' });
+    fireEvent.change(find, { target: { value: '김치' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(find).toHaveValue('');
+    expect(sent()).toEqual({
+      slug: 'bibim',
+      removed: [],
+      swaps: {},
+      added: [
+        { id: 'cheese', name: '슬라이스 치즈', portion: 'large' },
+        { id: 'kimchi', name: '배추김치', portion: 'normal' },
+      ],
+    });
+    expect(await box()).toHaveTextContent('슬라이스 치즈(많이)·배추김치 넣음');
+    fireEvent.click(within(added).getByRole('button', { name: '슬라이스 치즈 빼기' }));
+    fireEvent.click(within(added).getByRole('button', { name: '배추김치 빼기' }));
+    expect(sent()).toBeNull();
+  });
+
+  it('목록에 없는 재료는 친 이름 그대로 — 열량은 모름으로 두고 합계에 넣지 않는다. Esc 는 이 칸만 닫는다', async () => {
+    renderRow();
+    await box();
+    fireEvent.click(screen.getByRole('button', { name: '재료 넣기' }));
+    const find = screen.getByRole('textbox', { name: '재료 찾기' });
+    fireEvent.change(find, { target: { value: '들깨가루' } });
+    fireEvent.click(screen.getByRole('button', { name: /그대로 넣기 \(열량 모름\)/ }));
+    expect(await box()).toHaveTextContent('약 280kcal');
+    expect(screen.getByRole('list', { name: '더 넣은 재료' })).toHaveTextContent('들깨가루 열량 모름');
+    expect(sent()?.added).toEqual([{ id: null, name: '들깨가루', portion: 'normal' }]);
+    let escaped = false;
+    const onKey = () => (escaped = true);
+    window.addEventListener('keydown', onKey);
+    fireEvent.keyDown(find, { key: 'Escape' });
+    window.removeEventListener('keydown', onKey);
+    expect(screen.queryByRole('textbox', { name: '재료 찾기' })).not.toBeInTheDocument();
+    expect(escaped).toBe(false);
+  });
+
+  it('뺀 재료 아래에 비슷한 흔한 재료를 권하고, 다른 재료는 그 묶음부터 펼친다', async () => {
+    renderRow();
+    await box();
+    fireEvent.click(chip('오이'));
+    const row = screen.getByRole('group', { name: '오이 대신 넣은 것' });
+    fireEvent.click(within(row).getByRole('button', { name: '양배추' }));
+    expect(await box()).toHaveTextContent('오이 뺌 · 양배추 넣음');
+    expect(within(row).getByRole('button', { name: '양배추' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(row).getByRole('button', { name: '다른 재료' }));
+    expect(within(screen.getByRole('group', { name: '재료 넣기' })).getByRole('button', { name: '김치·채소' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('먹은 양을 곱해 보이고, 마지막 하나는 뺄 수 없다', async () => {
-    renderRow({ servings: 0.5, recipe: { slug: 'bibim', removed: ['egg'], swaps: {} } });
+    renderRow({ servings: 0.5, recipe: { slug: 'bibim', removed: ['egg'], swaps: {}, added: [] } });
     expect(await box()).toHaveTextContent('약 104kcal · 단백질 3g');
     fireEvent.click(chip('오이'));
     expect(chip('소면')).toBeDisabled();
   });
 
   it('이름을 바꾸면 고름도 풀린다 — 다른 음식의 재료가 아니다', async () => {
-    renderRow({ recipe: { slug: 'bibim', removed: ['egg'], swaps: {} } });
+    renderRow({ recipe: { slug: 'bibim', removed: ['egg'], swaps: {}, added: [] } });
     await box();
     fireEvent.change(screen.getByRole('combobox', { name: '음식 이름' }), { target: { value: '비빔국수' } });
     await waitFor(() => expect(screen.queryByRole('group', { name: '반반 비빔국수 재료' })).not.toBeInTheDocument());

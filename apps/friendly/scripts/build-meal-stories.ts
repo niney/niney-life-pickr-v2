@@ -6,6 +6,7 @@
 //      먼저 pnpm --filter friendly build:processed-food-csv 로 mfds-processed-full.csv 를 만든다.
 //   2) 사진 — originals/ 의 사진(git 밖)을 긴 변 1440px JPEG 로 줄여 images/<같은 이름>.jpg 로 쓴다. 회전은 EXIF 대로
 //      바로잡고 위치·기기 정보(EXIF)는 지운다. 원본이 결과보다 새것일 때만 다시 만든다.
+//   3) 흔한 재료 목록(content/meal-pantry/pantry.json → foods.json). 이것만은 --slug=pantry.
 // 식품코드 찾기: pnpm --filter friendly build:meal-stories --find=스파게티[,파마산] — 두 표준데이터에서 이름에 그 말이 든 식품의
 //   코드·이름·분류·100g당 열량·나트륨을 보여 주고 끝난다(원고 foods 의 ref.code 로 쓴다). 음식 표준데이터(dish)는 한 그릇으로
 //   쓸 수 있는 행(분석한 한 그릇)만, 한 그릇 무게와 한 그릇 열량·나트륨을 함께 보인다. --full 을 더하면 가공식품 전체판에서
@@ -21,7 +22,8 @@ import sharp from 'sharp';
 import { MEAL_STORY_IMAGE_PATTERN } from '@repo/api-contract';
 import { MEAL_STORY_NUTRIENTS } from '../src/modules/meal-story/meal-story.defs.js';
 import { buildMealStoryFoods, dishProblem, foodDbsOf, loadFoodTables, type FoodRow } from '../src/modules/meal-story/meal-story.foods.js';
-import { MealStoryScript } from '../src/modules/meal-story/meal-story.script.js';
+import { MEAL_PANTRY_FILE, MealPantryScript, mealPantryDir } from '../src/modules/meal-story/meal-pantry.js';
+import { MealStoryScript, type MealStoryScriptType } from '../src/modules/meal-story/meal-story.script.js';
 import {
   MEAL_STORY_FILE,
   MEAL_STORY_FOODS_FILE,
@@ -147,11 +149,37 @@ const find = (words: string[]): void => {
   }
 };
 
+// 흔한 재료 목록(content/meal-pantry) — 원고의 foods 와 같은 빌더로 100g당 값을 채운다.
+const buildPantry = async (): Promise<void> => {
+  const dir = mealPantryDir();
+  const { foods, groups } = MealPantryScript.parse(JSON.parse(await readFile(join(dir, MEAL_PANTRY_FILE), 'utf8')));
+  const script = { foods, scenes: [], sources: [] } as unknown as MealStoryScriptType;
+  const { file, problems } = buildMealStoryFoods(script, loadFoodTables([process.cwd(), REPO_ROOT], foodDbsOf(script)).tables);
+  console.log(`\n[흔한 재료 목록] ${foods.length}가지`);
+  for (const p of problems) console.log(`  ✗ ${p}`);
+  if (problems.length > 0) {
+    process.exitCode = 1;
+    return;
+  }
+  const path = join(dir, MEAL_STORY_FOODS_FILE);
+  const text = `${JSON.stringify(file, null, 2)}\n`;
+  const before = existsSync(path) ? (await readFile(path, 'utf8')).replace(/\r\n/g, '\n') : null;
+  if (before !== text) await writeFile(path, text, 'utf8');
+  console.log(before === text ? '  foods.json 그대로' : `  foods.json 씀 (${Object.keys(file.foods).length}개)`);
+  for (const it of groups.flatMap((g) => g.items)) {
+    const per100 = file.foods[it.food]?.per100 ?? foods.find((f) => f.id === it.food)?.manual?.per100;
+    const kcal = per100?.kcal;
+    console.log(`  ${it.food}: ${it.amount} ${it.grams}g → ${kcal === null || kcal === undefined ? '—' : Math.round((kcal * it.grams) / 100)}kcal ← ${file.foods[it.food]?.provenance ?? '성분표(manual)'}`);
+  }
+};
+
 const main = async (): Promise<void> => {
   if (FIND) {
     find(FIND.split(',').map((w) => w.trim()).filter(Boolean));
     return;
   }
+  if (!ONLY || ONLY === 'pantry') await buildPantry();
+  if (ONLY === 'pantry') return;
   const root = mealStoryDir();
   const slugs = (await readdir(root, { withFileTypes: true }))
     .filter((d) => d.isDirectory() && !d.name.startsWith('.') && !d.name.startsWith('_'))

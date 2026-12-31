@@ -1,0 +1,1539 @@
+{
+  "generatedBy": "build:meal-stories",
+  "foods": {
+    "egg": {
+      "per100": {
+        "kcal": 145,
+        "carbG": 1.37,
+        "proteinG": 13.49,
+        "fatG": 8.69,
+        "sugarG": 0.13,
+        "fiberG": 0,
+        "sodiumMg": 128,
+        "potassiumMg": 115,
+        "calciumMg": 52,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R210-003000046-0000 '달걀_삶은것'",
+      "source": "mfds-raw"
+    },
+    "quail-egg": {
+      "per100": {
+        "kcal": 155,
+        "carbG": 1.67,
+        "proteinG": 12.48,
+        "fatG": 10.12,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 94,
+        "potassiumMg": 107,
+        "calciumMg": 61,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R210-008000046-0000 '메추리알_삶은것'",
+      "source": "mfds-raw"
+    },
+    "tofu": {
+      "per100": {
+        "kcal": 90,
+        "carbG": 3,
+        "proteinG": 8,
+        "fatG": 4.8,
+        "sugarG": 0.03,
+        "fiberG": 0.9,
+        "sodiumMg": 5,
+        "potassiumMg": 111,
+        "calciumMg": 51,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '두부 · 두부' 제품 756개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 80g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 756,
+        "names": [
+          "[두부두모]두부",
+          "100% 국산콩 두부",
+          "100% 안동콩을 사용해 전통방식 그대로 만든 고소한 두부는 배민이지",
+          "1등급 국산콩 두부",
+          "1등급 콩으로 만든 100% 국산콩 두부",
+          "1등급 콩으로 만든 100% 국산콩 촌두부",
+          "1등급 콩으로 만든 100% 제주콩 두부",
+          "60두부",
+          "가마솥 국산콩 요리두부(부침용)",
+          "가마솥 국산콩 요리두부(찌개용)"
+        ],
+        "counts": {
+          "fiberG": 45,
+          "potassiumMg": 15,
+          "calciumMg": 50,
+          "vitaminCMg": 17
+        }
+      }
+    },
+    "soft-tofu": {
+      "per100": {
+        "kcal": 52,
+        "carbG": 2.53,
+        "proteinG": 4.7,
+        "fatG": 2.75,
+        "sugarG": 0.6,
+        "fiberG": 0.3,
+        "sodiumMg": 15,
+        "potassiumMg": 171,
+        "calciumMg": 18,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '두부 · 순두부' 제품 215개의 중앙값 · 포장 무게 중앙값 400g · 1회 섭취참고량 80g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 215,
+        "names": [
+          "100% 국산콩 순두부",
+          "1등급 콩으로 만든 100% 국산콩 순두부",
+          "1등급콩 한컵 순두부",
+          "가원이 드리는 부드러운 순두부",
+          "강릉최가순두부",
+          "강릉최가순두부 1000",
+          "강릉최가순두부 400",
+          "강릉최가순두부 600",
+          "경북콩두부 하루한끼 순두부",
+          "고농도 진한 순두부"
+        ],
+        "counts": {
+          "fiberG": 20,
+          "potassiumMg": 7,
+          "calciumMg": 19,
+          "vitaminCMg": 19
+        }
+      }
+    },
+    "chicken": {
+      "per100": {
+        "kcal": 127,
+        "carbG": 0,
+        "proteinG": 28.09,
+        "fatG": 0.93,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 40,
+        "potassiumMg": 324,
+        "calciumMg": 4,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-008000546-0000 '닭고기_가슴(껍질 제거)_삶은것'",
+      "source": "mfds-raw"
+    },
+    "beef-lean": {
+      "per100": {
+        "kcal": 164,
+        "carbG": 0,
+        "proteinG": 28.45,
+        "fatG": 4.67,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 38,
+        "potassiumMg": 238,
+        "calciumMg": 6,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-027011352-0000 '소고기_수입산(미국산)_설도_구운것(석쇠)'",
+      "source": "mfds-raw"
+    },
+    "beef-fatty": {
+      "per100": {
+        "kcal": 400,
+        "carbG": 0,
+        "proteinG": 18.9,
+        "fatG": 33.99,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 59,
+        "potassiumMg": 262,
+        "calciumMg": 8,
+        "vitaminCMg": 0.97
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-027038351-0000 '소고기_한우_등심_구운것(팬)'",
+      "source": "mfds-raw"
+    },
+    "pork": {
+      "per100": {
+        "kcal": 264,
+        "carbG": 0,
+        "proteinG": 24.06,
+        "fatG": 17.23,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 65,
+        "potassiumMg": 436,
+        "calciumMg": 7,
+        "vitaminCMg": 0.9
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R209-014008451-0000 '돼지고기_목심(목심살)_구운것(팬)'",
+      "source": "mfds-raw"
+    },
+    "tuna": {
+      "per100": {
+        "kcal": 205,
+        "carbG": 0,
+        "proteinG": 22.31,
+        "fatG": 10.6,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 157,
+        "potassiumMg": 247,
+        "calciumMg": 8,
+        "vitaminCMg": 0.34
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R211-059014029-0000 '다랑어류_가다랑어_육_기름담금 통조림_대표_평균'",
+      "source": "mfds-raw"
+    },
+    "shrimp": {
+      "per100": {
+        "kcal": 129,
+        "carbG": 0,
+        "proteinG": 28.2,
+        "fatG": 0.5,
+        "sugarG": null,
+        "fiberG": 0,
+        "sodiumMg": 200,
+        "potassiumMg": 500,
+        "calciumMg": 61,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R211-717194046-0000 '새우류_보리새우_육_삶은것_대표_평균'",
+      "source": "mfds-raw"
+    },
+    "squid": {
+      "per100": {
+        "kcal": 113,
+        "carbG": 0.13,
+        "proteinG": 23.04,
+        "fatG": 1.66,
+        "sugarG": null,
+        "fiberG": null,
+        "sodiumMg": 264,
+        "potassiumMg": 187,
+        "calciumMg": 15,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R211-667093947-0000 '오징어류_살오징어_전체_데친것_대표_평균'",
+      "source": "mfds-raw"
+    },
+    "whelk": {
+      "per100": {
+        "kcal": 119,
+        "carbG": 9.03,
+        "proteinG": 18.13,
+        "fatG": 0.55,
+        "sugarG": null,
+        "fiberG": null,
+        "sodiumMg": 490,
+        "potassiumMg": 50,
+        "calciumMg": 37,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R211-517014028-5402 '큰구슬우렁이(골뱅이)_육_통조림_대표_평균'",
+      "source": "mfds-raw"
+    },
+    "ham": {
+      "per100": {
+        "kcal": 228,
+        "carbG": 6,
+        "proteinG": 14,
+        "fatG": 15.69,
+        "sugarG": 1.67,
+        "fiberG": 2.2,
+        "sodiumMg": 720,
+        "potassiumMg": 234,
+        "calciumMg": 15,
+        "vitaminCMg": 25.68
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '햄 > 프레스햄' 제품 808개의 중앙값 · 포장 무게 중앙값 400g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 808,
+        "names": [
+          "(신)하림챔오리지널",
+          "120줄김밥햄",
+          "5무無 통훈제오리 뼈없는",
+          "5무無 통훈제오리 뼈없는 (냉동)",
+          "5무無 통훈제오리 뼈없는 (냉장)",
+          "5무無 훈제오리 (냉동)",
+          "5무無 훈제오리 (냉장)",
+          "5무無 훈제오리바비큐 슬라이스",
+          "5무無 훈제오리바비큐 슬라이스 (냉동)",
+          "5무無 훈제오리바비큐 슬라이스 (냉장)"
+        ],
+        "counts": {
+          "fiberG": 17,
+          "potassiumMg": 17,
+          "calciumMg": 17,
+          "vitaminCMg": 17
+        }
+      }
+    },
+    "spam": {
+      "per100": {
+        "kcal": 221,
+        "carbG": 8,
+        "proteinG": 12,
+        "fatG": 15,
+        "sugarG": 1.2,
+        "fiberG": 0,
+        "sodiumMg": 783,
+        "potassiumMg": 224,
+        "calciumMg": 7.5,
+        "vitaminCMg": 28.69
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '햄 · 런천미트' 제품 47개의 중앙값 · 포장 무게 중앙값 340g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 47,
+        "names": [
+          "강남 런천미트",
+          "그햄 그릭슈바인 런천미트 햄",
+          "도드람 런천미트",
+          "런천미트",
+          "런천미트 델리햄",
+          "런천미트 마일드",
+          "런천미트 불고기맛",
+          "런천미트 치즈",
+          "런천미트 치킨",
+          "런천미트 MP"
+        ],
+        "counts": {
+          "fiberG": 4,
+          "potassiumMg": 4,
+          "calciumMg": 4,
+          "vitaminCMg": 4
+        }
+      }
+    },
+    "bacon": {
+      "per100": {
+        "kcal": 275,
+        "carbG": 2,
+        "proteinG": 16,
+        "fatG": 21,
+        "sugarG": 1,
+        "fiberG": 0.7,
+        "sodiumMg": 654.5,
+        "potassiumMg": 238,
+        "calciumMg": 6,
+        "vitaminCMg": 33.19
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '베이컨' 제품 186개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 186,
+        "names": [
+          "91컴퍼니 베이컨 3mm",
+          "가브리살 수육",
+          "고기야 연잎 삼겹 보쌈",
+          "고메 애플우드 스모크 베이컨",
+          "고메 치폴레 베이컨",
+          "고메 페퍼콘 베이컨",
+          "고선생 보쌈수육",
+          "고소담백 조각 베이컨",
+          "고소담백베이컨B",
+          "고소한 베이컨"
+        ],
+        "counts": {
+          "fiberG": 5,
+          "potassiumMg": 5,
+          "calciumMg": 5,
+          "vitaminCMg": 5
+        }
+      }
+    },
+    "sausage": {
+      "per100": {
+        "kcal": 249,
+        "carbG": 6,
+        "proteinG": 14,
+        "fatG": 17.78,
+        "sugarG": 1.67,
+        "fiberG": 0.2,
+        "sodiumMg": 670,
+        "potassiumMg": 232,
+        "calciumMg": 20,
+        "vitaminCMg": 15.68
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '소시지 > 소시지' 제품 2,385개의 중앙값 · 포장 무게 중앙값 300g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 2385,
+        "names": [
+          "[그리츠x세스크멘슬]시그니처 램 소시지 오리지널",
+          "[그리츠x세스크멘슬]시그니처 램 소시지 허브맛",
+          "[냉동]헝가리안 소시지",
+          "1.5미터 롤 쓱시지",
+          "26년전통귀빈정 만두소세지",
+          "365칼집비엔나",
+          "3색 동글비엔나소세지",
+          "3색동글비엔나",
+          "50/50훈제소세지",
+          "60계 닭가슴살 소시지 꼬치 블랙페퍼"
+        ],
+        "counts": {
+          "fiberG": 14,
+          "potassiumMg": 9,
+          "calciumMg": 9,
+          "vitaminCMg": 9
+        }
+      }
+    },
+    "fishcake": {
+      "per100": {
+        "kcal": 155,
+        "carbG": 20,
+        "proteinG": 10.24,
+        "fatG": 3.16,
+        "sugarG": 3.4,
+        "fiberG": 1.75,
+        "sodiumMg": 687,
+        "potassiumMg": 93,
+        "calciumMg": 123,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '어묵 > 어묵' 제품 2,855개의 중앙값 · 포장 무게 중앙값 320g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 2855,
+        "names": [
+          "(80)미니사각어묵",
+          "(냉동  쿠팡)바른어묵 얇은사각",
+          "(냉동)바른어묵 국탕용종합",
+          "[냉동] 간편한 국탕용 모듬어묵",
+          "[냉동] 미도 옛날 꼬치 어묵",
+          "[냉동] 어묵 속 당면 매운맛",
+          "[냉동] 어묵 속 떡",
+          "[냉동] 어묵 속 우엉",
+          "[냉동] 옛날 봉어묵",
+          "[냉동] 오징어 볼"
+        ],
+        "counts": {
+          "fiberG": 46,
+          "potassiumMg": 26,
+          "calciumMg": 43,
+          "vitaminCMg": 22
+        }
+      }
+    },
+    "crabstick": {
+      "per100": {
+        "kcal": 115,
+        "carbG": 18,
+        "proteinG": 7.5,
+        "fatG": 1.1,
+        "sugarG": 3,
+        "fiberG": 3.05,
+        "sodiumMg": 660,
+        "potassiumMg": 20.5,
+        "calciumMg": 268,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '어육가공품 · 맛살' 제품 37개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 30g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 37,
+        "names": [
+          "게맛살",
+          "게맛살 칩",
+          "게맛살 큰잔치",
+          "게맛살 한가족",
+          "곰곰 맛살",
+          "곰곰 요리에 딱 좋은 맛살",
+          "꽃맛살F",
+          "냉동 빵가루 게맛살튀김",
+          "냉동 집게모양 맛살튀김",
+          "동원 싱싱맛살 실속"
+        ],
+        "counts": {
+          "fiberG": 4,
+          "potassiumMg": 4,
+          "calciumMg": 5,
+          "vitaminCMg": 3
+        }
+      }
+    },
+    "cheese": {
+      "per100": {
+        "kcal": 333,
+        "carbG": 5,
+        "proteinG": 16.67,
+        "fatG": 26.67,
+        "sugarG": 3.42,
+        "fiberG": null,
+        "sodiumMg": 1111,
+        "potassiumMg": null,
+        "calciumMg": 550,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '치즈 > 가공치즈 · 슬라이스' 제품 134개의 중앙값 · 포장 무게 중앙값 1,000g · 1회 섭취참고량 20g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 134,
+        "names": [
+          "고르곤졸라 슬라이스",
+          "곰곰 체다치즈 슬라이스",
+          "그라나파다노 슬라이스",
+          "남양 체다치즈 슬라이스",
+          "누미메이드 슬라이스 치즈",
+          "누미메이드 슬라이스 치즈 화이트",
+          "뉴질랜드 체다치즈로 만든 슬라이스치즈",
+          "대용량 슬라이스 치즈",
+          "던컨 슬라이스치즈",
+          "데일리 슬라이스치즈"
+        ],
+        "counts": {
+          "calciumMg": 36
+        }
+      }
+    },
+    "mozzarella": {
+      "per100": {
+        "kcal": 293,
+        "carbG": 1.42,
+        "proteinG": 24,
+        "fatG": 21,
+        "sugarG": 0.3,
+        "fiberG": 2.05,
+        "sodiumMg": 430,
+        "potassiumMg": 75,
+        "calciumMg": 580.5,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '치즈 · 모짜렐라' 제품 474개의 중앙값 · 포장 무게 중앙값 1,000g · 1회 섭취참고량 20g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 474,
+        "names": [
+          "(D)모짜렐라치즈",
+          "2X 모짜렐라",
+          "40 + 모짜렐라 스틱",
+          "갈바니 모짜렐라 치즈",
+          "갈바니 모짜렐라치즈",
+          "갈바니 후레쉬 모짜렐라 치즈 마리네이트",
+          "갈바니 후레쉬 모짜렐라 치즈 슬라이스",
+          "갈바니 후레쉬 모짜렐라 치즈 슬라이스 (Galbani Fresh Mozzarella sliced)",
+          "갈바니 후레쉬 모짜렐라 치즈 펄",
+          "걸작전용 모짜렐라 치즈"
+        ],
+        "counts": {
+          "fiberG": 4,
+          "potassiumMg": 3,
+          "calciumMg": 32,
+          "vitaminCMg": 3
+        }
+      }
+    },
+    "kimchi": {
+      "per100": {
+        "kcal": 38,
+        "carbG": 6.2,
+        "proteinG": 2,
+        "fatG": 0.4,
+        "sugarG": 3,
+        "fiberG": 1.85,
+        "sodiumMg": 598,
+        "potassiumMg": 311,
+        "calciumMg": 45,
+        "vitaminCMg": 7
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '배추김치 > 김치' 제품 2,598개의 중앙값 · 포장 무게 중앙값 900g · 1회 섭취참고량 40g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 2598,
+        "names": [
+          "(교동면옥)포기김치",
+          "(매운맛)불타김치",
+          "(보리죽)포기김치",
+          "(짱매운맛)불타김치",
+          "(프리미엄)할매 손 생굴겉절이",
+          "(프리미엄)해풍 생굴 겉절이",
+          "(P)겉절이",
+          "(P)맛김치",
+          "(P)백김치",
+          "(P)보쌈김치"
+        ],
+        "counts": {
+          "fiberG": 66,
+          "potassiumMg": 55,
+          "calciumMg": 65,
+          "vitaminCMg": 25
+        }
+      }
+    },
+    "young-radish-kimchi": {
+      "per100": {
+        "kcal": 35,
+        "carbG": 6,
+        "proteinG": 2,
+        "fatG": 0.5,
+        "sugarG": 1.5,
+        "fiberG": 2.05,
+        "sodiumMg": 571,
+        "potassiumMg": 283,
+        "calciumMg": 75,
+        "vitaminCMg": 11.87
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '열무김치' 제품 114개의 중앙값 · 포장 무게 중앙값 100g · 1회 섭취참고량 40g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 114,
+        "names": [
+          "1984 서효림 엘레강스 열무김치",
+          "가문 열무김치",
+          "곁애열무김치",
+          "고담채 열무김치",
+          "고이담 열무김치",
+          "국민쿡 열무김치",
+          "국산열무김치",
+          "김수미 [더 프리미엄] 열무김치",
+          "김수미 [더프리미엄] 열무김치",
+          "김수미 엄마생각 열무김치"
+        ],
+        "counts": {
+          "fiberG": 10,
+          "potassiumMg": 9,
+          "calciumMg": 9,
+          "vitaminCMg": 5
+        }
+      }
+    },
+    "cucumber": {
+      "per100": {
+        "kcal": 13,
+        "carbG": 2.81,
+        "proteinG": 1.15,
+        "fatG": 0.03,
+        "sugarG": 1.47,
+        "fiberG": 0.5,
+        "sodiumMg": 2,
+        "potassiumMg": 161,
+        "calciumMg": 34,
+        "vitaminCMg": 1.52
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-148050001-0000 '오이_취청_생것'",
+      "source": "mfds-raw"
+    },
+    "carrot": {
+      "per100": {
+        "kcal": 31,
+        "carbG": 7.03,
+        "proteinG": 1.02,
+        "fatG": 0.13,
+        "sugarG": 6.23,
+        "fiberG": 3.1,
+        "sodiumMg": 23,
+        "potassiumMg": 299,
+        "calciumMg": 24,
+        "vitaminCMg": 3.02
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-041007601-0000 '당근_뿌리_생것'",
+      "source": "mfds-raw"
+    },
+    "lettuce": {
+      "per100": {
+        "kcal": 19,
+        "carbG": 3.69,
+        "proteinG": 1.42,
+        "fatG": 0.28,
+        "sugarG": 1.17,
+        "fiberG": 2.7,
+        "sodiumMg": 6,
+        "potassiumMg": 488,
+        "calciumMg": 77,
+        "vitaminCMg": 0.17
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-101173701-0000 '상추_잎상추_적상추_생것'",
+      "source": "mfds-raw"
+    },
+    "cabbage": {
+      "per100": {
+        "kcal": 29,
+        "carbG": 6.98,
+        "proteinG": 1.36,
+        "fatG": 0.12,
+        "sugarG": 4.4,
+        "fiberG": 2.5,
+        "sodiumMg": 9,
+        "potassiumMg": 252,
+        "calciumMg": 45,
+        "vitaminCMg": 28.79
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-129000001-0000 '양배추_생것'",
+      "source": "mfds-raw"
+    },
+    "iceberg": {
+      "per100": {
+        "kcal": 14,
+        "carbG": 3.37,
+        "proteinG": 0.72,
+        "fatG": 0.08,
+        "sugarG": 1.77,
+        "fiberG": 1.5,
+        "sodiumMg": 4,
+        "potassiumMg": 155,
+        "calciumMg": 26,
+        "vitaminCMg": 3.56
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-101143601-0000 '상추_완전결구상추(양상추)_청상추_생것'",
+      "source": "mfds-raw"
+    },
+    "onion": {
+      "per100": {
+        "kcal": 29,
+        "carbG": 6.52,
+        "proteinG": 0.96,
+        "fatG": 0.17,
+        "sugarG": 4.71,
+        "fiberG": 1.6,
+        "sodiumMg": 2,
+        "potassiumMg": 148,
+        "calciumMg": 16,
+        "vitaminCMg": 4.93
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-132000001-0000 '양파_생것'",
+      "source": "mfds-raw"
+    },
+    "scallion": {
+      "per100": {
+        "kcal": 23,
+        "carbG": 4.8,
+        "proteinG": 1.78,
+        "fatG": 0.15,
+        "sugarG": 2.63,
+        "fiberG": 1.6,
+        "sodiumMg": 0,
+        "potassiumMg": 181,
+        "calciumMg": 24,
+        "vitaminCMg": 3.55
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-191040001-0000 '파_대파_생것'",
+      "source": "mfds-raw"
+    },
+    "chives": {
+      "per100": {
+        "kcal": 22,
+        "carbG": 4.1,
+        "proteinG": 1.8,
+        "fatG": 0.3,
+        "sugarG": null,
+        "fiberG": null,
+        "sodiumMg": 3,
+        "potassiumMg": null,
+        "calciumMg": 28,
+        "vitaminCMg": 5
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-091040001-0000 '부추_재래종_생것'",
+      "source": "mfds-raw"
+    },
+    "zucchini": {
+      "per100": {
+        "kcal": 21,
+        "carbG": 4.88,
+        "proteinG": 1.05,
+        "fatG": 0.1,
+        "sugarG": 2.08,
+        "fiberG": 1.7,
+        "sodiumMg": 0,
+        "potassiumMg": 212,
+        "calciumMg": 18,
+        "vitaminCMg": 5.99
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-198050047-0000 '호박_애호박_데친것'",
+      "source": "mfds-raw"
+    },
+    "bean-sprout": {
+      "per100": {
+        "kcal": 43,
+        "carbG": 3.44,
+        "proteinG": 4.66,
+        "fatG": 1.19,
+        "sugarG": 0.47,
+        "fiberG": 2.2,
+        "sodiumMg": 3,
+        "potassiumMg": 218,
+        "calciumMg": 41,
+        "vitaminCMg": 1.63
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-182000001-0000 '콩나물_생것'",
+      "source": "mfds-raw"
+    },
+    "mung-sprout": {
+      "per100": {
+        "kcal": 12,
+        "carbG": 1.4,
+        "proteinG": 2.2,
+        "fatG": 0.2,
+        "sugarG": null,
+        "fiberG": null,
+        "sodiumMg": 5,
+        "potassiumMg": 160,
+        "calciumMg": 12,
+        "vitaminCMg": 10
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-112000047-0000 '숙주나물_데친것'",
+      "source": "mfds-raw"
+    },
+    "spinach": {
+      "per100": {
+        "kcal": 29,
+        "carbG": 4.86,
+        "proteinG": 3.35,
+        "fatG": 0.39,
+        "sugarG": 0.4,
+        "fiberG": 3.1,
+        "sodiumMg": 23,
+        "potassiumMg": 691,
+        "calciumMg": 66,
+        "vitaminCMg": 51.12
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-115000001-0000 '시금치_생것'",
+      "source": "mfds-raw"
+    },
+    "paprika": {
+      "per100": {
+        "kcal": 26,
+        "carbG": 6.42,
+        "proteinG": 0.91,
+        "fatG": 0.13,
+        "sugarG": 2.65,
+        "fiberG": 1.6,
+        "sodiumMg": 0,
+        "potassiumMg": 234,
+        "calciumMg": 6,
+        "vitaminCMg": 91.75
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-194008101-0000 '파프리카(착색단고추)_빨간색_생것'",
+      "source": "mfds-raw"
+    },
+    "broccoli": {
+      "per100": {
+        "kcal": 28,
+        "carbG": 5.34,
+        "proteinG": 2.8,
+        "fatG": 0.31,
+        "sugarG": 0.4,
+        "fiberG": 3.1,
+        "sodiumMg": 4,
+        "potassiumMg": 301,
+        "calciumMg": 37,
+        "vitaminCMg": 29.17
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-092000047-0000 '브로콜리_데친것'",
+      "source": "mfds-raw"
+    },
+    "tomato": {
+      "per100": {
+        "kcal": 19,
+        "carbG": 4.26,
+        "proteinG": 1.03,
+        "fatG": 0.18,
+        "sugarG": 2.37,
+        "fiberG": 2.6,
+        "sodiumMg": 2,
+        "potassiumMg": 250,
+        "calciumMg": 9,
+        "vitaminCMg": 14.16
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-186000001-0000 '토마토_생것'",
+      "source": "mfds-raw"
+    },
+    "cherry-tomato": {
+      "per100": {
+        "kcal": 25,
+        "carbG": 6.02,
+        "proteinG": 1,
+        "fatG": 0.13,
+        "sugarG": 3.89,
+        "fiberG": 2.1,
+        "sodiumMg": 5,
+        "potassiumMg": 209,
+        "calciumMg": 10,
+        "vitaminCMg": 11.37
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-186010001-0000 '토마토_방울토마토_생것'",
+      "source": "mfds-raw"
+    },
+    "chili": {
+      "per100": {
+        "kcal": 31,
+        "carbG": 7.01,
+        "proteinG": 1.53,
+        "fatG": 0.3,
+        "sugarG": 0.34,
+        "fiberG": 4.7,
+        "sodiumMg": 1,
+        "potassiumMg": 290,
+        "calciumMg": 10,
+        "vitaminCMg": 51.35
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-018080001-0000 '고추_청양고추_생것'",
+      "source": "mfds-raw"
+    },
+    "garlic": {
+      "per100": {
+        "kcal": 128,
+        "carbG": 26.42,
+        "proteinG": 7.45,
+        "fatG": 0.16,
+        "sugarG": 0.23,
+        "fiberG": 3.8,
+        "sodiumMg": 3,
+        "potassiumMg": 531,
+        "calciumMg": 12,
+        "vitaminCMg": 8.45
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R106-053002201-0000 '마늘_구근_생것'",
+      "source": "mfds-raw"
+    },
+    "mushroom": {
+      "per100": {
+        "kcal": 20,
+        "carbG": 6.56,
+        "proteinG": 2.91,
+        "fatG": 0.19,
+        "sugarG": 0.33,
+        "fiberG": 3.2,
+        "sodiumMg": 5,
+        "potassiumMg": 299,
+        "calciumMg": 1,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R107-023000001-0000 '큰느타리버섯(새송이버섯)_생것'",
+      "source": "mfds-raw"
+    },
+    "avocado": {
+      "per100": {
+        "kcal": 160,
+        "carbG": 8.53,
+        "proteinG": 2,
+        "fatG": 14.66,
+        "sugarG": 0.66,
+        "fiberG": 6.7,
+        "sodiumMg": 7,
+        "potassiumMg": 485,
+        "calciumMg": 12,
+        "vitaminCMg": 10
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R108-064000001-0000 '아보카도_생것'",
+      "source": "mfds-raw"
+    },
+    "apple": {
+      "per100": {
+        "kcal": 56,
+        "carbG": 13.58,
+        "proteinG": 0.2,
+        "fatG": 0.77,
+        "sugarG": 11.13,
+        "fiberG": 2.7,
+        "sodiumMg": 0,
+        "potassiumMg": 107,
+        "calciumMg": 4,
+        "vitaminCMg": 1.41
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R108-050020001-0000 '사과_부사_생것'",
+      "source": "mfds-raw"
+    },
+    "rice": {
+      "per100": {
+        "kcal": 146,
+        "carbG": 31.71,
+        "proteinG": 2.65,
+        "fatG": 0.33,
+        "sugarG": 0.01,
+        "fiberG": 0.9,
+        "sodiumMg": 0,
+        "potassiumMg": 20,
+        "calciumMg": 2,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-013000300-0000 '멥쌀밥_백미'",
+      "source": "mfds-raw"
+    },
+    "somen": {
+      "per100": {
+        "kcal": 126,
+        "carbG": 25.36,
+        "proteinG": 3.55,
+        "fatG": 0.48,
+        "sugarG": 0,
+        "fiberG": 1.5,
+        "sodiumMg": 68,
+        "potassiumMg": 5,
+        "calciumMg": 7,
+        "vitaminCMg": 0.08
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-018010083-0000 '국수_소면_말린것을 삶은것'",
+      "source": "mfds-raw"
+    },
+    "konjac": {
+      "per100": {
+        "kcal": 7,
+        "carbG": 3.58,
+        "proteinG": 0.01,
+        "fatG": 0.01,
+        "sugarG": 0,
+        "fiberG": 2.6,
+        "sodiumMg": 2,
+        "potassiumMg": 14,
+        "calciumMg": 36,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R102-009010047-0000 '곤약(구약나물)_국수형_데친것'",
+      "source": "mfds-raw"
+    },
+    "glass-noodle": {
+      "per100": {
+        "kcal": 123,
+        "carbG": 30.38,
+        "proteinG": 0.03,
+        "fatG": 0.04,
+        "sugarG": 0,
+        "fiberG": 1.4,
+        "sodiumMg": 3,
+        "potassiumMg": 2,
+        "calciumMg": 35,
+        "vitaminCMg": 0.06
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R102-007010046-0000 '당면_고구마_삶은것'",
+      "source": "mfds-raw"
+    },
+    "rice-cake": {
+      "per100": {
+        "kcal": 223,
+        "carbG": 49.5,
+        "proteinG": 4.15,
+        "fatG": 0.7,
+        "sugarG": 0,
+        "fiberG": 0.3,
+        "sodiumMg": 249,
+        "potassiumMg": 87,
+        "calciumMg": 11,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '떡 > 떡류 · 떡 + 떡국떡|떡볶이떡|가래떡' 제품 768개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 100g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 768,
+        "names": [
+          "(미분) 쌀떡국떡",
+          "(미분) 쌀떡볶이떡",
+          "1분 떡볶이떡",
+          "5색 꽃떡국떡",
+          "990 한입쏙 구멍난 떡볶이떡",
+          "990 한입쏙 쌀떡국떡",
+          "가래떡",
+          "가래떡  떡볶이떡",
+          "가래떡 한입떡볶이",
+          "가래떡(냉동)"
+        ],
+        "counts": {
+          "fiberG": 32,
+          "potassiumMg": 27,
+          "calciumMg": 35,
+          "vitaminCMg": 16
+        }
+      }
+    },
+    "potato": {
+      "per100": {
+        "kcal": 76,
+        "carbG": 17.43,
+        "proteinG": 1.99,
+        "fatG": 0.04,
+        "sugarG": 0,
+        "fiberG": 1.5,
+        "sodiumMg": 1,
+        "potassiumMg": 254,
+        "calciumMg": 8,
+        "vitaminCMg": 13.1
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R102-001140046-0000 '감자_수미_삶은것'",
+      "source": "mfds-raw"
+    },
+    "sweet-potato": {
+      "per100": {
+        "kcal": 163,
+        "carbG": 39.41,
+        "proteinG": 1.08,
+        "fatG": 0.15,
+        "sugarG": 13.75,
+        "fiberG": 3.8,
+        "sodiumMg": 6,
+        "potassiumMg": 428,
+        "calciumMg": 20,
+        "vitaminCMg": 22.99
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R102-006000049-0000 '고구마_찐것'",
+      "source": "mfds-raw"
+    },
+    "corn": {
+      "per100": {
+        "kcal": 118,
+        "carbG": 23.53,
+        "proteinG": 3.99,
+        "fatG": 1.47,
+        "sugarG": 4.2,
+        "fiberG": 3.2,
+        "sodiumMg": 0,
+        "potassiumMg": 252,
+        "calciumMg": 4,
+        "vitaminCMg": 6.16
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R101-030020046-0000 '옥수수_단옥수수_삶은것'",
+      "source": "mfds-raw"
+    },
+    "doenjang": {
+      "per100": {
+        "kcal": 167,
+        "carbG": 22.65,
+        "proteinG": 12,
+        "fatG": 4,
+        "sugarG": 9,
+        "fiberG": 6.3,
+        "sodiumMg": 4160,
+        "potassiumMg": 511.5,
+        "calciumMg": 70,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '된장 > 된장' 제품 356개의 중앙값 · 포장 무게 중앙값 3,000g · 1회 섭취참고량 10g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 356,
+        "names": [
+          "100우리농산물로만든재래식된장",
+          "6월향 두된장 800g",
+          "6월향두된장",
+          "가가호호재래식집된장",
+          "가득한재래식된장",
+          "가정식 집된장",
+          "감칠맛토속된장",
+          "강남재래식된장",
+          "강순덕장독숙성찌개 국된장",
+          "강원콩된장"
+        ],
+        "counts": {
+          "fiberG": 11,
+          "potassiumMg": 6,
+          "calciumMg": 10,
+          "vitaminCMg": 10
+        }
+      }
+    },
+    "chili-powder": {
+      "per100": {
+        "kcal": 364.5,
+        "carbG": 55.96,
+        "proteinG": 14.72,
+        "fatG": 11.41,
+        "sugarG": 11.13,
+        "fiberG": 34.2,
+        "sodiumMg": 19,
+        "potassiumMg": null,
+        "calciumMg": null,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '고춧가루' 제품 132개의 중앙값 · 포장 무게 중앙값 1,000g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 132,
+        "names": [
+          "가을미소고춧가루",
+          "고미고춧가루(고운가루)",
+          "고수 고춧가루(국산)",
+          "고추랑가루랑(맛있게맵다)",
+          "고추씨분 고춧가루",
+          "고춧가루",
+          "고춧가루1",
+          "국내산고춧가루",
+          "국산 고운고춧가루",
+          "국산 고춧가루"
+        ],
+        "counts": {
+          "fiberG": 9
+        }
+      }
+    },
+    "sugar": {
+      "per100": {
+        "kcal": 400,
+        "carbG": 100,
+        "proteinG": 0,
+        "fatG": 0,
+        "sugarG": 100,
+        "fiberG": null,
+        "sodiumMg": 0,
+        "potassiumMg": null,
+        "calciumMg": null,
+        "vitaminCMg": null
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '설탕 > 설탕' 제품 49개의 중앙값 · 포장 무게 중앙값 1,000g · 1회 섭취참고량 5g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 49,
+        "names": [
+          "가는미립당",
+          "각설탕",
+          "갈색설탕",
+          "그래뉴당(1Kg)",
+          "단정체빙탕",
+          "뜽팬람선",
+          "로우 커피용 슈가",
+          "로우 커피용 슈가 크리스탈 35g",
+          "루이비통 앰버 슈가",
+          "루이순정홍탕"
+        ]
+      }
+    },
+    "oligo": {
+      "per100": {
+        "kcal": 315,
+        "carbG": 78.7,
+        "proteinG": 0.02,
+        "fatG": 0,
+        "sugarG": 40.9,
+        "fiberG": 0.4,
+        "sodiumMg": 5,
+        "potassiumMg": 89,
+        "calciumMg": 6.5,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '물엿 > 물엿' 제품 57개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 10g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 57,
+        "names": [
+          "고구마조청",
+          "고당도 물엿",
+          "고맙구마조청",
+          "글루코스시럽",
+          "기력회복고",
+          "단더덕정청",
+          "단도라지청",
+          "단인삼청",
+          "달콤한 물엿",
+          "더덕골 쌀조청"
+        ],
+        "counts": {
+          "fiberG": 4,
+          "potassiumMg": 4,
+          "calciumMg": 4,
+          "vitaminCMg": 3
+        }
+      }
+    },
+    "sesame-oil": {
+      "per100": {
+        "kcal": 920,
+        "carbG": 0.13,
+        "proteinG": 0,
+        "fatG": 99.84,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 0,
+        "potassiumMg": 0,
+        "calciumMg": 0,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R114-020000000-0000 '참기름'",
+      "source": "mfds-raw"
+    },
+    "perilla-oil": {
+      "per100": {
+        "kcal": 920,
+        "carbG": 0.08,
+        "proteinG": 0,
+        "fatG": 99.92,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 0,
+        "potassiumMg": 0,
+        "calciumMg": 0,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R114-003000000-0000 '들기름'",
+      "source": "mfds-raw"
+    },
+    "oil": {
+      "per100": {
+        "kcal": 921,
+        "carbG": 0,
+        "proteinG": 0,
+        "fatG": 99.96,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 0,
+        "potassiumMg": 0,
+        "calciumMg": 0,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R114-022000000-0000 '콩기름'",
+      "source": "mfds-raw"
+    },
+    "olive-oil": {
+      "per100": {
+        "kcal": 921,
+        "carbG": 0,
+        "proteinG": 0,
+        "fatG": 100,
+        "sugarG": 0,
+        "fiberG": 0,
+        "sodiumMg": 7,
+        "potassiumMg": 13,
+        "calciumMg": null,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R114-017000000-0000 '올리브유'",
+      "source": "mfds-raw"
+    },
+    "butter": {
+      "per100": {
+        "kcal": 745,
+        "carbG": 0.7,
+        "proteinG": 0.6,
+        "fatG": 82,
+        "sugarG": 0.6,
+        "fiberG": 0.8,
+        "sodiumMg": 10,
+        "potassiumMg": 21,
+        "calciumMg": 15,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '버터 > 버터' 제품 63개의 중앙값 · 포장 무게 중앙값 500g · 1회 섭취참고량 5g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 63,
+        "names": [
+          "고매버터",
+          "고매버터-500g",
+          "그랑퍼마쥬 가염 냉동버터",
+          "그랑퍼마쥬 냉동버터",
+          "그래스랜드 버터",
+          "냉동 버터",
+          "도노버터",
+          "땅콩버터",
+          "루어팍 무가염 버터",
+          "마르켄 스위트 크림 버터"
+        ],
+        "counts": {
+          "fiberG": 7,
+          "potassiumMg": 7,
+          "calciumMg": 8,
+          "vitaminCMg": 7
+        }
+      }
+    },
+    "mayo": {
+      "per100": {
+        "kcal": 620,
+        "carbG": 4,
+        "proteinG": 1,
+        "fatG": 67,
+        "sugarG": 2,
+        "fiberG": 0.8,
+        "sodiumMg": 620,
+        "potassiumMg": 12,
+        "calciumMg": 7,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '마요네즈 > 마요네즈' 제품 143개의 중앙값 · 포장 무게 중앙값 330g · 1회 섭취참고량 10g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 143,
+        "names": [
+          "1/2 하프마요네스",
+          "갈릭 마요네즈",
+          "갈릭마요네즈",
+          "갈릭치즈마요소스",
+          "겐코 레스토랑 테이스트 마요네즈",
+          "고래사어묵 마요네즈",
+          "고소하고 진한 마요네즈",
+          "고소한 마요네즈",
+          "고소한마요네즈",
+          "고소한마요네즈골드(HB)"
+        ],
+        "counts": {
+          "fiberG": 13,
+          "potassiumMg": 7,
+          "calciumMg": 7,
+          "vitaminCMg": 6
+        }
+      }
+    },
+    "ketchup": {
+      "per100": {
+        "kcal": 104,
+        "carbG": 24,
+        "proteinG": 1,
+        "fatG": 0,
+        "sugarG": 21,
+        "fiberG": 0,
+        "sodiumMg": 925,
+        "potassiumMg": 305.5,
+        "calciumMg": 0,
+        "vitaminCMg": 7.1
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '토마토케첩' 제품 129개의 중앙값 · 포장 무게 중앙값 460g · 1회 섭취참고량 10g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 129,
+        "names": [
+          "1/2 하프케찹",
+          "5K프라이즈 저당케찹",
+          "낫길티토마토케찹",
+          "네니아 토마토를 가득 담은 진케첩",
+          "노브스갈라 저당 토마토 케첩",
+          "노브스갈라 저당 토마토케첩",
+          "더(The) 진한 토마토케찹",
+          "델가 토마토케찹",
+          "델몬트 오리지날 블랜드 케첩",
+          "델몬트 케찹 블랜드"
+        ],
+        "counts": {
+          "fiberG": 17,
+          "potassiumMg": 10,
+          "calciumMg": 13,
+          "vitaminCMg": 11
+        }
+      }
+    },
+    "sesame": {
+      "per100": {
+        "kcal": 557,
+        "carbG": 21.83,
+        "proteinG": 25.96,
+        "fatG": 45.11,
+        "sugarG": 0,
+        "fiberG": 14.1,
+        "sodiumMg": 2,
+        "potassiumMg": 459,
+        "calciumMg": 854,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R105-026020058-0000 '참깨_흰깨_볶은것'",
+      "source": "mfds-raw"
+    },
+    "seaweed": {
+      "per100": {
+        "kcal": 550,
+        "carbG": 25,
+        "proteinG": 23.3,
+        "fatG": 39.35,
+        "sugarG": 0,
+        "fiberG": 20,
+        "sodiumMg": 1198,
+        "potassiumMg": 1100,
+        "calciumMg": 122,
+        "vitaminCMg": 76.5
+      },
+      "basis": "100g",
+      "provenance": "식약처 가공식품 DB 전체판 '김 · 김 + 조미|도시락|재래|파래' 제품 605개의 중앙값 · 포장 무게 중앙값 20g · 1회 섭취참고량 4g",
+      "source": "mfds-processed-full",
+      "matched": {
+        "count": 605,
+        "names": [
+          "(무(無)가미)구운파래김",
+          "간편한 커팅 재래김",
+          "갓구운 재래김",
+          "갓구운 재래식탁김",
+          "갓구운 파래김",
+          "갓구워낸 곱창 재래김",
+          "갓구워낸 옛날 재래김",
+          "갓바위재래도시락김(Godbawee Seaweed Original)",
+          "강푸드 광천 재래김",
+          "겨슬보름 무조미 돌김"
+        ],
+        "counts": {
+          "fiberG": 36,
+          "potassiumMg": 19,
+          "calciumMg": 27,
+          "vitaminCMg": 17
+        }
+      }
+    },
+    "peanut": {
+      "per100": {
+        "kcal": 567,
+        "carbG": 19.91,
+        "proteinG": 28.5,
+        "fatG": 46.24,
+        "sugarG": 5.18,
+        "fiberG": 10.5,
+        "sodiumMg": 4,
+        "potassiumMg": 799,
+        "calciumMg": 67,
+        "vitaminCMg": 0
+      },
+      "basis": "100g",
+      "provenance": "식약처 원재료성식품 표준데이터 R105-007000058-0000 '땅콩_볶은것'",
+      "source": "mfds-raw"
+    }
+  }
+}

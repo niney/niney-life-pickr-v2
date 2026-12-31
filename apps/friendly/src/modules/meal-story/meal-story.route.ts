@@ -14,6 +14,7 @@ import {
 } from '@repo/api-contract';
 import { RATE } from '../../plugins/rate-limit.js';
 import { OPTIONAL_BEARER } from '../../plugins/swagger.js';
+import { mealPantry, mealRecipePartsOf } from './meal-pantry.js';
 import { mealStoryStore } from './meal-story.instance.js';
 import { MealStoryFoodError, ensureBalanceFood, ensureMealStoryFood, mealStoryFoodIds } from './meal-story.service.js';
 
@@ -80,18 +81,19 @@ const mealStoryRoutes: FastifyPluginAsync = async (app) => {
     config: { rateLimit: RATE.mealStoryRead },
     schema: {
       tags: ['meal-story'],
-      summary: '건강식단 레시피의 재료 — 재료마다의 1인분 값과 대신 넣을 수 있는 것',
+      summary: '건강식단 레시피의 재료 — 재료마다의 1인분 값, 대신 넣을 수 있는 것, 더 넣을 흔한 재료',
       description:
         '선택 인증 — 초안은 관리자만. 기록 화면이 재료를 펼쳐 놓고 안 넣은 것·바꾼 것을 고르게 한다. 고른 것은 식단 기록 항목의 ' +
-        'recipe({slug, removed, swaps})로 보내고 값은 서버가 센다. 그 편을 볼 수 없거나 레시피가 없으면 404.',
+        'recipe({slug, removed, swaps, added})로 보내고 값은 서버가 센다. added 는 pantry 의 id 와 양(small·normal·large)이고, 목록에 없는 재료는 id 를 null 로 이름만 보낸다(값은 세지 않는다). 그 편을 볼 수 없거나 레시피가 없으면 404.',
       security: OPTIONAL_BEARER,
       params: MealStorySlugParams,
       response: { 200: MealRecipeParts },
     },
     handler: async (req) => {
       const loaded = await store.get(req.params.slug, { includeDrafts: await isAdmin(req) });
-      if (!loaded?.recipeParts) throw app.httpErrors.notFound('레시피를 찾을 수 없습니다');
-      return loaded.recipeParts;
+      const parts = loaded ? mealRecipePartsOf(loaded, await mealPantry(app.log)) : null;
+      if (!parts) throw app.httpErrors.notFound('레시피를 찾을 수 없습니다');
+      return parts;
     },
   });
 
